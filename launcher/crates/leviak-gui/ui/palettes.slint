@@ -1,0 +1,36 @@
+// The colours of the themes, from marca/marca.json: written by scripts/aplicar-marca.py.
+// `accent-end` ends the main button's gradient and `second` the chosen tab's line; `tick` is the mark of what is met;
+// `sea` and `sea-light` are the water beside the scene, and the moon's light on it.
+export struct InkColours {
+    page: color,
+    raised: color,
+    selected: color,
+    well: color,
+    control: color,
+    control-hover: color,
+    text: color,
+    muted: color,
+    disabled: color,
+    line: color,
+    line-soft: color,
+    accent: color,
+    accent-end: color,
+    accent-hover: color,
+    on-accent: color,
+    second: color,
+    tick: color,
+    link: color,
+    ok: color,
+    warn: color,
+    warn-text: color,
+    focus: color,
+    sea: color,
+    sea-light: color,
+}
+
+export global Palettes {
+    out property <InkColours> red: { page: #0a0d13, raised: #10171e, selected: #2a1420, well: #06080c, control: #19232b, control-hover: #22303a, text: #f3fbff, muted: #a0a9b1, disabled: #6c767f, line: #24303a, line-soft: #161e26, accent: #ff1c42, accent-end: #fd1c42, accent-hover: #ff4763, on-accent: #ffffff, second: #ff1c42, tick: #e8294a, link: #ff7088, ok: #4cc38a, warn: #ffb02e, warn-text: #ffc766, focus: #ffb02e, sea: #2e232e, sea-light: #5c1725 };
+    out property <InkColours> neon: { page: #0d0e22, raised: #15162e, selected: #2f1840, well: #080917, control: #1d1e3c, control-hover: #292a50, text: #f3f8ff, muted: #a3a8bb, disabled: #6d7190, line: #2f3056, line-soft: #1c1d3a, accent: #ff2b79, accent-end: #ff586b, accent-hover: #ff5a97, on-accent: #ffffff, second: #26d4ec, tick: #2be0ea, link: #ff7fb0, ok: #3fd6a0, warn: #ffb35c, warn-text: #ffcf8a, focus: #26d4ec, sea: #302a64, sea-light: #621e4a };
+    out property <InkColours> cyan: { page: #0a0d13, raised: #10171e, selected: #0c2a32, well: #06080c, control: #19232b, control-hover: #22303a, text: #f3fbff, muted: #9ea6ae, disabled: #6a757e, line: #24303a, line-soft: #161e26, accent: #01ecfa, accent-end: #01ebfb, accent-hover: #62f5ff, on-accent: #04181c, second: #01ecfa, tick: #22e6f2, link: #5ce9f4, ok: #4cc38a, warn: #ffb02e, warn-text: #ffc766, focus: #ffb02e, sea: #1c3340, sea-light: #0b525e };
+    out property <InkColours> brazil: { page: #07130d, raised: #0d1d15, selected: #123a22, well: #040c08, control: #15291e, control-hover: #1d3729, text: #f4fff7, muted: #9fb5a7, disabled: #69806f, line: #20372b, line-soft: #132419, accent: #23c55e, accent-end: #ffdb1f, accent-hover: #3fe07a, on-accent: #04180c, second: #ffdb1f, tick: #3fe07a, link: #ffe15c, ok: #3fd68a, warn: #ff9d2e, warn-text: #ffbd70, focus: #ffdb1f, sea: #1d4a36, sea-light: #6b5c12 };
+}

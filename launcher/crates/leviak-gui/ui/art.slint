@@ -1,0 +1,21 @@
+// The brand's pictures in the theme on show, drawn by scripts/desenhar-cena.py. Only the chosen theme's are ever read.
+import { Ink, Theme } from "kit.slint";
+
+export global Art {
+    // The scene, back to front: see scripts/desenhar-cena.py.
+    out property <image> halo: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/halo.png") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/halo.png") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/halo.png") : @image-url("../assets/brand/red/halo.png");
+    out property <image> moon: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/moon.svg") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/moon.svg") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/moon.svg") : @image-url("../assets/brand/red/moon.svg");
+    out property <image> shards: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/shards.svg") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/shards.svg") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/shards.svg") : @image-url("../assets/brand/red/shards.svg");
+    out property <image> glow: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/glow.png") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/glow.png") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/glow.png") : @image-url("../assets/brand/red/glow.png");
+    out property <image> monster: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/monster.svg") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/monster.svg") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/monster.svg") : @image-url("../assets/brand/red/monster.svg");
+    out property <image> lines-glow: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/lines-glow.png") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/lines-glow.png") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/lines-glow.png") : @image-url("../assets/brand/red/lines-glow.png");
+    out property <image> lines: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/lines.svg") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/lines.svg") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/lines.svg") : @image-url("../assets/brand/red/lines.svg");
+    out property <image> eye-glow: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/eye-glow.png") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/eye-glow.png") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/eye-glow.png") : @image-url("../assets/brand/red/eye-glow.png");
+    out property <image> eye: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/eye.svg") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/eye.svg") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/eye.svg") : @image-url("../assets/brand/red/eye.svg");
+    out property <image> front: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/front.svg") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/front.svg") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/front.svg") : @image-url("../assets/brand/red/front.svg");
+    out property <image> wordmark: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/wordmark.svg") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/wordmark.svg") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/wordmark.svg") : @image-url("../assets/brand/red/wordmark.svg");
+    // The name's V and I on their own.
+    out property <image> vi: Ink.art == Theme.neon ? @image-url("../assets/brand/neon/vi.svg") : Ink.art == Theme.cyan ? @image-url("../assets/brand/cyan/vi.svg") : Ink.art == Theme.brazil ? @image-url("../assets/brand/brazil/vi.svg") : @image-url("../assets/brand/red/vi.svg");
+    // The window's icon changes with the theme at once: nothing of it fades.
+    out property <image> icon: Ink.theme == Theme.neon ? @image-url("../assets/brand/neon/icon-256.png") : Ink.theme == Theme.cyan ? @image-url("../assets/brand/cyan/icon-256.png") : Ink.theme == Theme.brazil ? @image-url("../assets/brand/brazil/icon-256.png") : @image-url("../assets/brand/red/icon-256.png");
+}

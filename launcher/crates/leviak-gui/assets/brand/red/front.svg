@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="569.5 287.5 1393 954">
+<defs>
+<linearGradient id="rock_edge1" gradientUnits="userSpaceOnUse" x1="783.1" y1="1033.4" x2="785.9" y2="1050.8"><stop offset="0" stop-color="#d25968"/><stop offset="0.5" stop-color="#dd586d"/><stop offset="1" stop-color="#b56074"/></linearGradient>
+<linearGradient id="rock_edge2" gradientUnits="userSpaceOnUse" x1="905.2" y1="1033.8" x2="903.9" y2="1037.9"><stop offset="0" stop-color="#f04860"/><stop offset="0.5" stop-color="#f4405a"/><stop offset="1" stop-color="#d74c64"/></linearGradient>
+<linearGradient id="rock_edge3" gradientUnits="userSpaceOnUse" x1="1194.4" y1="1030.2" x2="1193" y2="1034.8"><stop offset="0" stop-color="#f83e5e"/><stop offset="0.5" stop-color="#f7425c"/><stop offset="1" stop-color="#d84c67"/></linearGradient>
+<linearGradient id="rock_edge4" gradientUnits="userSpaceOnUse" x1="1332.2" y1="1026.3" x2="1330.8" y2="1032.3"><stop offset="0" stop-color="#f6445d"/><stop offset="0.5" stop-color="#f7415a"/><stop offset="1" stop-color="#e44a65"/></linearGradient>
+<linearGradient id="rock_edge5" gradientUnits="userSpaceOnUse" x1="1606.2" y1="1030.7" x2="1604.9" y2="1034.8"><stop offset="0" stop-color="#f8445b"/><stop offset="0.5" stop-color="#f7425b"/><stop offset="1" stop-color="#e94861"/></linearGradient>
+<linearGradient id="w1" gradientUnits="userSpaceOnUse" x1="1551.5" y1="1149.3" x2="1542.4" y2="1070.6"><stop offset="0" stop-color="#39141d"/><stop offset="0.25" stop-color="#3b151f"/><stop offset="0.5" stop-color="#3f151f"/><stop offset="0.75" stop-color="#44161f"/><stop offset="1" stop-color="#45161f"/></linearGradient>
+<linearGradient id="w1_deep" gradientUnits="userSpaceOnUse" x1="941.6" y1="1106.6" x2="940.1" y2="1128.1"><stop offset="0" stop-color="#a8172c"/><stop offset="0.5" stop-color="#a6182b"/><stop offset="1" stop-color="#9c1c2e"/></linearGradient>
+<linearGradient id="w1_main" gradientUnits="userSpaceOnUse" x1="1133.5" y1="1091.7" x2="1127.1" y2="1136"><stop offset="0" stop-color="#ef1e3c"/><stop offset="0.5" stop-color="#eb1e3d"/><stop offset="1" stop-color="#e42540"/></linearGradient>
+<linearGradient id="w1_spear" gradientUnits="userSpaceOnUse" x1="1272.6" y1="1127.9" x2="1267.2" y2="1103.9"><stop offset="0" stop-color="#d82e46"/><stop offset="0.5" stop-color="#f12340"/><stop offset="1" stop-color="#f3213f"/></linearGradient>
+<linearGradient id="w1_r_deep" gradientUnits="userSpaceOnUse" x1="1604.8" y1="1124.4" x2="1604.7" y2="1119.2"><stop offset="0" stop-color="#8b1f31"/><stop offset="0.5" stop-color="#9b182b"/><stop offset="1" stop-color="#9b182c"/></linearGradient>
+<linearGradient id="w1_r" gradientUnits="userSpaceOnUse" x1="1606.6" y1="1128.4" x2="1593.4" y2="1100.8"><stop offset="0" stop-color="#c42439"/><stop offset="0.5" stop-color="#d21e35"/><stop offset="1" stop-color="#db1e35"/></linearGradient>
+<linearGradient id="w1_end" gradientUnits="userSpaceOnUse" x1="1833.3" y1="1120.7" x2="1827.6" y2="1104.3"><stop offset="0" stop-color="#991d2e"/><stop offset="0.5" stop-color="#a41b2c"/><stop offset="1" stop-color="#a11b2a"/></linearGradient>
+<linearGradient id="w2_left" gradientUnits="userSpaceOnUse" x1="974.6" y1="1177" x2="973" y2="1146.6"><stop offset="0" stop-color="#741e2e"/><stop offset="0.5" stop-color="#891a2b"/><stop offset="1" stop-color="#8f1b2d"/></linearGradient>
+<linearGradient id="w2_main" gradientUnits="userSpaceOnUse" x1="1180.5" y1="1150.4" x2="1180.3" y2="1167.4"><stop offset="0" stop-color="#dc203d"/><stop offset="0.5" stop-color="#d8203c"/><stop offset="1" stop-color="#c2263c"/></linearGradient>
+<linearGradient id="w2_r" gradientUnits="userSpaceOnUse" x1="1627.2" y1="1150.4" x2="1626.6" y2="1169.7"><stop offset="0" stop-color="#8a1a2c"/><stop offset="0.5" stop-color="#841a2b"/><stop offset="1" stop-color="#741f2f"/></linearGradient>
+<linearGradient id="w4_left" gradientUnits="userSpaceOnUse" x1="1179.3" y1="1227.4" x2="1179.2" y2="1236.5"><stop offset="0" stop-color="#5b1b2a"/><stop offset="0.5" stop-color="#5a1a2a"/><stop offset="1" stop-color="#511f2f"/></linearGradient>
+<linearGradient id="w4_mid" gradientUnits="userSpaceOnUse" x1="1268.3" y1="1226.8" x2="1266" y2="1237.7"><stop offset="0" stop-color="#531d29"/><stop offset="0.5" stop-color="#4c1c26"/><stop offset="1" stop-color="#3a1a24"/></linearGradient>
+</defs>
+<polygon fill="#14202a" points="695 1060 840 1059 1940 1059 1905 1081 738 1081"/>
+<polygon fill="#1f3140" points="695 1060 770 1033 813 1051 890 1026 948 1051 1030 1029 1089 1051 1179 1022 1235 1048 1313 1018 1380 1046 1399 1040.5 1458 1022 1520 1048 1591 1023 1648 1048 1713 1027 1748 1040 1774 1013 1771 1047 1778 1049 1843 1024 1892 1047 1948 1032 1962 1043 1942 1060 1887 1061 1777 1067 1640 1060 1520 1067 1400 1060 1230 1067 1087 1060 957 1067 840 1060"/>
+<polygon fill="url(#rock_edge1)" points="770 1033 813 1051 775 1042"/>
+<polygon fill="url(#rock_edge2)" points="890 1026 948 1051 894 1037"/>
+<polygon fill="url(#rock_edge3)" points="1179 1022 1234 1048 1183 1034"/>
+<polygon fill="url(#rock_edge4)" points="1313 1018 1380 1046 1318 1031"/>
+<polygon fill="url(#rock_edge5)" points="1591 1023 1648 1048 1595 1034"/>
+<polygon fill="#ee435e" points="1842 1024 1892 1047 1847 1035"/>
+<polygon fill="url(#w1)" points="870 1100 1854 1100 1828 1126 850 1126"/>
+<polygon fill="#35171f" points="757 1100 879 1100 853 1126 803 1126"/>
+<polygon fill="url(#w1_deep)" points="879 1100 1117 1114.5 963 1126 853 1126"/>
+<polygon fill="url(#w1_main)" points="879 1100 1227 1100 1231 1107.5 1239 1121.5 1240 1126 963 1126 1117 1114.5"/>
+<polygon fill="url(#w1_spear)" points="1231 1107.5 1360 1115.5 1239 1121.5"/>
+<polygon fill="#6a1827" points="1580 1105 1616 1099.5 1618 1107"/>
+<polygon fill="url(#w1_r_deep)" points="1567 1120 1626 1115 1638 1126 1564 1126"/>
+<polygon fill="url(#w1_r)" points="1574 1106 1673 1111 1567 1120"/>
+<polygon fill="url(#w1_end)" points="1830 1100 1854 1100 1828 1126 1809 1126"/>
+<polygon fill="#34151f" points="1251 1148.5 1555 1148.5 1552 1154 1596 1165 1564 1170.5 1263 1170.5"/>
+<polygon fill="url(#w2_left)" points="852 1148.5 1251 1148.5 1263 1170.5 891 1170.5"/>
+<polygon fill="url(#w2_main)" points="1009 1155.5 1120 1148.5 1251 1148.5 1254 1155 1310 1159.5 1262 1166.5 1263 1170.5 1223 1170"/>
+<polygon fill="url(#w2_r)" points="1555 1148.5 1667 1148.5 1699 1170.5 1564 1170.5 1596 1165 1552 1154"/>
+<polygon fill="#30151e" points="1667 1148.5 1763 1148.5 1734 1170.5 1699 1170.5"/>
+<polygon fill="#6c1b2a" points="962 1192 1272 1192 1265 1209 998 1209"/>
+<polygon fill="#2a151f" points="1272 1192 1538 1192 1537 1197 1560 1209 1265 1209"/>
+<polygon fill="#661b2b" points="1538 1192 1648 1192 1619 1209 1560 1209 1537 1197"/>
+<polygon fill="url(#w4_left)" points="1090 1225.5 1257 1225.5 1253 1237.5 1115 1237.5"/>
+<polygon fill="url(#w4_mid)" points="1257 1225.5 1279 1225.5 1282 1234 1280 1237.5 1253 1237.5"/>
+<polygon fill="#2a171f" points="1279 1225.5 1524 1225.5 1501 1237.5 1280 1237.5 1282 1234"/>
+</svg>

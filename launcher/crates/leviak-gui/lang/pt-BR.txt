@@ -1,0 +1,1521 @@
+# LeVIak launcher: English<TAB>Português (Brasil). One text per line; \n is a line break.
+, a source you added. LeVIak has not reviewed it.	, uma fonte que você adicionou. O LeVIak não a revisou.
+. Older builds may not support channel switching.	. Versões mais antigas podem não permitir trocar de canal.
+. The newest run’s logs stay.	. Os logs da execução mais recente ficam.
+. The next update builds LeVIak again.	. A próxima atualização compila o LeVIak de novo.
+1 machine online	1 máquina on-line
+1 machine requested	1 máquina pedida
+1 open spot	1 vaga livre
+1 override	1 substituição
+1% low	1% mínimo
+100 to 10,000 nits. Unset, the display's own (1,000 when the desktop does not say).	De 100 a 10.000 nits. Sem valor, usa o da tela (1.000 quando o sistema não informa).
+2 can raise the frame rate at one frame more input latency.	2 pode aumentar a taxa de quadros, com um quadro a mais de atraso de comando.
+2 hours	2 horas
+4 hours	4 horas
+8 hours	8 horas
+A DualSense's triggers resist and vibrate as the title asks: off, they stay free.	Os gatilhos do DualSense resistem e vibram como o jogo pede; desligado, ficam livres.
+A file that gets a line each time one of our threads starts or ends: time, thread id, class and name.	Um arquivo que ganha uma linha cada vez que uma de nossas threads começa ou termina: hora, id da thread, classe e nome.
+A geometry probe manifest (JSON); its ledgers are written beside it, at paths no earlier run used.	Um manifesto de sonda de geometria (JSON); seus registros são gravados ao lado dele, em caminhos que nenhuma execução anterior usou.
+A pop-up and chime on each unlock, which is saved either way.	Um aviso com som a cada conquista desbloqueada, que é salva de qualquer jeito.
+A preset replaces all graphics settings.	Uma predefinição substitui todas as configurações gráficas.
+A run can use all of your CPU and GPU. You can stop at any time.	Uma execução pode usar toda a sua CPU e GPU. Você pode parar a qualquer momento.
+A weapon wheel pick at each tour stop, before the spin: x,y from -1 to 1, or cycle for its eight directions.	Uma escolha na roda de armas a cada parada do percurso, antes do giro: x,y de -1 a 1, ou cycle para as oito direções.
+Achievement pop-ups	Avisos de conquistas
+Achievements	Conquistas
+Acquire (ms)	Aquisição (ms)
+Active	Ativo
+Active shaders stay on disk even above this limit.	Shaders em uso ficam no disco mesmo acima deste limite.
+Adaptive triggers	Gatilhos adaptáveis
+Add	Adicionar
+Add a source	Adicionar uma fonte
+Add another catalog, or a single mod, by its GitHub, GTAHub or Radicle link.	Adicione outro catálogo, ou um único mod, pelo link do GitHub, GTAHub ou Radicle.
+Add mod	Adicionar mod
+Add shortcut	Criar atalho
+Add to Steam	Adicionar à Steam
+Added sources are not reviewed by LeVIak. Their mods are built and run on your computer, so only add sources you trust.	As fontes adicionadas não são revisadas pelo LeVIak. Os mods delas são compilados e executados no seu computador, então adicione só fontes em que você confia.
+Adds a LeVIak page to the pause menu, to change display settings while you play.	Adiciona uma página do LeVIak ao menu de pausa, para mudar as configurações de tela enquanto joga.
+Advanced	Avançado
+Aim	Mira
+Aim sensitivity	Sensibilidade da mira
+Aims and fires during each tour stop's spin: Steady holds the aim, Random aims on and off.	Mira e atira durante o giro de cada parada do percurso: Firme mantém a mira, Aleatório mira e solta.
+All	Todos
+All add-ons	Todos os complementos
+All cores	Todos os núcleos
+All shaders	Todos os shaders
+Alpha Transmission Quality	Qualidade da transmissão alfa
+Also controls the screen colour gradient.	Também controla o degradê de cores da tela.
+Always	Sempre
+Ambient Lighting Quality	Qualidade da iluminação ambiente
+Appearance	Aparência
+Application menu	Menu de aplicativos
+Apply	Aplicar
+Arrows dpad	Setas como direcional
+Aspect ratio	Proporção da tela
+Async compute	Computação assíncrona
+Auto uses Wayland, but X11 under gamescope, where only X11 windows get HDR. Restart required.	Auto usa Wayland, mas X11 no gamescope, onde só janelas X11 têm HDR. Requer reiniciar.
+Auto uses the default output’s speaker layout and falls back to stereo.	Auto usa a configuração de alto-falantes da saída padrão e, se não houver, estéreo.
+Automatic runs	Execuções automáticas
+Available	Disponível
+Avg FPS	FPS médio
+Avg change	Variação média
+Back	Voltar
+Back to	Voltar para
+Background controller input	Controle com a janela em segundo plano
+Backs the title's second GPU pool only where it is used, saving about 600 MiB. Auto: on with 17 GiB of video memory or less.	Reserva a segunda área de memória de GPU do jogo só onde ela é usada, economizando cerca de 600 MiB. Auto: ligado com 17 GiB de memória de vídeo ou menos.
+Balanced (59%)	Equilibrado (59%)
+Bare every	Limpar todas
+Before launch	Antes de iniciar
+Before your first run	Antes da primeira execução
+Benchmark allow fg	Benchmark com geração de quadros
+Benchmark flight	Voo de benchmark
+Benchmark run	Execução de benchmark
+Benchmark session	Sessão de benchmark
+Benchmarks	Benchmarks
+Blue	Azul
+Blurs fast movement.	Desfoca movimentos rápidos.
+Bottom left	Inferior esquerdo
+Bottom right	Inferior direito
+Branch mods (	Mods do ramo (
+Branch mods ·	Mods do ramo ·
+Browse	Procurar
+Browse experiments	Ver experimentos
+Build	Compilar
+Build and logs	Compilação e logs
+Build from source	Compilar do código-fonte
+Build preview	Compilar prévia
+Building	Compilando
+Building a preview runs unsigned code on this computer without replacing the installed release.	Compilar uma prévia executa código não assinado neste computador sem substituir a versão instalada.
+Builds shaders before play, so the title stutters less.	Compila os shaders antes de jogar, para o jogo travar menos.
+Built in	Embutido
+Built locally from source (requires Rust and g++).	Compilado localmente do código-fonte (requer Rust e g++).
+Built locally from source (requires Rust).	Compilado localmente do código-fonte (requer Rust).
+Built-in	Embutido
+Built-in Sharpening	Nitidez embutida
+Built-in TAAU	TAAU embutido
+Busy with #	Ocupado com #
+By CPU	Por CPU
+By GPU	Por GPU
+By driver	Pelo driver
+CPU affinity	Afinidade de CPU
+Cache decoded textures on disk up to this many GiB. Leave empty to disable.	Guarda texturas decodificadas no disco até esta quantidade de GiB. Deixe vazio para desativar.
+Cached	Em cache
+Caches up to this many MiB of released textures in VRAM to avoid reloading them. 0 disables the cache.	Guarda até esta quantidade de MiB de texturas liberadas na VRAM para não recarregá-las. 0 desativa o cache.
+Camera and HUD	Câmera e HUD
+Camera turn speed.	Velocidade de giro da câmera.
+Cancel	Cancelar
+Cancelling update	Cancelando a atualização
+Cancelling…	Cancelando…
+Caps FPS. Lower saves power and heat.	Limita o FPS. Valores menores economizam energia e esquentam menos.
+Captures	Capturas
+Catalog	Catálogo
+Catalog unavailable.	Catálogo indisponível.
+Change	Alterar
+Change folder	Trocar pasta
+Characters and effects	Personagens e efeitos
+Check again	Verificar de novo
+Check availability	Verificar disponibilidade
+Check files	Verificar arquivos
+Check mods	Verificar mods
+Check your settings	Verifique suas configurações
+Checking availability…	Verificando disponibilidade…
+Checking for experiments…	Procurando experimentos…
+Checking for updates	Procurando atualizações
+Checking setup…	Verificando a instalação…
+Checks	Verificações
+Checks at each release that the pager's copies in card memory still hold the title's bytes. The run stops if they cannot go to card memory.	Confere a cada liberação se as cópias do paginador na memória da placa ainda têm os bytes do jogo. A execução para se elas não puderem ir para a memória da placa.
+Choose	Escolher
+Choose FSR, DLSS or XeSS upscaling.	Escolha o upscaling FSR, DLSS ou XeSS.
+Choose a mods folder first to install community mods.	Escolha antes uma pasta de mods para instalar mods da comunidade.
+Choose folder	Escolher pasta
+Choose folder…	Escolher pasta…
+Choose whether extra geometric detail is added to trees.	Define se as árvores recebem detalhes geométricos extras.
+Choose whether fog, haze and clouds are rendered without a resolution limit.	Define se névoa, neblina e nuvens são renderizadas sem limite de resolução.
+Choose whether particle effects such as smoke cast shadows.	Define se efeitos de partículas, como fumaça, projetam sombras.
+Choose whether transparent surfaces such as colored glass tint the shadows they cast.	Define se superfícies transparentes, como vidro colorido, tingem as sombras que projetam.
+Clear cache	Limpar cache
+Clear filters	Limpar filtros
+Clear search	Limpar busca
+Clock	Relógio
+Close	Fechar
+Close #	Fechar #
+Close cache settings	Fechar configurações de cache
+Close experiment	Fechar experimento
+Close the title to change mods.	Feche o jogo para mudar os mods.
+Closed	Fechado
+Closes the title when the route ends, finished or lost.	Fecha o jogo quando o percurso termina, concluído ou perdido.
+Colour filter	Filtro de cor
+Compare setups	Comparar configurações
+Compare with	Comparar com
+Compatible experiments	Experimentos compatíveis
+Compiled	Compilados
+Compiled shaders. Rebuilt if deleted.	Shaders compilados. Refeitos se apagados.
+Completed	Concluído
+Components	Componentes
+Configuration	Configuração
+Confirm	Confirmar
+Confirm (	Confirmar (
+Console	Console
+Console mode	Modo do console
+Contact Shadows	Sombras de contato
+Continue your progress from another build.	Continue seu progresso de outra versão.
+Controller	Controle
+Controller buttons	Botões do controle
+Controls	Controles
+Controls / Hotkeys	Controles / Atalhos
+Controls the atmospheric distortion caused by hot air.	Controla a distorção atmosférica causada pelo ar quente.
+Copied	Copiado
+Copies data on a queue of its own.	Copia dados em uma fila própria.
+Copy	Copiar
+Copy command	Copiar comando
+Could not load catalog	Não foi possível carregar o catálogo
+Couldn't open report	Não foi possível abrir o relatório
+Couldn’t check for updates	Não foi possível procurar atualizações
+Couldn’t load settings	Não foi possível carregar as configurações
+Current (	Atual (
+Custom	Personalizado
+Custom curve and dead zone. Unset uses the built-in one.	Curva e zona morta personalizadas. Sem valor, usa as embutidas.
+Custom lets you choose which effects use ray tracing.	Personalizado permite escolher quais efeitos usam ray tracing.
+Custom scale for built-in TAAU (0.5 to 1.0).	Escala personalizada para o TAAU embutido (0,5 a 1,0).
+Custom uses the Light Bar Brightness slider.	Personalizado usa o controle de brilho da barra de luz.
+Cyan	Ciano
+Cycle	Alternar
+D-pad down	Direcional para baixo
+D-pad left	Direcional para a esquerda
+D-pad right	Direcional para a direita
+D-pad up	Direcional para cima
+Damage Models	Modelos de dano
+Damage effects from hits on characters and objects.	Efeitos de dano por impactos em personagens e objetos.
+Dark	Escuro
+Decal Quality	Qualidade dos decalques
+Decoration Resolution Shift	Ajuste de resolução das decorações
+Default	Padrão
+Default matches the monitor.	O padrão acompanha o monitor.
+Deformable Surface Quality	Qualidade das superfícies deformáveis
+Dependencies	Dependências
+Depth of field	Profundidade de campo
+Detail	Detalhe
+Detail of the flat stand-ins drawn for distant objects.	Detalhe das imagens planas desenhadas no lugar de objetos distantes.
+Detailed Vehicles	Veículos detalhados
+Developer settings	Configurações de desenvolvedor
+Device initialization time	Tempo de inicialização do dispositivo
+Diagnostic settings	Configurações de diagnóstico
+Diagnostics	Diagnóstico
+Diagnostics tab in the pause menu	Aba de diagnóstico no menu de pausa
+Dims or turns off the DualSense and DualShock 4 light bar and player LEDs.	Diminui ou apaga a barra de luz e os LEDs de jogador do DualSense e do DualShock 4.
+Disabled	Desativado
+Discard	Descartar
+Discord default	Padrão do Discord
+Dismiss	Dispensar
+Dismiss automatic run settings	Dispensar configurações de execução automática
+Dismiss controls	Dispensar controles
+Display	Tela
+Display name, e.g. DP-1.	Nome da tela, por exemplo DP-1.
+Done	Pronto
+Don’t send	Não enviar
+Download	Baixar
+Download styles	Baixar estilos
+Downloading optional assets...	Baixando recursos opcionais...
+Draft	Rascunho
+Draws	Desenhos
+Driver, upscalers, and runtime components	Driver, upscalers e componentes de execução
+Drop #	Remover #
+DualSense speaker	Alto-falante do DualSense
+Duration	Duração
+Duration (ms)	Duração (ms)
+Each range	Cada intervalo
+Each run shares your installation ID, hardware, driver, settings, progress and results with LeVIak.	Cada execução compartilha com o LeVIak o ID da sua instalação, hardware, driver, configurações, progresso e resultados.
+Earlier (	Anteriores (
+Earlier builds	Versões anteriores
+Edit	Editar
+Effects	Efeitos
+Elapsed	Decorrido
+Enabled	Ativado
+Ends at	Termina em
+Ends the run after this many presented frames. Empty runs until you quit.	Encerra a execução depois de mostrar esta quantidade de quadros. Vazio roda até você sair.
+Every achievement unlocked.	Todas as conquistas desbloqueadas.
+Every add-on reads as owned. Off, none does.	Todos os complementos contam como adquiridos. Desligado, nenhum conta.
+Exit at end	Sair no fim
+Expand	Expandir
+Experiment	Experimento
+Experiment cache	Cache de experimentos
+Experiment version	Versão do experimento
+Experiments	Experimentos
+Experiments measure how changes to LeVIak affect frame rates, shader compilation and memory use.	Os experimentos medem como mudanças no LeVIak afetam a taxa de quadros, a compilação de shaders e o uso de memória.
+Experiments run one at a time and pause while you play.	Os experimentos rodam um de cada vez e pausam enquanto você joga.
+Expired	Expirado
+Export	Exportar
+Export 1 setting…	Exportar 1 configuração…
+Export JSON	Exportar JSON
+Export settings	Exportar configurações
+Extends distant sun and moon shadows and keeps smaller objects visible in them.	Estende as sombras distantes do sol e da lua e mantém objetos menores visíveis nelas.
+Failed	Falhou
+Failures	Falhas
+Fast shaders	Shaders rápidos
+Fetching changes…	Buscando mudanças…
+Fetching community mods from	Buscando mods da comunidade em
+Fetching sources…	Buscando fontes…
+Fewer	Menos
+Fewest	Mínimo
+Field of view, first person in vehicles	Campo de visão, primeira pessoa em veículos
+Field of view, first person on foot	Campo de visão, primeira pessoa a pé
+Field of view, third person in vehicles	Campo de visão, terceira pessoa em veículos
+Field of view, third person on foot	Campo de visão, terceira pessoa a pé
+Files	Arquivos
+Files and folders	Arquivos e pastas
+Fill	Preencher
+Fills selected textures with 4096 instead of zero to expose reads before writes. Requires Fill or Where needed.	Preenche as texturas escolhidas com 4096 em vez de zero para revelar leituras antes de escritas. Requer Preencher ou Onde necessário.
+Finished	Concluído
+First person	Primeira pessoa
+First person as the fourth step of the View button's camera, and an entry of the camera menu.	Primeira pessoa como quarta posição da câmera do botão Visão e como item do menu de câmera.
+Fix the config file to manage mods.	Corrija o arquivo de configuração para gerenciar mods.
+Fly where	Onde voar
+Folders	Pastas
+Follow the title or choose a fixed light bar color.	Seguir o jogo ou escolher uma cor fixa para a barra de luz.
+Force quit	Forçar saída
+Frame	Quadro
+Frame generation	Geração de quadros
+Frame latency	Latência de quadro
+Frame rate limit	Limite de quadros por segundo
+Frame time	Tempo de quadro
+Frame times	Tempos de quadro
+Frame timing	Ritmo de quadros
+From	De
+Full	Completo
+Full Resolution Volumetrics	Volumétricos em resolução total
+Fullscreen	Tela cheia
+Fur Quality	Qualidade dos pelos
+GPU Wait can reduce input lag at the cost of frame rate.	GPU Wait pode reduzir o atraso de comando à custa da taxa de quadros.
+Game	Jogo
+Gamma	Gama
+General	Geral
+Geometry probe	Sonda de geometria
+Global Illumination Quality	Qualidade da iluminação global
+Graphics	Gráficos
+Graphics preset	Predefinição gráfica
+Grass Detail Distance	Distância de detalhe da grama
+Grass Shadows	Sombras da grama
+Green	Verde
+Groups compatible shadows on discrete RDNA 2, 3 and 4 cards and opaque materials on RX 7000 with patched RADV.	Agrupa sombras compatíveis em placas dedicadas RDNA 2, 3 e 4 e materiais opacos na RX 7000 com o RADV modificado.
+HUD and minimap size	Tamanho do HUD e do minimapa
+Hair Memory Budget	Memória para cabelos
+Hair Quality	Qualidade dos cabelos
+Hair Simulation Quality	Qualidade da simulação de cabelos
+Hardware	Hardware
+Have you read the title’s privacy policy and accepted its terms of service?	Você leu a política de privacidade do jogo e aceitou os termos de serviço?
+Heat haze	Distorção de calor
+Hidden	Oculto
+Hide details	Ocultar detalhes
+Hide log	Ocultar log
+High	Alto
+Higher settings load sharper textures and use more video memory.	Valores mais altos carregam texturas mais nítidas e usam mais memória de vídeo.
+Higher values keep distant trees detailed for longer.	Valores mais altos mantêm árvores distantes detalhadas por mais tempo.
+Highest reference	Maior referência
+Highest value	Maior valor
+Horizontal degrees at 16:9.	Graus na horizontal em 16:9.
+How far away textures load at full detail.	A que distância as texturas carregam com detalhe total.
+How far out grass keeps its full detail.	Até que distância a grama mantém o detalhe total.
+How far out objects keep their detailed models.	Até que distância os objetos mantêm os modelos detalhados.
+How long this session has run.	Há quanto tempo esta sessão está rodando.
+How much of the world is included in the scene that ray traced effects are traced against.	Quanto do mundo entra na cena usada pelos efeitos de ray tracing.
+How strong motion blur is.	Intensidade do desfoque de movimento.
+How strongly a wired DualSense's haptics play.	Intensidade da vibração háptica de um DualSense com fio.
+Icon	Ícone
+Idle	Ocioso
+Image and performance	Imagem e desempenho
+Image shown on your Discord profile.	Imagem mostrada no seu perfil do Discord.
+Import	Importar
+Import 1 setting	Importar 1 configuração
+Import and export	Importar e exportar
+Import key bindings	Importar atalhos de teclas
+Import saves	Importar jogos salvos
+Import settings	Importar configurações
+Imposter Quality	Qualidade dos impostores
+In menus, moving the mouse steps the selection like d-pad presses. Always on when Keyboard and mouse is off.	Nos menus, mover o mouse muda a seleção como o direcional. Sempre ligado quando Teclado e mouse está desligado.
+In nits, over HDR. Defaults to the desktop's SDR white, else 203.	Em nits, no HDR. O padrão é o branco SDR da área de trabalho, ou 203.
+In play, the arrow keys press the d-pad instead of acting as keys. Menus are unchanged.	Durante o jogo, as setas apertam o direcional em vez de agir como teclas. Os menus não mudam.
+In stage for	Na etapa há
+In stage for at least	Na etapa há pelo menos
+Include shared memory in core dumps. Large dumps can exhaust the title's memory limit.	Inclui a memória compartilhada nos dumps. Dumps grandes podem esgotar o limite de memória do jogo.
+Includes in-game menu settings.	Inclui as configurações do menu do jogo.
+Inherit	Herdar
+Inherit every	Herdar todas as configurações de
+Initial cache	Cache inicial
+Input	Entrada
+Install	Instalar
+Install (+	Instalar (+
+Install LeVIak	Instalar o LeVIak
+Install here	Instalar aqui
+Installed	Instalado
+Invalid setting	Configuração inválida
+It was installed from another source. Remove it to install this one.	Foi instalado de outra fonte. Remova-o para instalar este.
+It was put in your mods folder by hand, so Browse leaves it as it is.	Foi colocado à mão na sua pasta de mods, então Procurar o deixa como está.
+Jump to peak	Ir ao pico
+Keep frame generation active during benchmark present sampling (diagnostic runs).	Mantém a geração de quadros ligada durante a amostragem do benchmark (execuções de diagnóstico).
+Keep last minute	Guardar o último minuto
+Keep performance history	Guardar histórico de desempenho
+Keep the controller active when you switch to another window.	Mantém o controle ativo quando você muda para outra janela.
+Keeps linear R32 targets in system memory for faster CPU reads.	Mantém alvos R32 lineares na memória do sistema para leituras mais rápidas pela CPU.
+Key bindings	Atalhos de teclas
+Keyboard and mouse	Teclado e mouse
+Keys pressed at set times after launch, as SECONDS[-SECONDS]:KEY, e.g. 3:Enter,4-5:!Down (! is keyboard only).	Teclas apertadas em momentos fixos depois de iniciar, como SEGUNDOS[-SEGUNDOS]:TECLA, por exemplo 3:Enter,4-5:!Down (! é só teclado).
+Keys pressed at set times after the title's menu first opens, written as in always. Not with benchmark_flight.	Teclas apertadas em momentos fixos depois que o menu do jogo abre pela primeira vez, escritas como em always. Não com benchmark_flight.
+Keys timed from when a frame's draws fall in [low, high]: { keys = "…", draws = [low, high] }. They replace always.	Teclas contadas a partir de quando os desenhos de um quadro ficam em [low, high]: { keys = "…", draws = [low, high] }. Substituem always.
+Language	Idioma
+Last contact	Último contato
+Last played	Jogado pela última vez
+Last progress	Último progresso
+Last reported activity	Última atividade informada
+Later	Depois
+Latest first	Mais recentes primeiro
+Latest run log	Log da última execução
+Leaves out small objects: Fewer and Fewest skip ones under two and four times the title's own size.	Omite objetos pequenos: Menos e Mínimo pulam os menores que duas e quatro vezes o tamanho do próprio jogo.
+Level default	Padrão do nível
+Level default is 90% in Ultra, 100% otherwise.	O padrão do nível é 90% no Ultra e 100% nos demais.
+Level of Detail	Nível de detalhe
+Light	Claro
+Light bar brightness	Brilho da barra de luz
+Light bar color	Cor da barra de luz
+Light bar level	Nível da barra de luz
+Lighting	Iluminação
+Lighting Quality	Qualidade da iluminação
+Lighting first	Iluminação primeiro
+Limit streaming workers during simulation to reduce stutter at the cost of slower texture loading.	Limita os trabalhadores de streaming durante a simulação para reduzir travadas, à custa de texturas carregando mais devagar.
+Link a repository, or a folder in one, that holds a catalog.json or a mod.toml.	Indique um repositório, ou uma pasta dentro de um, que tenha um catalog.json ou um mod.toml.
+Linux's own performance overlay. Needs MangoHud installed.	O painel de desempenho do próprio Linux. Requer o MangoHud instalado.
+Listen	Ouvir
+Load cached shader objects at startup	Carregar objetos de shader em cache ao iniciar
+Load ray tracing	Carregar ray tracing
+Loading catalog…	Carregando catálogo…
+Loading mod catalog…	Carregando catálogo de mods…
+Loading runs…	Carregando execuções…
+Local Shadow Quality	Qualidade das sombras locais
+Lock	Travar
+Locked	Bloqueadas
+Logs GPU calls that may be stalled. Disable markers to run a benchmark.	Registra chamadas de GPU que podem estar travadas. Desative os marcadores para rodar um benchmark.
+Logs each pause menu row as it is built and changed.	Registra cada linha do menu de pausa ao ser montada e alterada.
+Logs the input actions each screen reads. Pause lists them, Scroll Lock watches them, Insert watches the camera for 3 s.	Registra as ações de entrada que cada tela lê. Pause as lista, Scroll Lock as acompanha, Insert acompanha a câmera por 3 s.
+Logs what discard clearing zeroed, skipped and poisoned every 1024 frames, and by texture class every 4096.	Registra o que a limpeza de descarte zerou, pulou e marcou a cada 1024 quadros, e por classe de textura a cada 4096.
+Logs where the player and the camera are and face every 2 s, to find spots for routes.	Registra a cada 2 s onde estão e para onde olham o jogador e a câmera, para achar pontos de percurso.
+Long Shadows	Sombras longas
+Look down	Olhar para baixo
+Low	Baixo
+Low hides small see-through surfaces, like distant glass, sooner.	Baixo esconde mais cedo superfícies transparentes pequenas, como vidros distantes.
+Low latency	Baixa latência
+Lower resolutions use less video memory as textures stream in.	Resoluções menores usam menos memória de vídeo enquanto as texturas carregam.
+Lower values show more of the map. The default is 5.	Valores menores mostram mais do mapa. O padrão é 5.
+Makes real collision calls for the probe's volumes. Needs geometry_probe and the flight route its manifest names.	Faz chamadas reais de colisão para os volumes da sonda. Requer geometry_probe e a rota de voo que o manifesto indica.
+Manage	Gerenciar
+Manage profiles	Gerenciar perfis
+MangoHud file	Arquivo do MangoHud
+Marks	Marcadores
+Match monitor	Igual ao monitor
+Maximum swap usage, e.g. 2G.	Uso máximo de swap, por exemplo 2G.
+Mean and P5–P95	Média e P5–P95
+Measured	Medido
+Measurements	Medições
+Measuring…	Medindo…
+Median across	Mediana de
+Medium	Médio
+Medium keeps Series X shadows, High extends fine detail farther, and Ultra sharpens it.	Médio mantém as sombras do Series X, Alto leva os detalhes finos mais longe e Ultra os deixa mais nítidos.
+Memory	Memória
+Memory reserved for other applications while `leviak shaders compile` runs without the title, e.g. 2G.	Memória reservada para outros programas enquanto `leviak shaders compile` roda sem o jogo, por exemplo 2G.
+Memory reserved for other applications, e.g. 8G.	Memória reservada para outros programas, por exemplo 8G.
+Menu	Menu
+Menu and HUD brightness	Brilho do menu e do HUD
+Menu mouse step	Passo do mouse no menu
+Menu on a controller	Menu no controle
+Menu on the keyboard	Menu no teclado
+Merge #	Mesclar #
+Merge order	Ordem de mesclagem
+Midtone brightness. 15 is the middle.	Brilho dos tons médios. 15 é o meio.
+Milliseconds keyboard steering takes from 28% to full lock; 0 is off. With a ramp, steering stays near its first steps.	Milissegundos que a direção pelo teclado leva de 28% até o máximo; 0 desliga. Com rampa, a direção fica perto dos primeiros passos.
+Milliseconds the camera looks at the ground at each tour stop, before the spin. 0 for none.	Milissegundos que a câmera olha para o chão a cada parada do percurso, antes do giro. 0 para nenhum.
+Milliseconds the camera turns at each tour stop; 11300 is one full turn at the default spin_stick. 0 for none.	Milissegundos que a câmera gira a cada parada do percurso; 11300 é uma volta completa com o spin_stick padrão. 0 para nenhum.
+Minimap zoom	Zoom do minimapa
+Mirror Quality	Qualidade dos espelhos
+Mods view	Visão de mods
+Monitor	Monitor
+More detail at each step. F3 cycles.	Mais detalhe a cada nível. F3 alterna.
+Motion Blur	Desfoque de movimento
+Motion Blur Limit	Limite do desfoque de movimento
+Motion Blur Strength	Intensidade do desfoque de movimento
+Mouse	Mouse
+Mouse sensitivity	Sensibilidade do mouse
+Mouse tuning file	Arquivo de ajuste do mouse
+Move down	Mover para baixo
+Move up	Mover para cima
+Mute audio	Silenciar áudio
+My runs	Minhas execuções
+Native AA (100%)	AA nativo (100%)
+Needed	Necessário
+Needs an HDR display. Restart required.	Requer uma tela HDR. Requer reiniciar.
+Negative sharpens textures but can shimmer.	Negativo deixa as texturas mais nítidas, mas pode cintilar.
+New build	Nova versão
+New profile	Novo perfil
+New profile name	Nome do novo perfil
+Next frame	Próximo quadro
+Next picture	Próxima imagem
+Next tab	Próxima aba
+Nightly gets more frequent updates and may introduce bugs or regressions.	Nightly recebe atualizações mais frequentes e pode trazer bugs ou regressões.
+Nightly update available	Atualização Nightly disponível
+No achievements available.	Nenhuma conquista disponível.
+No achievements unlocked yet.	Nenhuma conquista desbloqueada ainda.
+No compatible experiments	Nenhum experimento compatível
+No earlier builds to roll back to	Nenhuma versão anterior para voltar
+No folder selected.	Nenhuma pasta escolhida.
+No limit	Sem limite
+No logs yet.	Nenhum log ainda.
+No machines yet	Nenhuma máquina ainda
+No matches	Nenhum resultado
+No matching actions	Nenhuma ação encontrada
+No matching experiments	Nenhum experimento encontrado
+No matching mods	Nenhum mod encontrado
+No matching mods.	Nenhum mod encontrado.
+No matching runs	Nenhuma execução encontrada
+No mods are on.	Nenhum mod está ligado.
+No new frames for	Sem quadros novos há
+No new runs will be accepted.	Novas execuções não serão aceitas.
+No overrides	Nenhuma substituição
+No results yet	Nenhum resultado ainda
+No run selected	Nenhuma execução escolhida
+No runs on this PC yet	Nenhuma execução neste PC ainda
+No runs on this version yet	Nenhuma execução nesta versão ainda
+No saved runs	Nenhuma execução salva
+No setting matches the search.	Nenhuma configuração corresponde à busca.
+No setting matches the search. Diagnostics shows the Profiling and Dev settings too.	Nenhuma configuração corresponde à busca. Diagnóstico mostra também as configurações de Profiling e Dev.
+None	Nenhum
+Normal	Normal
+Not among the open pull requests: closed, merged or not there	Fora dos pull requests abertos: fechado, mesclado ou inexistente
+Not applied with frame generation.	Não se aplica com geração de quadros.
+Not created yet	Ainda não criado
+Notes	Notas
+Nothing installed yet.	Nada instalado ainda.
+Nothing to remove	Nada para remover
+Number of frames to record into dev.upscaler_capture.	Quantidade de quadros a gravar em dev.upscaler_capture.
+Number of frames to skip before dev.upscaler_capture starts recording.	Quantidade de quadros a pular antes de dev.upscaler_capture começar a gravar.
+Number of prepared frames to skip before dev.fg_capture starts recording.	Quantidade de quadros preparados a pular antes de dev.fg_capture começar a gravar.
+Number of real frames to record into dev.fg_capture.	Quantidade de quadros reais a gravar em dev.fg_capture.
+Off	Desligado
+Off (Native)	Desligado (nativo)
+Off leaves controllers only.	Desligado deixa só os controles.
+Off: native descriptors where patched RADV maps title memory. Descriptors: indexed always.	Desligado: descritores nativos onde o RADV modificado mapeia a memória do jogo. Descritores: indexados sempre.
+Offline	Off-line
+Old run logs	Logs de execuções antigas
+Older styles installed	Estilos antigos instalados
+On	Ligado
+One log per launch.	Um log por inicialização.
+Online	On-line
+Only enable mods you trust.	Ative só mods em que você confia.
+Only install mods you trust.	Instale só mods em que você confia.
+Only main is selected.	Só o main está escolhido.
+Open	Abrir
+Open Setup	Abrir instalação
+Open capture	Abrir captura
+Open config.toml	Abrir config.toml
+Open folder	Abrir pasta
+Open log	Abrir log
+Open settings.ini	Abrir settings.ini
+OpenXBL API key	Chave de API do OpenXBL
+Optional MangoHud config file.	Arquivo de configuração opcional do MangoHud.
+Orange	Laranja
+Original	Original
+Other styles installed	Outros estilos instalados
+Output	Saída
+Output display	Tela de saída
+Output resolution	Resolução de saída
+Overlays	Sobreposições
+Overrides	Substituições
+Own saves	Jogos salvos próprios
+Pager drift	Desvio do paginador
+Parallax Occlusion Quality	Qualidade da oclusão por paralaxe
+Particle Lighting Quality	Qualidade da iluminação de partículas
+Particle Quality	Qualidade das partículas
+Particle Shadows	Sombras de partículas
+Pass	Passagem
+Passes	Passagens
+Patched RADV and AMD FSR files.	RADV modificado e arquivos do AMD FSR.
+Paths	Caminhos
+Pause	Pausar
+Pause menu verbose logging	Log detalhado do menu de pausa
+Peak	Pico
+Peak RAM	Pico de RAM
+Peak brightness	Brilho máximo
+LeVIak is not installed	O LeVIak não está instalado
+LeVIak is up to date	O LeVIak está atualizado
+LeVIak page in pause menu	Página do LeVIak no menu de pausa
+LeVIak — Shaders	LeVIak — Shaders
+LeVIak's startup screen.	A tela de abertura do LeVIak.
+Performance	Desempenho
+Performance (50%)	Desempenho (50%)
+Performance captures	Capturas de desempenho
+Performance overlay	Painel de desempenho
+Performance overlay background opacity	Opacidade do fundo do painel de desempenho
+Performance overlay corner	Canto do painel de desempenho
+Performance overlay opacity	Opacidade do painel de desempenho
+Performance overlay size	Tamanho do painel de desempenho
+Pick	Escolher
+Pick whole pages or single settings. Folders, drivers and the chosen monitor stay on this PC.	Escolha páginas inteiras ou configurações avulsas. Pastas, drivers e o monitor escolhido ficam neste PC.
+Picked	Escolhido
+Picture	Imagem
+Pink	Rosa
+Pixel difference from first setup	Diferença de pixels para a primeira configuração
+Platinum	Platina
+Play	Jogar
+Play all videos	Mostrar todos os vídeos
+Play time	Tempo de jogo
+Play with mods	Jogar com mods
+Play without mods	Jogar sem mods
+Portable	Portátil
+Prepare previously used shader objects from stored binaries while the title starts.	Prepara os objetos de shader já usados a partir dos binários guardados enquanto o jogo inicia.
+Present limit	Limite de apresentação
+Preset	Predefinição
+Press a key…	Aperte uma tecla…
+Previews	Prévias
+Previous frame	Quadro anterior
+Previous picture	Imagem anterior
+Previous tab	Aba anterior
+Previously used shaders	Shaders já usados
+Priority	Prioridade
+Probably: 1 halves the resolution of tattoos and similar decals.	Provavelmente: 1 reduz pela metade a resolução de tatuagens e decalques parecidos.
+Probably: detail of time-of-day lighting and sky.	Provavelmente: detalhe da iluminação e do céu ao longo do dia.
+Probably: how many vehicles show at full detail at once.	Provavelmente: quantos veículos aparecem com detalhe total ao mesmo tempo.
+Probably: memory for hair detail.	Provavelmente: memória para o detalhe dos cabelos.
+Probably: ray-traced shadows from moving objects.	Provavelmente: sombras com ray tracing de objetos em movimento.
+Probably: samples for screen-space reflection occlusion.	Provavelmente: amostras para a oclusão de reflexos em espaço de tela.
+Probably: the longest blur streak.	Provavelmente: o maior rastro de desfoque.
+Probably: top texture detail for vehicles.	Provavelmente: detalhe máximo das texturas de veículos.
+Probably: top texture detail for weapons.	Provavelmente: detalhe máximo das texturas de armas.
+Profile	Perfil
+Profile name	Nome do perfil
+Profiles	Perfis
+Profiling and debugging	Profiling e depuração
+Pull request #	Pull request #
+Purple	Roxo
+Quality (67%)	Qualidade (67%)
+Quality of ray-traced sun shadows.	Qualidade das sombras do sol com ray tracing.
+Queue (ms)	Fila (ms)
+Queue empty	Fila vazia
+Quick settings	Ajustes rápidos
+RAM (GiB)	RAM (GiB)
+Radiance cache	Cache de radiância
+Random	Aleatório
+Ray Traced Distant Light Shadows	Sombras de luzes distantes com ray tracing
+Ray Traced Dynamic Shadows	Sombras dinâmicas com ray tracing
+Ray Traced Local Shadows	Sombras locais com ray tracing
+Ray Traced Sun Shadows	Sombras do sol com ray tracing
+Ray Tracing Scene Detail	Detalhe da cena de ray tracing
+Ray tracing	Ray tracing
+Ray tracing quality	Qualidade do ray tracing
+Ray-traced lighting	Iluminação com ray tracing
+Ray-traced reflections	Reflexos com ray tracing
+Ray-traced shadows	Sombras com ray tracing
+Ray-traced shadows from distant lights.	Sombras com ray tracing de luzes distantes.
+Ray-traced shadows from lamps, headlights and other local lights. Low turns them off, and local lights cast ordinary shadow-map shadows.	Sombras com ray tracing de lâmpadas, faróis e outras luzes locais. Baixo as desliga, e as luzes locais projetam sombras comuns de shadow map.
+Reading mods…	Lendo mods…
+Reading run data…	Lendo dados da execução…
+Recent runs	Execuções recentes
+Recheck	Verificar de novo
+Recording threads	Threads de gravação
+Records pre-upscale HDR inputs and reference output into this .pvup file for offline A/B upscaler replay.	Grava as entradas HDR antes do upscaling e a saída de referência neste arquivo .pvup para comparar upscalers depois.
+Records real frame generation inputs (color, depth, motion vectors, camera) to this .pvfg file for offline A/B replay.	Grava as entradas reais da geração de quadros (cor, profundidade, vetores de movimento, câmera) neste arquivo .pvfg para comparar depois.
+Recovered	Recuperados
+Red	Vermelho
+Reduces noise in reflections, indirect light and distant shadows on Radeon RX 9000 cards.	Reduz o ruído em reflexos, luz indireta e sombras distantes nas placas Radeon RX 9000.
+Reflection Quality	Qualidade dos reflexos
+Refresh	Atualizar
+Refresh catalog	Atualizar catálogo
+Refresh list	Atualizar lista
+Refresh-slot pacing	Ritmo por atualização da tela
+Reinstall	Reinstalar
+Reload	Recarregar
+Remaining	Restante
+Remap	Remapear
+Remove	Remover
+Remove runs these commands:	Remover executa estes comandos:
+Remove shortcut	Remover atalho
+Removes the warm yellow-green tint in SDR.	Remove o tom quente amarelo-esverdeado no SDR.
+Remove…	Remover…
+Removing this mod will break installed mods that depend on it.	Remover este mod vai quebrar os mods instalados que dependem dele.
+Removing…	Removendo…
+Render scale	Escala de renderização
+Renders lower, then upscales. FSR 4 needs RDNA 2+. DLSS and XeSS install in Setup.	Renderiza em resolução menor e depois amplia. O FSR 4 requer RDNA 2 ou mais nova. DLSS e XeSS são instalados na Instalação.
+Replace	Substituir
+Required	Obrigatório
+Required by	Exigido por
+Required mods are installed and enabled automatically when you install this mod.	Os mods exigidos são instalados e ativados automaticamente quando você instala este mod.
+Requirements	Requisitos
+Requirements:	Requisitos:
+Requires:	Requer:
+Reservation expired	Reserva expirada
+Reserved RAM	RAM reservada
+Reserved RAM while compiling	RAM reservada durante a compilação
+Reset	Redefinir
+Reset all achievements?	Redefinir todas as conquistas?
+Reset every	Redefinir todas as configurações de
+Reset keeps a backup and leaves other settings unchanged.	Redefinir guarda uma cópia de segurança e não muda as outras configurações.
+Reset setting	Redefinir configuração
+Resizes the HUD and minimap.	Redimensiona o HUD e o minimapa.
+Restart LeVIak	Reiniciar o LeVIak
+Restart required.	Requer reiniciar.
+Restart to use the installed build	Reinicie para usar a versão instalada
+Result	Resultado
+Results can include screenshots of the test scene and memory use by category.	Os resultados podem incluir capturas de tela da cena de teste e o uso de memória por categoria.
+Resume	Retomar
+Retry	Tentar de novo
+Reuse nearby lighting samples within each frame.	Reaproveita amostras de iluminação próximas dentro de cada quadro.
+Reused	Reaproveitados
+Review	Revisar
+Review revisions	Revisar versões
+Review screenshots before sending	Revisar capturas de tela antes de enviar
+Review settings	Revisar configurações
+Role	Função
+Roll back	Voltar versão
+Roll back and restart	Voltar versão e reiniciar
+Roll back to	Voltar para
+Roll back to an earlier build	Voltar para uma versão anterior
+Roll back to build	Voltar para a versão
+Route	Percurso
+Route unchanged for	Percurso sem mudança há
+Rumble strength	Força da vibração
+Run	Executar
+Run details	Detalhes da execução
+Run history	Histórico de execuções
+Run logs	Logs de execução
+Run settings	Configurações de execução
+Running	Executando
+Rush hour	Hora do rush
+SSRO Samples	Amostras de SSRO
+Save the last 60 seconds on exit and include them in manual captures.	Salva os últimos 60 segundos ao sair e os inclui nas capturas manuais.
+Save the last 60 seconds on exit. Shift+F3 captures another 30 seconds during play.	Salva os últimos 60 segundos ao sair. Shift+F3 captura mais 30 segundos durante o jogo.
+Save to profile	Salvar no perfil
+Saves	Jogos salvos
+Scene	Cena
+Screen space reflections on water.	Reflexos em espaço de tela na água.
+Search GPU, CPU or driver	Buscar GPU, CPU ou driver
+Search actions or keys	Buscar ações ou teclas
+Search bindings	Buscar atalhos
+Search by mod, author or API	Buscar por mod, autor ou API
+Search by number, title, author or branch	Buscar por número, título, autor ou ramo
+Search catalog	Buscar no catálogo
+Search experiments	Buscar experimentos
+Search log	Buscar no log
+Search machines	Buscar máquinas
+Search mods	Buscar mods
+Search mods, authors or category	Buscar mods, autores ou categoria
+Search pull requests	Buscar pull requests
+Search results	Resultados da busca
+Search runs	Buscar execuções
+Search settings	Buscar nos ajustes
+Selected	Selecionado
+Send result	Enviar resultado
+Separate from other profiles	Separado dos outros perfis
+Set by leviak benchmark: starts the benchmark flight at launch. Needs benchmark_session.	Definido pelo leviak benchmark: começa o voo de benchmark ao iniciar. Requer benchmark_session.
+Set to 0 to release the DualSense triggers.	Use 0 para liberar os gatilhos do DualSense.
+Set to 0 to turn off rumble.	Use 0 para desligar a vibração.
+Settings	Ajustes
+Settings file	Arquivo de configurações
+Setup	Instalação
+Shader cache	Cache de shaders
+Shader cache size	Tamanho do cache de shaders
+Shadow batch	Lote de sombras
+Shadows	Sombras
+Shares the default saves	Compartilha os jogos salvos padrão
+Sharpens fine edges independently of upscaler sharpening.	Deixa as bordas finas mais nítidas, independente da nitidez do upscaler.
+Shots	Capturas
+Show advanced	Mostrar avançado
+Show details	Mostrar detalhes
+Show frame times for	Mostrar tempos de quadro de
+Show in Discord	Mostrar no Discord
+Show larger	Ampliar
+Show location	Mostrar local
+Show log	Mostrar log
+Show missions	Mostrar missões
+Show this picture	Mostrar esta imagem
+Show time played	Mostrar tempo jogado
+Shows all graphics settings, grouped by category.	Mostra todas as configurações gráficas, agrupadas por categoria.
+Shows the title on your Discord profile while you play. Needs only the Discord app running.	Mostra o jogo no seu perfil do Discord enquanto você joga. Basta o Discord estar aberto.
+Skin Quality	Qualidade da pele
+Skip all videos	Pular todos os vídeos
+Skip intro	Pular abertura
+Skip non-looping videos	Pular vídeos que não se repetem
+Skip videos	Pular vídeos
+Skipped	Pulados
+Sky Scattering Quality	Qualidade da dispersão do céu
+Small objects	Objetos pequenos
+Soft Shadows	Sombras suaves
+Some runs share scene screenshots or memory use by category.	Algumas execuções compartilham capturas de tela da cena ou o uso de memória por categoria.
+Source link	Link da fonte
+Sources	Fontes
+Sources (	Fontes (
+Spaces generated frames across display refreshes.	Distribui os quadros gerados pelas atualizações da tela.
+Speakers	Alto-falantes
+Spin	Giro
+Splash screen	Tela de abertura
+Split	Separado
+Split keeps title threads on separate cores. All cores lets Linux decide.	Separado mantém as threads do jogo em núcleos distintos. Todos os núcleos deixa o Linux decidir.
+Stable	Estável
+Stage time	Tempo da etapa
+Start Rush hour	Iniciar Hora do rush
+Start a 30-second capture during play. Press again to finish early.	Inicia uma captura de 30 segundos durante o jogo. Aperte de novo para terminar antes.
+Start automatic runs	Iniciar execuções automáticas
+Start with essential shaders	Começar com os shaders essenciais
+Starting a run sends your installation ID, hardware, driver, settings, progress and results to LeVIak.	Iniciar uma execução envia ao LeVIak o ID da sua instalação, hardware, driver, configurações, progresso e resultados.
+Starts lighting earlier with the retail build's five recording threads.	Começa a iluminação mais cedo com as cinco threads de gravação da versão comercial.
+Steady	Firme
+Still open	Ainda aberto
+Stop	Parar
+Stop automatic runs	Parar execuções automáticas
+Stop using folder	Parar de usar a pasta
+Stopping…	Parando…
+Stops tearing. Adds some input lag.	Evita o tearing. Aumenta um pouco o atraso de comando.
+Stops the title's watchdog ending the run after 30 s with no frame or a 300 s old heartbeat (the retail build only).	Impede o vigia do jogo de encerrar a execução após 30 s sem quadro ou 300 s sem sinal de vida (só na versão comercial).
+Story mode	Modo história
+Streaming budget	Orçamento de streaming
+Styles from another folder	Estilos de outra pasta
+Styles installed	Estilos instalados
+Sun Shadow Quality	Qualidade das sombras do sol
+Swap limit	Limite de swap
+System	Sistema
+System and display	Sistema e tela
+System and launch checks	Verificações do sistema e da inicialização
+System default	Padrão do sistema
+Terrain Quality	Qualidade do terreno
+Terrain Shadow Quality	Qualidade das sombras do terreno
+Tessellation	Tesselação
+Test LeVIak on this PC	Testar o LeVIak neste PC
+Texture Mip Bias	Viés de mip das texturas
+Texture Quality	Qualidade das texturas
+Texture Streaming Quality	Qualidade do streaming de texturas
+Texture Upgrades per Frame	Melhorias de textura por quadro
+Texture detail	Detalhe das texturas
+Textures	Texturas
+Textures sharpened per frame. Higher fills in detail faster.	Texturas refinadas por quadro. Valores maiores completam o detalhe mais rápido.
+The Xbox the title runs as: its memory, and its graphics when no preset is chosen. Series S suits GPUs short on VRAM.	O Xbox que o jogo imita: a memória dele e os gráficos quando nenhuma predefinição é escolhida. O Series S serve para GPUs com pouca VRAM.
+The amount and detail of particle effects such as smoke, sparks and spray.	Quantidade e detalhe de efeitos de partículas como fumaça, faíscas e respingos.
+The amount of geometric detail added to terrain and water.	Quantidade de detalhe geométrico adicionado ao terreno e à água.
+The amount of geometric detail added to water surfaces.	Quantidade de detalhe geométrico adicionado à superfície da água.
+The benchmark session file the launcher writes; it turns on the in-game benchmark.	O arquivo de sessão de benchmark que o launcher grava; ele liga o benchmark no jogo.
+The detail of decals such as tire marks, bullet holes and stains.	Detalhe dos decalques, como marcas de pneu, buracos de bala e manchas.
+The detail of fog, haze and clouds.	Detalhe de névoa, neblina e nuvens.
+The detail of fur rendering on animals and clothing.	Detalhe da renderização de pelos em animais e roupas.
+The detail of hair movement on characters.	Detalhe do movimento dos cabelos dos personagens.
+The detail of hair rendering on characters.	Detalhe da renderização dos cabelos dos personagens.
+The detail of surface waves on oceans and open water.	Detalhe das ondas na superfície do mar e de águas abertas.
+The detail of surfaces that deform underfoot and under wheels, such as sand and mud.	Detalhe das superfícies que se deformam sob pés e rodas, como areia e lama.
+The detail of the volume the sky's light scattering is worked out in.	Detalhe do volume em que a dispersão da luz do céu é calculada.
+The detail of trees and the distance at which it is shown.	Detalhe das árvores e a distância em que ele aparece.
+The detail of waves, wakes and ripples.	Detalhe de ondas, esteiras e ondulações.
+The distance at which vehicles switch to more detailed models.	A distância em que os veículos passam para modelos mais detalhados.
+The figures stay as opaque as the overlay.	Os números ficam tão opacos quanto o painel.
+The folder a scene route writes its named shots to, as PNG. Empty: shots in the logs folder.	A pasta onde um percurso de cena grava suas capturas nomeadas, em PNG. Vazio: capturas na pasta de logs.
+The geometric detail of the ground.	O detalhe geométrico do chão.
+The height in pixels of the reflection drawn on water.	A altura em pixels do reflexo desenhado na água.
+The next run will rebuild these files.	A próxima execução vai refazer estes arquivos.
+The quality of ambient lighting and ambient occlusion.	Qualidade da iluminação e da oclusão ambiente.
+The quality of direct lighting from light sources.	Qualidade da iluminação direta das fontes de luz.
+The quality of fine screen space shadows where objects meet the surfaces they rest on.	Qualidade das sombras finas em espaço de tela onde objetos encostam nas superfícies.
+The quality of indirect lighting bounced around the world. Ray Tracing set to Off, or to Custom without lighting, turns it off.	Qualidade da luz indireta refletida pelo mundo. Ray tracing Desligado, ou Personalizado sem iluminação, a desliga.
+The quality of light scattering beneath skin and other translucent surfaces.	Qualidade da dispersão de luz sob a pele e outras superfícies translúcidas.
+The quality of lighting applied to particle effects.	Qualidade da iluminação aplicada aos efeitos de partículas.
+The quality of lighting on and beneath water.	Qualidade da iluminação sobre e sob a água.
+The quality of lighting within fog, haze and light shafts.	Qualidade da iluminação dentro de névoa, neblina e feixes de luz.
+The quality of parallax occlusion mapping, the depth effect on flat surfaces such as brick and cobbles.	Qualidade do mapeamento de oclusão por paralaxe, o efeito de profundidade em superfícies planas como tijolos e paralelepípedos.
+The quality of reflections in mirrors.	Qualidade dos reflexos nos espelhos.
+The quality of reflections on wet roads, vehicles, glass and other shiny surfaces.	Qualidade dos reflexos em ruas molhadas, veículos, vidros e outras superfícies brilhantes.
+The quality of shadow edge softening.	Qualidade da suavização das bordas das sombras.
+The quality of shadows cast by grass.	Qualidade das sombras da grama.
+The quality of shadows cast by the ground itself.	Qualidade das sombras do próprio chão.
+The quality of shadows cast by transparent surfaces and particles.	Qualidade das sombras de superfícies transparentes e partículas.
+The quality of the large scale shadows cast by the height of the world.	Qualidade das sombras em grande escala causadas pelo relevo do mundo.
+The resolution and detail of shadows cast by lamps, headlights and other local lights.	Resolução e detalhe das sombras de lâmpadas, faróis e outras luzes locais.
+The right stick's value, -1 to 1, that a tour stop spins at; the sign sets the direction.	O valor do analógico direito, de -1 a 1, com que uma parada do percurso gira; o sinal define o sentido.
+The story mission you are in, by name.	A missão da história em que você está, pelo nome.
+The tab holds verbose logging, a diagnostics log and About.	A aba tem o log detalhado, um log de diagnóstico e o Sobre.
+The title's clock, set once at the first tour stop: an hour or h:m, 24-hour, e.g. 12 or 18:30.	O relógio do jogo, definido uma vez na primeira parada do percurso: uma hora ou h:m, em 24 horas, por exemplo 12 ou 18:30.
+The width in pixels of the reflection drawn on water.	A largura em pixels do reflexo desenhado na água.
+Theme	Tema
+This PC is busy	Este PC está ocupado
+This cancels active reservations and stops new runs.	Isto cancela as reservas ativas e interrompe novas execuções.
+This clears all unlocked achievements, progress, and timestamps for this profile.	Isto apaga todas as conquistas desbloqueadas, o progresso e as datas deste perfil.
+Threads log	Log de threads
+Time (s)	Tempo (s)
+Time limit	Limite de tempo
+Time of Day Quality	Qualidade do ciclo do dia
+Tinted Shadows	Sombras tingidas
+Title	Jogo
+Title default	Padrão do jogo
+Title folder	Pasta do jogo
+Title running	Jogo em execução
+Top left	Superior esquerdo
+Top right	Superior direito
+Transfer Queues	Filas de transferência
+Transparency Shadow Quality	Qualidade das sombras de transparências
+Tree Quality	Qualidade das árvores
+Tree Tessellation	Tesselação das árvores
+Tree detail distance	Distância de detalhe das árvores
+Trigger strength	Força dos gatilhos
+Try a different name or author.	Tente outro nome ou autor.
+Try again	Tentar de novo
+Try clearing the search or choosing another category.	Tente limpar a busca ou escolher outra categoria.
+Turn off to save memory and keep ray tracing disabled for the whole session.	Desligue para economizar memória e manter o ray tracing desativado durante toda a sessão.
+Turn speed while aiming.	Velocidade de giro ao mirar.
+USB haptics strength	Força da vibração háptica via USB
+Ultra Quality (77%)	Ultra qualidade (77%)
+Uncapped	Sem limite
+Unlock	Desbloquear
+Unlocked	Desbloqueadas
+Unset	Sem valor
+Unsigned	Não assinado
+Update	Atualizar
+Update and restart	Atualizar e reiniciar
+Update available	Atualização disponível
+Update channel	Canal de atualização
+Update notifications	Avisos de atualização
+Update styles	Atualizar estilos
+Updates	Atualizações
+Updates and rollback	Atualizações e volta de versão
+Upscaler capture	Captura do upscaler
+Upscaler capture frames	Quadros da captura do upscaler
+Upscaler capture on measured	Captura do upscaler no trecho medido
+Upscaler capture skip	Quadros pulados na captura do upscaler
+Upscaler quality	Qualidade do upscaler
+Upstream repository	Repositório de origem
+Urgent	Urgente
+Urgent links	Links urgentes
+Use built-in	Usar o embutido
+Use native re-written shaders.	Usar shaders nativos reescritos.
+Uses fast-bcpack to unpack textures with less CPU work.	Usa o fast-bcpack para descompactar texturas com menos trabalho da CPU.
+Uses more CPU threads to prepare each frame on the retail build.	Usa mais threads da CPU para preparar cada quadro na versão comercial.
+Uses spare video memory for streamed data even when little system memory is available to the GPU.	Usa a memória de vídeo livre para dados de streaming mesmo quando há pouca memória do sistema disponível para a GPU.
+Uses the internet.	Usa a internet.
+Using defaults	Usando os padrões
+VRAM for streamed data	VRAM para dados de streaming
+Variable Rate Shading	Sombreamento de taxa variável
+Variable rate shading: some passes shade fewer pixels where detail is low.	Sombreamento de taxa variável: algumas etapas sombreiam menos pixels onde há pouco detalhe.
+Vehicle Detail Distance	Distância de detalhe dos veículos
+Vehicle Texture Quality	Qualidade das texturas dos veículos
+View	Visão
+View checks	Ver verificações
+View experiment	Ver experimento
+View log	Ver log
+View machine	Ver máquina
+View result for	Ver resultado de
+View source	Ver fonte
+Vignette	Vinheta
+Volumetric Detail	Detalhe volumétrico
+Volumetric Lighting Quality	Qualidade da iluminação volumétrica
+Wait until the benchmark route enters its measured segment before starting dev.fg_capture.	Espera o percurso de benchmark entrar no trecho medido antes de iniciar dev.fg_capture.
+Wait until the benchmark route enters its measured segment before starting dev.upscaler_capture.	Espera o percurso de benchmark entrar no trecho medido antes de iniciar dev.upscaler_capture.
+Waiting	Aguardando
+Waiting for a compatible experiment	Aguardando um experimento compatível
+Waiting for an update	Aguardando uma atualização
+Waiting for the first frame	Aguardando o primeiro quadro
+Waiting for the first update	Aguardando a primeira atualização
+Waiting for the next run	Aguardando a próxima execução
+Waiting for the shader count	Aguardando a contagem de shaders
+Watches this folder for draw filters, counts and shader dump requests.	Observa esta pasta em busca de filtros de desenho, contagens e pedidos de dump de shaders.
+Water	Água
+Water Lighting Quality	Qualidade da iluminação da água
+Water Reflection Height	Altura do reflexo na água
+Water Reflection Width	Largura do reflexo na água
+Water Screen Space Reflections	Reflexos em espaço de tela na água
+Water Simulation Quality	Qualidade da simulação da água
+Water Surface Waves	Ondas na superfície da água
+Water Tessellation	Tesselação da água
+Weapon Texture Quality	Qualidade das texturas das armas
+Weapon wheel	Roda de armas
+What the player does after loading: here, downtown, or a teleport, tour, flight or scene (a file or built-in:NAME).	O que o jogador faz depois de carregar: here, downtown, ou um teleporte, passeio, voo ou cena (um arquivo ou built-in:NOME).
+What you share	O que você compartilha
+What’s new	Novidades
+Where needed	Onde necessário
+Where needed skips redundant clears. Fill batches clears. Each range uses a separate barrier for each clear.	Onde necessário pula limpezas redundantes. Preencher agrupa as limpezas. Cada intervalo usa uma barreira separada para cada limpeza.
+Where the overlay sits.	Onde o painel fica.
+Where you are and how you move, e.g. Driving in Key Lento.	Onde você está e como se move, por exemplo Dirigindo em Key Lento.
+Which output resolutions are listed.	Quais resoluções de saída aparecem na lista.
+White	Branco
+Window	Janela
+Window system	Sistema de janelas
+Wired controllers only. When off, sounds play through the main audio output.	Só controles com fio. Desligado, os sons saem pela saída de áudio principal.
+With 6 to 8 recording threads, turn this off to run compute and graphics work in sequence.	Com 6 a 8 threads de gravação, desligue para executar o trabalho de computação e de gráficos em sequência.
+With Ray tracing on Custom: global illumination, light bouncing off nearby surfaces.	Com Ray tracing em Personalizado: iluminação global, a luz refletida por superfícies próximas.
+With Ray tracing on Custom: reflections in glass, water and shiny surfaces.	Com Ray tracing em Personalizado: reflexos em vidros, água e superfícies brilhantes.
+With Ray tracing on Custom: the sun's and lights' ray-traced shadows, where the title casts them.	Com Ray tracing em Personalizado: sombras com ray tracing do sol e das luzes, onde o jogo as projeta.
+With data	Com dados
+Working…	Trabalhando…
+World	Mundo
+World Height Shadows	Sombras do relevo do mundo
+Yellow	Amarelo
+Yes, start	Sim, iniciar
+at	em
+available  ·	disponíveis  ·
+compatible	compatíveis
+dep)	dependência)
+deps)	dependências)
+earlier	anteriores
+enabled  /	ativados  /
+frame	quadro
+frames	quadros
+from your mods folder?	da sua pasta de mods?
+including loading	incluindo o carregamento
+installed	instalados
+is on.	está ligado.
+left in pass	restantes na passagem
+machines online	máquinas on-line
+machines requested	máquinas pedidas
+measured	medidos
+mods are on.	mods estão ligados.
+of	de
+open spots	vagas livres
+overrides	substituições
+pass	passagem
+priority	prioridade
+running	executando
+runs	execuções
+runs failed	execuções falharam
+set	definidas
+setting?	?
+settings	configurações
+settings…	configurações…
+source	fonte
+sources	fontes
+stereo	estéreo
+← All runs	← Todas as execuções
+Automatic	Automático
+hours	horas
+minutes	minutos
+minute	minuto
+Today	Hoje
+Yesterday	Ontem
+None yet	Nenhum ainda
+AMD's installed driver	Driver instalado da AMD
+Added as disabled.	Adicionado como desativado.
+An unexpected error occurred.	Ocorreu um erro inesperado.
+Benchmark running	Benchmark em execução
+Build failed	A compilação falhou
+Choose a readable text file up to 1 MB.	Escolha um arquivo de texto legível de até 1 MB.
+Choose the title folder first.	Escolha a pasta do jogo primeiro.
+Choose this key from the list instead.	Escolha esta tecla na lista.
+Configuration error	Erro de configuração
+Couldn’t create the Python virtual environment. See the installation log.	Não foi possível criar o ambiente virtual do Python. Veja o log da instalação.
+Couldn’t restart LeVIak	Não foi possível reiniciar o LeVIak
+Download failed	O download falhou
+Downloading Villain Wear assets...	Baixando os arquivos do Villain Wear...
+Enter a direct http:// or https:// image link.	Informe um link direto de imagem http:// ou https://.
+Exited normally	Encerrado normalmente
+GPU device lost	GPU perdida (device lost)
+GPU out of memory	GPU sem memória
+GPU out of memory: Resizable BAR off	GPU sem memória: Resizable BAR desligado
+Graphics card	Placa de vídeo
+Installation already in progress	Instalação já em andamento
+Installation failed	A instalação falhou
+Installs before launch	Instala antes de iniciar
+Installs before launch.	Instala antes de iniciar.
+Interrupted	Interrompido
+Invalid mouse tuning file.	Arquivo de ajuste do mouse inválido.
+Makes the title stutter. Remove it from the kernel command line.	Faz o jogo engasgar. Remova da linha de comando do kernel.
+Memory limit unavailable	Limite de memória indisponível
+Missing:	Faltando:
+NVIDIA: not playable yet, with very low frame rates and visual errors.	NVIDIA: ainda não é jogável, com fps muito baixo e erros visuais.
+Not ready	Não está pronto
+Not used by this profile	Não usado por este perfil
+Only for Linux	Só para Linux
+Optional	Opcional
+Overlay not installed.	Painel não instalado.
+PCIe lanes reduced	Linhas PCIe reduzidas
+Patched RADV needs an update.	O RADV modificado precisa de atualização.
+Patched RADV not installed.	O RADV modificado não está instalado.
+LeVIak installs and updates itself only on Linux	O LeVIak só se instala e se atualiza sozinho no Linux
+Preparing installation…	Preparando a instalação…
+Preset not applied. Reopen the profile and try again.	Predefinição não aplicada. Reabra o perfil e tente de novo.
+Preview failed. See the build log.	A prévia falhou. Veja o log da compilação.
+Ready to play	Pronto para jogar
+Required for this profile	Necessário para este perfil
+Requires game_scarlett_master.exe and shaders.rpf.	Requer game_scarlett_master.exe e shaders.rpf.
+Requires systemd-run.	Requer systemd-run.
+Resizable BAR is off and the card is short of PCIe lanes: the title will run badly	O Resizable BAR está desligado e a placa tem poucas linhas PCIe: o jogo vai rodar mal
+Resizable BAR is off: the title will run badly	O Resizable BAR está desligado: o jogo vai rodar mal
+Resizable BAR off	Resizable BAR desligado
+Resizable BAR on	Resizable BAR ligado
+Running build	Versão em uso
+Save or discard your key changes first.	Salve ou descarte as mudanças de teclas primeiro.
+Settings not imported. Reopen the profile and try again.	Ajustes não importados. Reabra o perfil e tente de novo.
+Shader preparation stopped early. See Diagnostics for details.	A preparação dos shaders parou antes. Veja os detalhes em Diagnóstico.
+Starting benchmark…	Iniciando o benchmark…
+Stopped	Parado
+The installed driver: not tried with the title yet.	O driver instalado: ainda não testado com o jogo.
+The title will run out of GPU memory. In the BIOS, turn on Above 4G Decoding and Re-Size BAR, and turn off CSM.	O jogo vai ficar sem memória de vídeo. Na BIOS, ligue Above 4G Decoding e Re-Size BAR, e desligue o CSM.
+The title's memory stays in system RAM. In the BIOS, turn on Above 4G Decoding and Re-Size BAR, and turn off CSM.	A memória do jogo fica na RAM do sistema. Na BIOS, ligue Above 4G Decoding e Re-Size BAR, e desligue o CSM.
+Title files missing	Arquivos do jogo faltando
+Title folder not found	Pasta do jogo não encontrada
+No captures yet	Nenhuma captura ainda
+Open a .pvlight file or record one during play.	Abra um arquivo .pvlight ou grave um durante o jogo.
+All cards	Todas as placas
+just now	agora mesmo
+{n} minutes ago	há {n} minutos
+{n} hours ago	há {n} horas
+{n} days ago	há {n} dias
+Turn on Above 4G Decoding and Re-Size BAR in the BIOS.	Ligue Above 4G Decoding e Re-Size BAR na BIOS.
+Update cancelled	Atualização cancelada
+Update installed	Atualização instalada
+Update required	Precisa de atualização
+Use the top slot, and check the BIOS for lanes shared with M.2 drives or a second card.	Use o slot de cima e veja na BIOS se há linhas compartilhadas com SSDs M.2 ou uma segunda placa.
+Villain Wear assets installed.	Arquivos do Villain Wear instalados.
+Vulkan driver	Driver Vulkan
+Vulkan driver not found	Driver Vulkan não encontrado
+What Remove would remove changed. Check the commands again.	O que Remover apagaria mudou. Confira os comandos de novo.
+The last run ended in a crash	A última execução terminou em falha
+Safe start plays once without frame generation, ray tracing or mods.	O início seguro joga uma vez sem geração de quadros, ray tracing nem mods.
+Safe start	Início seguro
+Problem report	Relatório de problema
+Create	Criar
+A ZIP of the newest runs' logs, the settings and the PC's facts, with names and keys taken out. Nothing is sent.	Um ZIP com os logs das últimas execuções, as configurações e os dados do PC, sem nomes nem chaves. Nada é enviado.
+Fix the settings file first: the report needs to know where the runs are.	Corrija o arquivo de configurações primeiro: o relatório precisa saber onde ficam as execuções.
+Problem report saved:	Relatório de problema salvo:
+Couldn’t write the problem report:	Não foi possível gravar o relatório de problema:
+Not used on Windows: AMD's driver runs the title	Não usado no Windows: o jogo roda no driver da AMD
+The title's watchdog waits while the driver builds shaders, which can take minutes on AMD's Windows driver with ray tracing on; a stall with no shader building still ends the run after 30 s.	O vigia do jogo espera enquanto o driver compila shaders, o que pode levar minutos no driver da AMD para Windows com ray tracing ligado; uma parada sem compilação ainda encerra a execução após 30 s.
+# 0.3.1
+Restart to finish updating	Reinicie para concluir a atualização
+Details	Detalhes
+Open Graphics Components	Abrir Componentes gráficos
+Files, folders, and latest run log	Arquivos, pastas e log da última execução
+No runs yet	Nenhuma execução ainda
+Graphics Components	Componentes gráficos
+Uses defaults	Usa os padrões
+Report a problem	Relatar um problema
+Requirements — 	Requisitos — 
+Photos	Fotos
+Reset to default	Voltar ao padrão
+1 more action stays on this key.	Mais 1 ação fica nesta tecla.
+ more actions stay on this key.	 ações a mais ficam nesta tecla.
+Save	Salvar
+Reset all	Redefinir tudo
+ setting to default?	?
+Neon	Neon
+Start LeVIak from your desktop’s app list.	Abra o LeVIak pela lista de aplicativos do sistema.
+Device	Dispositivo
+Keyboard	Teclado
+No setting matches the search. Dev options adds the Profiling and Dev groups.	Nenhuma configuração corresponde à busca. As opções de desenvolvedor mostram os grupos Profiling e Dev.
+Opens to	Abre em
+Dev options	Opções de desenvolvedor
+Privacy	Privacidade
+Choose model…	Escolher modelo…
+No changes are listed for this build.	Nenhuma mudança listada para esta versão.
+Update settings	Configurar atualizações
+PCIe Lanes	Vias PCIe
+The card has fewer lanes than it can use	A placa tem menos vias do que pode usar
+Likely cause	Causa provável
+It may cost little	Pode custar pouco
+It can cost frame rate	Pode reduzir os quadros por segundo
+x8 on PCIe 4.0 carries about 16 GB/s each way, as much as x16 on PCIe 3.0, and x8 on PCIe 5.0 matches x16 on PCIe 4.0. Cards lose a few percent at most there, as long as the card, the slot and any riser all run at that generation.	x8 no PCIe 4.0 leva cerca de 16 GB/s em cada sentido, o mesmo que x16 no PCIe 3.0, e x8 no PCIe 5.0 equivale a x16 no PCIe 4.0. A placa perde no máximo alguns por cento, desde que a placa, o slot e qualquer riser funcionem nessa geração.
+Below about 16 GB/s each way, as on x8 with PCIe 3.0 or x4 on any generation, the card waits on the bus whenever the title streams textures, more so on cards with little memory.	Abaixo de cerca de 16 GB/s em cada sentido, como em x8 no PCIe 3.0 ou x4 em qualquer geração, a placa espera pelo barramento sempre que o jogo carrega texturas, ainda mais em placas com pouca memória.
+Common causes	Causas comuns
+A second card in the other x16 slot, which splits the processor’s lanes x8/x8. With two graphics cards this is expected.	Uma segunda placa no outro slot x16, que divide as vias do processador em x8/x8. Com duas placas de vídeo isso é esperado.
+An M.2 drive in a slot that shares lanes with the graphics slot. The motherboard manual’s lane table names it.	Um disco M.2 em um slot que divide vias com o da placa de vídeo. A tabela de vias do manual da placa-mãe diz qual é.
+A BIOS option that hands the slot’s lanes to M.2 drives, or splits the slot (bifurcation).	Uma opção da BIOS que dá as vias do slot aos discos M.2 ou divide o slot (bifurcação).
+The card in a lower slot, often wired x4 or x8.	A placa em um slot mais abaixo, que muitas vezes é x4 ou x8.
+A card not fully seated, a riser cable, or dirty contacts, which make the link come up narrower.	Placa mal encaixada, cabo riser ou contatos sujos, que deixam a conexão mais estreita.
+Shop	Loja
+Street	Rua
+Waterfront	Orla
+Turn off ray tracing?	Desligar o ray tracing?
+Lighting, reflections and shadows will look far worse. Only use this on a very low-end PC that can't run the title otherwise.	Iluminação, reflexos e sombras vão ficar muito piores. Use só em um PC bem fraco que não rode o jogo de outro jeito.
+Saves about 500 MB of video memory	Economiza cerca de 500 MB de memória de vídeo
+Place	Lugar
+Ray tracing on	Ray tracing ligado
+Ray tracing off	Ray tracing desligado
+Keep ray tracing	Manter o ray tracing
+Turn off	Desligar
+Installation log	Log da instalação
+Don’t show again	Não mostrar de novo
+The graphics driver the title runs on. Required on AMD cards.	O driver de vídeo em que o jogo roda. Obrigatório em placas AMD.
+AMD's upscaler: a sharper picture from a lower render resolution.	O upscaler da AMD: imagem mais nítida a partir de uma resolução menor.
+Adds up to three generated frames for each one rendered.	Acrescenta até três quadros gerados para cada quadro renderizado.
+Cleaner reflections and shadows on Radeon RX 9000 cards.	Reflexos e sombras mais limpos nas placas Radeon RX 9000.
+NVIDIA's upscaler, for GeForce RTX cards.	O upscaler da NVIDIA, para placas GeForce RTX.
+NVIDIA's frame generation, for GeForce RTX 40 cards and newer.	A geração de quadros da NVIDIA, para placas GeForce RTX 40 ou mais novas.
+Intel's upscaler, for most recent cards.	O upscaler da Intel, para a maioria das placas recentes.
+Refines detail on Radeon RX 9000 cards.	Refina os detalhes nas placas Radeon RX 9000.
+Intel's frame generation.	A geração de quadros da Intel.
+Frame generation for any card, in beta.	Geração de quadros para qualquer placa, em beta.
+Required on AMD	Obrigatório na AMD
+Welcome	Boas-vindas
+Point LeVIak at your copy of the title. You can change everything here later in Settings.	Mostre ao LeVIak onde está a sua cópia do jogo. Tudo aqui pode ser mudado depois em Ajustes.
+Holds game_scarlett_master.exe and shaders.rpf.	Contém game_scarlett_master.exe e shaders.rpf.
+Bring saves from another emulator, another PC or an earlier install. The originals stay where they are.	Traga saves de outro emulador, de outro PC ou de uma instalação anterior. Os originais ficam onde estão.
+Add a folder	Adicionar uma pasta
+LeVIak finds the title's saves anywhere inside the folders you add, and keeps a copy of any save they replace.	O LeVIak encontra os saves do jogo em qualquer lugar dentro das pastas que você adicionar e guarda uma cópia de todo save substituído.
+The same choices as on the home page.	As mesmas opções da tela inicial.
+Resolution	Resolução
+Lighter on the card.	Mais leve para a placa.
+Sharper, and heavier on the card.	Mais nítido e mais pesado para a placa.
+Drivers, upscalers and frame generation LeVIak can install for you. Install what your card can use, or skip and come back to it from the home page.	Drivers, upscalers e geração de quadros que o LeVIak pode instalar para você. Instale o que a sua placa aproveita, ou pule e volte depois pela página inicial.
+On an AMD card the title needs Patched RADV to run. Everything else is optional.	Em uma placa AMD o jogo precisa do RADV modificado para rodar. O resto é opcional.
+Ready	Pronto
+Nothing is saved until you finish.	Nada é salvo até você concluir.
+None to bring	Nenhum para trazer
+None installed	Nenhum instalado
+Finish	Concluir
+Skip	Pular
+Continue	Continuar
+Complete	Concluído
+Pending	Pendente
+Sync	Sincronizar
+Verify	Verificar
+Install and restart	Instalar e reiniciar
+Update log	Log da atualização
+Update source	Origem das atualizações
+Only change this if you know what you’re doing.	Só mude isto se souber o que está fazendo.
+Updates from here aren’t signed. Only use this if you know what you’re doing.	As atualizações daqui não são assinadas. Só use se souber o que está fazendo.
+Address	Endereço
+Update address	Endereço das atualizações
+Fetch with	Baixar com
+Custom command	Comando próprio
+Fetch command	Comando para baixar
+Updates come from what it fetches. $1 is the mirror folder, $2 the address.	As atualizações vêm do que ele baixar. $1 é a pasta do espelho, $2 o endereço.
+Photo from 	Foto de 
+No photos yet	Nenhuma foto ainda
+Photos you take in the title show up here.	As fotos que você tirar no jogo aparecem aqui.
+Couldn’t open this photo	Não foi possível abrir esta foto
+Previous photo	Foto anterior
+Next photo	Próxima foto
+Saving photo…	Salvando a foto…
+Save a copy	Salvar uma cópia
+Delete	Excluir
+Keep	Manter
+Delete this photo	Excluir esta foto
+Local crash dumps	Registros de queda neste PC
+Saved on this PC and may contain personal data.	Ficam neste PC e podem conter dados pessoais.
+Replay	Repetição
+Recorded	Gravado
+Run name	Nome da execução
+Name this run	Dê um nome a esta execução
+Benchmark mode	Modo do benchmark
+Frame replay	Repetição de quadros
+Record Rush hour	Gravar Hora do rush
+10 frames per scene	10 quadros por cena
+Recorded runs don’t count toward FPS comparisons.	Execuções gravadas não contam nas comparações de FPS.
+Save image layers	Salvar camadas de imagem
+Open recording	Abrir gravação
+Image layers can take several gigabytes per run.	As camadas de imagem podem ocupar vários gigabytes por execução.
+Latest	Última
+Latest run	Última execução
+Best	Melhor
+ · same setup	 · mesma configuração
+Benchmark log	Log do benchmark
+Privacy settings changed	As configurações de privacidade mudaram
+This version records 1 new field.	Esta versão registra 1 campo novo.
+This version records 	Esta versão registra 
+ new fields.	 campos novos.
+Review your sharing permissions.	Revise as suas permissões de compartilhamento.
+Open report	Abrir relatório
+Report it	Relatar
+Help find regressions	Ajude a encontrar pioras
+Share performance and crash data from your sessions. Off until you turn it on.	Compartilhe dados de desempenho e de quedas das suas sessões. Fica desligado até você ligar.
+Not now	Agora não
+Choose what to share	Escolher o que compartilhar
+Median FPS	FPS mediano
+1% low FPS	FPS do 1% mais baixo
+Worst frame	Pior quadro
+Over 50 ms	Acima de 50 ms
+Compare…	Comparar…
+Save results	Salvar resultados
+Measured work	Trabalho medido
+Iroh connections are blocked	As conexões Iroh estão bloqueadas
+Experiments, diagnostic sharing and problem reports are paused.	Experimentos, compartilhamento de diagnóstico e relatórios de problema estão pausados.
+Privacy settings	Ajustes de privacidade
+Experiments measure how changes to LeVIak affect frame rates, shader compilation and memory use. A run can use all of your CPU and GPU, and you can stop it at any time.	Os experimentos medem como as mudanças no LeVIak afetam os quadros por segundo, a compilação de shaders e o uso de memória. Uma execução pode usar toda a sua CPU e GPU, e você pode parar quando quiser.
+Each run sends your installation ID, hardware, driver, settings, progress and results to LeVIak, sometimes with screenshots of the test scene and memory use by category.	Cada execução envia ao LeVIak o ID da sua instalação, hardware, driver, configurações, progresso e resultados, às vezes com capturas da cena de teste e uso de memória por categoria.
+Accept and continue	Aceitar e continuar
+Refuse	Recusar
+1 experiment	1 experimento
+Installed · 	Instalado · 
+No mods folder	Nenhuma pasta de mods
+Can't read this folder	Não foi possível ler esta pasta
+No mods in this folder	Nenhum mod nesta pasta
+Choose the folder your mods are in.	Escolha a pasta onde estão os seus mods.
+Stop using this folder?	Parar de usar esta pasta?
+Stop using it	Parar de usar
+Pick a save to start from.	Escolha um save para começar.
+Playthrough	Campanha
+No saves in this playthrough yet.	Nenhum save nesta campanha ainda.
+Up / Down: Save    Left / Right, LB / RB: Playthrough    A: Load    B: Cancel	Cima / Baixo: Save    Esquerda / Direita, LB / RB: Campanha    A: Carregar    B: Cancelar
+↑ / ↓: Save    ← / →: Playthrough    Enter: Load    Esc: Cancel	↑ / ↓: Save    ← / →: Campanha    Enter: Carregar    Esc: Cancelar
+Load	Carregar
+Performance capture	Captura de desempenho
+Performance statistics	Estatísticas de desempenho
+Controls capture	Captura dos controles
+What’s included	O que é incluído
+Show in folder	Mostrar na pasta
+Delete this file?	Excluir este arquivo?
+With either permission	Com qualquer uma das permissões
+Your PC	Seu PC
+Processor, graphics card, memory, Linux kernel and graphics driver.	Processador, placa de vídeo, memória, sistema e driver de vídeo.
+Your setup	Sua configuração
+LeVIak version, display and graphics settings, shader cache and number of mods.	Versão do LeVIak, configurações de tela e gráficos, cache de shaders e número de mods.
+How the title runs	Como o jogo roda
+Frame rates, delays, loading times and changes since a previous version on this PC.	Quadros por segundo, atrasos, tempos de carregamento e mudanças desde uma versão anterior neste PC.
+When the title slows down	Quando o jogo fica lento
+Frame times, memory use, shader work and settings changes around a stutter or freeze.	Tempos de quadro, uso de memória, trabalho de shaders e mudanças de configuração perto de um engasgo ou congelamento.
+Stability	Estabilidade
+How the session ended	Como a sessão terminou
+Startup time, session length and whether the title closed normally.	Tempo de abertura, duração da sessão e se o jogo fechou normalmente.
+What went wrong	O que deu errado
+Error codes, active threads, functions and modules involved in a crash, and graphics driver faults.	Códigos de erro, threads ativas, funções e módulos envolvidos em uma queda e falhas do driver de vídeo.
+Last recorded values	Últimos valores registrados
+New	Novo
+Not recorded	Não registrado
+Block Iroh connections	Bloquear conexões Iroh
+Experiments are off. Unblocking resumes sharing and sends pending reports.	Os experimentos estão desligados. Desbloquear retoma o compartilhamento e envia os relatórios pendentes.
+Experiments, diagnostic sharing and problem reports use iroh.link.	Experimentos, compartilhamento de diagnóstico e relatórios de problema usam iroh.link.
+Sharing paused	Compartilhamento pausado
+Share with the LeVIak team	Compartilhar com a equipe do LeVIak
+This version records 1 new field. Affected permissions are off.	Esta versão registra 1 campo novo. As permissões afetadas estão desligadas.
+ new fields. Affected permissions are off.	 campos novos. As permissões afetadas estão desligadas.
+Privacy settings changed. Affected permissions are off.	As configurações de privacidade mudaram. As permissões afetadas estão desligadas.
+Shown	Mostrado
+Records	Registros
+Local files	Arquivos deste PC
+Shared data	Dados compartilhados
+Delete everything	Excluir tudo
+Delete all records and files?	Excluir todos os registros e arquivos?
+Overview	Visão geral
+All fields	Todos os campos
+Nothing recorded yet.	Nada registrado ainda.
+No local files.	Nenhum arquivo neste PC.
+Export…	Exportar…
+Delete this record?	Excluir este registro?
+Saved	Salvo
+Current	Atual
+Replay selection	Repetir a seleção
+Check composition	Conferir a composição
+Count CPU instructions	Contar instruções da CPU
+End comparison	Encerrar comparação
+Recorded commands	Comandos gravados
+CPU replay	Repetição na CPU
+Frames matched	Quadros iguais
+Draw calls	Chamadas de desenho
+Vulkan calls	Chamadas Vulkan
+Replay coverage	Cobertura da repetição
+RADV packets	Pacotes RADV
+May hold personal data from memory	Pode conter dados pessoais da memória
+Save a copy of 	Salvar uma cópia de 
+Attach	Anexar
+Attach 	Anexar 
+Include system details	Incluir dados do sistema
+Hardware and settings for this report only	Hardware e configurações, só para este relatório
+Review system details	Revisar dados do sistema
+Received	Recebido
+Investigating	Investigando
+Fix in progress	Correção em andamento
+Fixed	Corrigido
+Each text holds up to 	Cada texto aceita até 
+Kind of problem	Tipo de problema
+What happened	O que aconteceu
+What you expected	O que você esperava
+Attachments	Anexos
+Add files…	Adicionar arquivos…
+From the launcher	Do launcher
+From your sessions	Das suas sessões
+After delivery, the team keeps reports for 30 days and attachments for 14 days.	Depois da entrega, a equipe guarda os relatórios por 30 dias e os anexos por 14 dias.
+Reading attachment…	Lendo o anexo…
+Preparing report…	Preparando o relatório…
+Send report	Enviar relatório
+LeVIak team	Equipe do LeVIak
+Fixed in build 	Corrigido na versão 
+Add details	Adicionar detalhes
+Saving the details…	Salvando os detalhes…
+Send details	Enviar detalhes
+System details included	Dados do sistema incluídos
+Details you added	Detalhes que você adicionou
+Waiting to send	Esperando para enviar
+Report ID	ID do relatório
+Inspect	Examinar
+Delete all copies of this report?	Excluir todas as cópias deste relatório?
+Problem reports	Relatórios de problema
+Unblock Iroh in Privacy to send reports and check for replies.	Desbloqueie o Iroh em Privacidade para enviar relatórios e ver respostas.
+New report	Novo relatório
+Refresh report status	Atualizar o estado dos relatórios
+No reports yet.	Nenhum relatório ainda.
+Review the screenshot	Revise a captura de tela
+Drag across an area to hide it.	Arraste sobre uma área para escondê-la.
+Undo	Desfazer
+Saving the copy…	Salvando a cópia…
+Attach to report	Anexar ao relatório
+Marked moment	Momento marcado
+Checking shader cache…	Conferindo o cache de shaders…
+Queue	Fila
+Results	Resultados
+Machines	Máquinas
+Preparing shaders	Preparando shaders
+Minimize	Minimizar
+Restore	Restaurar
+Maximize	Maximizar
+Close window	Fechar janela
+A key like Shift+F4 marks a moment for a problem report while you play; off for no key.	Uma tecla como Shift+F4 marca um momento para um relatório de problema enquanto você joga; off para nenhuma.
+Auto replaces selected shaders; On uses all compatible replacements.	Automático troca shaders escolhidos; Ligado usa todas as trocas compatíveis.
+Auto shows the buttons of the controller in use.	Automático mostra os botões do controle em uso.
+Button icons	Ícones dos botões
+Caps gameplay FPS while pause, map and settings menus use the display refresh rate.	Limita os FPS durante o jogo; pausa, mapa e menus de configuração usam a taxa da tela.
+Centered keeps the HUD in a 16:9 area on ultrawide screens.	Centralizado mantém o HUD em uma área 16:9 nas telas ultrawide.
+GPU Wait	Espera da GPU
+HUD placement	Posição do HUD
+Mark moment key	Tecla para marcar o momento
+Minimal turns off most ray-traced effects. Custom lets you choose which ones stay.	Mínimo desliga a maioria dos efeitos de ray tracing. Personalizado deixa você escolher quais ficam.
+Refines fine detail at the cost of GPU time.	Refina os detalhes finos, com custo de tempo da GPU.
+Removes the warm yellow-green tint.	Remove o tom quente amarelo-esverdeado.
+Renders lower, then upscales. FSR 4 needs RDNA 2+. DLSS and XeSS install from Graphics Components.	Renderiza em resolução menor e depois amplia. O FSR 4 precisa de RDNA 2 ou mais nova. DLSS e XeSS são instalados em Componentes gráficos.
+Screen edges	Bordas da tela
+Skip Press Play	Pular o Press Play
+Skipping more than the intro can leave TVs blank.	Pular mais do que a introdução pode deixar as TVs do jogo apagadas.
+Starts the title automatically when the window has focus.	Começa o jogo sozinho quando a janela está em primeiro plano.
+In the game	No jogo
+Image	Imagem
+Fine tuning	Ajuste fino
+Upscaling	Upscaling
+HDR	HDR
+DualSense	DualSense
+People and vehicles	Pessoas e veículos
+Texture distance	Distância das texturas
+Rendering	Renderização
+Engine	Motor
+Engine {0}	Motor {0}
+Applies at the next start.	Vale no próximo início.
+Applies at the next start, which prepares the shaders again.	Vale no próximo início, que prepara os shaders de novo.
+Install it from the Microsoft Store: the engine's start scripts are written for it.	Instale pela Microsoft Store: o motor precisa dele para abrir o jogo.
+Windows mods (.dll or .asi), loaded with the title. They run with your account's rights: add only the ones you trust.	Mods para Windows (.dll ou .asi), carregados com o jogo. Eles rodam com as permissões da sua conta: adicione só os em que você confia.
+No mods yet	Nenhum mod ainda
+Add one here, or copy it to the mods folder.	Adicione um aqui ou copie para a pasta de mods.
+Choose a .dll or .asi file.	Escolha um arquivo .dll ou .asi.
+A mod with this name is already there.	Já existe um mod com esse nome.
+The engine needs PowerShell 7.	O motor precisa do PowerShell 7.
+The graphics card or its driver lacks what the title needs. Install AMD's newest driver.	A placa de vídeo ou o driver não tem o que o jogo precisa. Instale o driver mais novo da AMD.
+The engine is missing files. Install it again.	Faltam arquivos do motor. Instale-o de novo.
+No graphics card could start Direct3D 12. Install AMD's newest driver.	Nenhuma placa de vídeo conseguiu iniciar o Direct3D 12. Instale o driver mais novo da AMD.
+This engine does not know this version of the title.	Este motor não conhece esta versão do jogo.
+game_scarlett_master.exe is not in the title's folder.	O game_scarlett_master.exe não está na pasta do jogo.
+The saves, the cache or the logs cannot be written where they are kept.	Não dá para gravar os saves, o cache ou os registros onde eles ficam.
+The graphics card or its driver stopped answering. Restart the PC, then start the title again.	A placa de vídeo ou o driver parou de responder. Reinicie o PC e abra o jogo de novo.
+strong	forte
+weak	fraco
+blue	azul
+red	vermelho
+amber	âmbar
+magenta	magenta
+white	branco
+lite	leve
+clarity	clareza
+clarity-trees	clareza com árvores
+auto-soft	automático suave
+max	máximo
+safe	seguro
+aggressive	agressivo
+Up	Cima
+Down	Baixo
+Left	Esquerda
+Right	Direita
+Quality	Qualidade
+Copy now	Copiar agora
+The launcher copies the saves before each start and keeps its ten newest copies. The ones you make stay until you delete them.	O launcher copia os jogos salvos antes de cada início e guarda as dez cópias mais novas. As que você fizer ficam até você apagar.
+Saved games	Jogos salvos
+No saved games yet	Nenhum jogo salvo ainda
+No copies yet	Nenhuma cópia ainda
+The first one is made when you press Play.	A primeira é feita quando você aperta Jogar.
+Delete copy	Apagar cópia
+Saved game {0}	Jogo salvo {0}
+1 saved game	1 jogo salvo
+{0} saved games	{0} jogos salvos
+Your copy	Sua cópia
+Before playing	Antes de jogar
+Before restoring a copy	Antes de restaurar uma cópia
+Copy restored. The saves it replaced were copied first.	Cópia restaurada. Os jogos salvos que ela substituiu foram copiados antes.
+Copy deleted.	Cópia apagada.
+Saves copied.	Jogos salvos copiados.
+Go back to the saves of {0}? The ones you have now are copied first.	Voltar para os jogos salvos de {0}? Os atuais são copiados antes.
+Delete the copy of {0}? It cannot be undone.	Apagar a cópia de {0}? Não dá para desfazer.
+Read from the engine's log when the title closes, without the frames that frame generation adds. Everything stays on this PC.	Lido do log do motor quando o jogo fecha, sem contar os quadros gerados. Tudo fica neste PC.
+No sessions yet	Nenhuma partida ainda
+Each time you play, how it ran shows here.	Cada vez que você jogar, o desempenho aparece aqui.
+Slow moments	Momentos lentos
+Stutters	Engasgos
+Faster than before	Mais rápido que antes
+Slower than before	Mais lento que antes
+{0} FPS, {1} in slow moments	{0} FPS, {1} nos momentos lentos
+Storage	Armazenamento
+Prepared shaders	Shaders prontos
+Without them the next start prepares every one again, which takes about 25 minutes.	Sem eles, o próximo início prepara todos de novo, o que leva cerca de 25 minutos.
+The newest run’s logs stay.	Os logs da última execução ficam.
+Copies of the saves	Cópias dos jogos salvos
+Deleted one by one on the Saves page.	Apagadas uma a uma na página Jogos salvos.
+Removed.	Removido.
+Remove the prepared shaders? The next start prepares them again, which takes about 25 minutes.	Remover os shaders prontos? O próximo início prepara todos de novo, o que leva cerca de 25 minutos.
+Remove the logs of every run but the newest?	Remover os logs de todas as execuções, menos a última?
+Close other programs before playing.	Feche outros programas antes de jogar.
+{0} is using {1}: close it before playing.	{0} está usando {1}: feche antes de jogar.
+Memory: {0} left	Memória: restam {0}
+Memory: {0} free	Memória: {0} livres
+The title takes about 28 GB and may close without it.	O jogo usa cerca de 28 GB e pode fechar sem isso.
+The title may stutter.	O jogo pode engasgar.
+Disk: {0} free	Disco: {0} livres
+The first start needs about 12 GB to prepare. Free some space on this drive.	O primeiro início precisa de cerca de 12 GB para preparar tudo. Libere espaço neste disco.
+Title file: {0}	Arquivo do jogo: {0}
+It is missing or from another version of the title, which may stop or draw wrong.	Está faltando ou é de outra versão do jogo, que pode parar ou desenhar errado.
+Last run {0}	Última execução {0}
+profile {0}	perfil {0}
+Choose a mod (.dll or .asi)	Escolha um mod (.dll ou .asi)
+Playing	Jogando
+Never	Nunca
+Home	Início
+default	Principal
+your own settings	ajuste próprio
+no ray tracing	sem ray tracing
+light ray tracing	ray tracing leve
+full ray tracing	ray tracing completo
+no frame generation	sem geração de quadros
+frame generation at {0}	geração de quadros em {0}
+More frames	Mais quadros
+Light load	Leve
+A balance	Equilíbrio
+All achievements	Todas
+Made for 4K	Feito para 4K
+All at its most	Tudo no máximo
+Console pictures	Imagens do console
+Downloading…	Baixando…
+Mythic	Mítica
+Press to see what it is.	Clique para ver qual é.
+Secret	Secretas
+Secret achievement	Conquista secreta
+The names are already here. With your own OpenXBL API key, the launcher also downloads the pictures the console shows.	Os nomes já estão aqui. Com a sua própria chave da OpenXBL, o launcher também baixa as imagens que o console mostra.
+{0} of {1} unlocked	{0} de {1} desbloqueadas
+Make room while playing	Liberar a placa durante o jogo
+With the game in front, the launcher closes its window and gives the card some 400 MB back. The icon beside the clock brings it back.	Com o jogo na frente, o launcher fecha a janela e devolve cerca de 400 MB à placa. O ícone ao lado do relógio traz a janela de volta.
+LeVIak: the game is open. Click to show the launcher.	LeVIak: o jogo está aberto. Clique para mostrar o launcher.
+Brazil	Brasil
+Paste the folder's path here	Cole aqui o caminho da pasta
+The title was found in this folder.	O jogo foi encontrado nesta pasta.
+This folder was not found.	Esta pasta não foi encontrada.
+1 notice	1 aviso
+{0} notices	{0} avisos
+1 file missing.	Falta 1 arquivo.
+{0} files missing.	Faltam {0} arquivos.
+The title is not in this folder: it must hold game_scarlett_master.exe and shaders.rpf.	O jogo não está nesta pasta: ela precisa ter game_scarlett_master.exe e shaders.rpf.
+LeVIak {0} is out	Saiu o LeVIak {0}
+Updating to LeVIak {0}	Atualizando para o LeVIak {0}
+It updates the launcher and the engine together. Your saves, settings and photos stay as they are.	Atualiza o launcher e o motor juntos. Seus jogos salvos, ajustes e fotos ficam como estão.
+You have version {0}. Looks for a newer one as it opens; nothing is installed without your word.	Você tem a versão {0}. Procura uma mais nova ao abrir; nada é instalado sem você mandar.
+Looking for a newer version…	Procurando uma versão mais nova…
+This is the newest version.	Esta é a versão mais nova.
+The page of the releases could not be read: {0}	Não foi possível ler a página das versões: {0}
+Checking the release’s signature…	Conferindo a assinatura da versão…
+Downloading: {0}% of {1} MB	Baixando: {0}% de {1} MB
+Putting it in place…	Colocando no lugar…
+The update was not made, and nothing changed: {0}	A atualização não foi feita, e nada mudou: {0}
+Check now	Procurar agora
+the release has no signature	a versão não tem assinatura
+the release's signature cannot be read	a assinatura da versão não pode ser lida
+the release is not signed by this project	a versão não foi assinada por este projeto
+the release's sheet is of another version	a ficha é de outra versão
+the release's sheet has no size	a ficha da versão está incompleta
+the release's sheet has no sum	a ficha da versão está incompleta
+the download is not what the release's sheet says	o arquivo baixado não é o que a ficha da versão descreve
+the release's package is not whole	o pacote da versão está incompleto

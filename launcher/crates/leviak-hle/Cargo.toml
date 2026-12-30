@@ -1,0 +1,41 @@
+[package]
+name = "leviak-hle"
+description = "Our implementation of the Xbox system API surface the title imports."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+leviak-probe.workspace = true
+leviak-core.workspace = true
+serde.workspace = true
+rico.workspace = true
+leviak-gpu.workspace = true
+leviak-loader.workspace = true
+leviak-runtime.workspace = true
+leviak-game.workspace = true
+leviak-pe.workspace = true
+leviak-formats.workspace = true
+kodecs-opus.workspace = true
+zlib-rs.workspace = true
+libdeflater.workspace = true
+blake3.workspace = true
+tracing.workspace = true
+libc.workspace = true
+leviak-win32.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+leviak-linux.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+leviak-windows.workspace = true
+
+[features]
+# Debugging switches (scripted keys and the like).
+diagnostics = ["leviak-gpu/diagnostics", "leviak-loader/diagnostics", "rico/diagnostics"]
+
+[lints]
+workspace = true

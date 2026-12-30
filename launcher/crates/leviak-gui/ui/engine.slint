@@ -1,0 +1,221 @@
+import { Ink, Motion, Glyph, Action, ActionKind, Card, Toggle, Pill, PillVariant, IconButton, PageTitle, SectionTitle, Caption, ScrollView, Row, Locale } from "kit.slint";
+
+// One of the settings Quick settings offers: a title and a few options side by side.
+export struct QuickItem { key: string, title: string, options: [string], current: int }
+// A mod in the engine's mods folder.
+export struct EngineMod { name: string, on: bool }
+export struct SaveSlot { name: string, detail: string }
+// A copy of the saves; `automatic` for one the launcher made by itself.
+export struct SaveCopy { id: string, name: string, detail: string, automatic: bool }
+// One play session. `change` against the one before with the same settings: 1 better, -1 worse, 0 the same or not told.
+export struct PlaySession { when: string, length: string, fps: string, low: string, stutters: string, setup: string, note: string, change: int }
+// Something on disk the launcher can remove, by its key.
+export struct Stored { key: string, name: string, help: string, size: string, removable: bool }
+
+// What the launcher shows of an engine of its own beside it.
+export global Engine {
+    in property <[QuickItem]> quick;
+    callback quick-pick(string, int);
+    // The picture's settings as they stand, in a few words.
+    in property <string> setup;
+    in property <[EngineMod]> mods;
+    in property <string> mods-folder;
+    callback mod-set(string, bool);
+    callback mod-add();
+    in property <[SaveSlot]> slots;
+    in property <[SaveCopy]> copies;
+    in property <string> copies-folder;
+    callback copy-saves();
+    callback restore(string, string);
+    callback delete-copy(string, string);
+    in property <[PlaySession]> sessions;
+    in property <[Stored]> stored;
+    in property <bool> measuring;
+    callback clear(string);
+    // This launcher's version, and whether it has a page to look for a newer one on.
+    in property <string> version;
+    in property <bool> updates;
+    // The version of a newer release and the page that tells of it; empty where there is none.
+    in property <string> newer;
+    in property <string> newer-page;
+    in-out property <string> newer-dismissed;
+    // Looking for one, bringing one in, and what either says of itself.
+    in property <bool> looking;
+    in property <bool> updating;
+    in property <string> update-state;
+    callback look();
+    callback update();
+    callback open(string);
+}
+
+component Header inherits HorizontalLayout {
+    in property <string> title;
+    height: Ink.control-height; spacing: Ink.space-3;
+    PageTitle { text: root.title; vertical-alignment: center; horizontal-stretch: 1; }
+    @children
+}
+
+component Empty inherits VerticalLayout {
+    in property <string> title;
+    in property <string> detail;
+    alignment: center; spacing: Ink.space-2; padding: Ink.space-6;
+    Text { text: root.title; color: Ink.text; font-size: Ink.section-size; font-weight: Ink.semibold; horizontal-alignment: center; }
+    Text { text: root.detail; color: Ink.muted; font-size: Ink.label-size; horizontal-alignment: center; wrap: word-wrap; }
+}
+
+// The libraries in the mods folder, each loaded with the title while it is on.
+export component EngineModsPage inherits Rectangle {
+    in property <bool> free;
+    VerticalLayout {
+        padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: Ink.space-6; padding-bottom: Ink.page-padding;
+        spacing: Ink.space-5;
+        Header { title: Locale.t("Mods");
+            Action { label: Locale.t("Open folder"); icon: "folder"; kind: ActionKind.quiet; activate => { Engine.open(Engine.mods-folder); } }
+            Action { label: Locale.t("Add mod"); icon: "plus"; enabled: root.free; activate => { Engine.mod-add(); } }
+        }
+        Caption { text: Locale.t("Windows mods (.dll or .asi), loaded with the title. They run with your account's rights: add only the ones you trust."); }
+        Card {
+            vertical-stretch: 1;
+            if Engine.mods.length == 0: Empty { title: Locale.t("No mods yet"); detail: Locale.t("Add one here, or copy it to the mods folder."); }
+            if Engine.mods.length > 0: ScrollView {
+                VerticalLayout {
+                    alignment: start; padding: Ink.space-2;
+                    for item[i] in Engine.mods: VerticalLayout {
+                        HorizontalLayout {
+                            padding: Ink.space-3; spacing: Ink.space-4;
+                            VerticalLayout { alignment: center; Glyph { name: "box"; colour: item.on ? Ink.accent : Ink.muted; } }
+                            Text { text: item.name; color: item.on ? Ink.text : Ink.muted; font-size: Ink.body-size; font-weight: Ink.medium; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            VerticalLayout { alignment: center; Toggle { checked: item.on; label: item.name; enabled: root.free; toggled(on) => { Engine.mod-set(item.name, on); } } }
+                        }
+                        if i < Engine.mods.length - 1: Rectangle { height: 1px; background: Ink.line-soft; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The saved games of the open profile, and the copies kept of them.
+export component EngineSavesPage inherits Rectangle {
+    in property <bool> free;
+    VerticalLayout {
+        padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: Ink.space-6; padding-bottom: Ink.page-padding;
+        spacing: Ink.space-5;
+        Header { title: Locale.t("Saves");
+            Action { label: Locale.t("Open folder"); icon: "folder"; kind: ActionKind.quiet; enabled: Engine.copies-folder != ""; activate => { Engine.open(Engine.copies-folder); } }
+            Action { label: Locale.t("Copy now"); icon: "copy"; enabled: root.free && Engine.slots.length > 0; activate => { Engine.copy-saves(); } }
+        }
+        Caption { text: Locale.t("The launcher copies the saves before each start and keeps its ten newest copies. The ones you make stay until you delete them."); }
+        HorizontalLayout {
+            spacing: Ink.space-5; vertical-stretch: 1;
+            Card {
+                width: Ink.rail-width;
+                VerticalLayout {
+                    padding: Ink.space-4; spacing: Ink.space-3;
+                    SectionTitle { text: Locale.t("Saved games"); }
+                    if Engine.slots.length == 0: Caption { text: Locale.t("No saved games yet"); }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: start; spacing: Ink.space-3;
+                            for slot in Engine.slots: VerticalLayout { spacing: 2px;
+                                Text { text: slot.name; color: Ink.text; font-size: Ink.label-size; font-weight: Ink.medium; overflow: elide; }
+                                Caption { text: slot.detail; }
+                            }
+                        }
+                    }
+                }
+            }
+            Card {
+                horizontal-stretch: 1;
+                if Engine.copies.length == 0: Empty { title: Locale.t("No copies yet"); detail: Locale.t("The first one is made when you press Play."); }
+                if Engine.copies.length > 0: ScrollView {
+                    VerticalLayout {
+                        alignment: start; padding: Ink.space-2;
+                        for item[i] in Engine.copies: VerticalLayout {
+                            HorizontalLayout {
+                                padding: Ink.space-3; spacing: Ink.space-3;
+                                VerticalLayout { alignment: center; Glyph { name: item.automatic ? "undo" : "save"; colour: item.automatic ? Ink.muted : Ink.accent; } }
+                                VerticalLayout { alignment: center; spacing: 2px; horizontal-stretch: 1;
+                                    Text { text: item.name; color: Ink.text; font-size: Ink.body-size; font-weight: Ink.medium; overflow: elide; }
+                                    Caption { text: item.detail; }
+                                }
+                                VerticalLayout { alignment: center; Action { label: Locale.t("Restore"); enabled: root.free; activate => { Engine.restore(item.id, item.detail); } } }
+                                VerticalLayout { alignment: center; IconButton { icon: "trash"; quiet: true; enabled: root.free; accessible-label: Locale.t("Delete copy"); activate => { Engine.delete-copy(item.id, item.detail); } } }
+                            }
+                            if i < Engine.copies.length - 1: Rectangle { height: 1px; background: Ink.line-soft; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Figure inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <color> colour: Ink.text;
+    alignment: center; spacing: 2px; width: 116px;
+    Text { text: root.value; color: root.colour; font-size: Ink.body-size; font-weight: Ink.semibold; horizontal-alignment: right; }
+    Text { text: root.label; color: Ink.muted; font-size: Ink.caption-size; horizontal-alignment: right; overflow: elide; }
+}
+
+// How each play session ran, the newest first.
+export component EnginePerformancePage inherits Rectangle {
+    VerticalLayout {
+        padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: Ink.space-6; padding-bottom: Ink.page-padding;
+        spacing: Ink.space-5;
+        Header { title: Locale.t("Performance"); }
+        Caption { text: Locale.t("Read from the engine's log when the title closes, without the frames that frame generation adds. Everything stays on this PC."); }
+        Card {
+            vertical-stretch: 1;
+            if Engine.sessions.length == 0: Empty { title: Locale.t("No sessions yet"); detail: Locale.t("Each time you play, how it ran shows here."); }
+            if Engine.sessions.length > 0: ScrollView {
+                VerticalLayout {
+                    alignment: start; padding: Ink.space-2;
+                    for item[i] in Engine.sessions: VerticalLayout {
+                        HorizontalLayout {
+                            padding: Ink.space-3; spacing: Ink.space-4;
+                            VerticalLayout { alignment: center; spacing: 2px; horizontal-stretch: 1;
+                                HorizontalLayout { spacing: Ink.space-3; alignment: start;
+                                    Text { text: item.when; color: Ink.text; font-size: Ink.body-size; font-weight: Ink.medium; vertical-alignment: center; }
+                                    Text { text: item.length; color: Ink.muted; font-size: Ink.caption-size; vertical-alignment: center; }
+                                    if item.note != "": VerticalLayout { alignment: center; Pill { label: item.note; variant: item.change > 0 ? PillVariant.ok : item.change < 0 ? PillVariant.warn : PillVariant.accent; } }
+                                }
+                                Caption { text: item.setup; }
+                            }
+                            Figure { label: "FPS"; value: item.fps; }
+                            Figure { label: Locale.t("Slow moments"); value: item.low; }
+                            Figure { label: Locale.t("Stutters"); value: item.stutters; }
+                        }
+                        if i < Engine.sessions.length - 1: Rectangle { height: 1px; background: Ink.line-soft; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// What the engine keeps on disk, and what of it can go.
+export component EngineStoragePage inherits Rectangle {
+    in property <bool> free;
+    VerticalLayout {
+        padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: Ink.space-6; padding-bottom: Ink.page-padding;
+        spacing: Ink.space-5; alignment: start;
+        Header { title: Locale.t("Storage"); }
+        Card {
+            VerticalLayout {
+                padding-left: Ink.space-5; padding-right: Ink.space-5;
+                for item[i] in Engine.stored: Row {
+                    title: item.name; help: item.help; divider: i < Engine.stored.length - 1; control-width: 220px;
+                    HorizontalLayout {
+                        spacing: Ink.space-4; alignment: end;
+                        Text { text: Engine.measuring ? Locale.t("Measuring…") : item.size; color: Ink.muted; font-size: Ink.label-size; vertical-alignment: center; }
+                        if item.removable: Action { label: Locale.t("Remove…"); enabled: root.free && !Engine.measuring; activate => { Engine.clear(item.key); } }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,23 @@
+[package]
+name = "leviak-windows"
+description = "What the runtime asks of Windows: the counterpart of leviak-linux, module for module."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+leviak-probe.workspace = true
+tracing.workspace = true
+
+[[test]]
+name = "launch"
+harness = false
+
+[[test]]
+name = "tls_first"
+harness = false
+
+[lints]
+workspace = true

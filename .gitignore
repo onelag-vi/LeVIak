@@ -1,0 +1,12 @@
+# Nothing of the game, and no maker's program, is ever committed.
+/engine-dlls/
+/engine/build/
+/engine/target*/
+/launcher/target*/
+*.exe
+*.dll
+*.pdb
+*.rpf
+*.xvd
+*.xvc
+*.msixvc

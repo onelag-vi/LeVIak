@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="569.5 287.5 1393 954">
+<defs>
+<linearGradient id="eye" gradientUnits="userSpaceOnUse" x1="1164.9" y1="553.1" x2="1127.6" y2="585.3"><stop offset="0" stop-color="#f62b4b"/><stop offset="0.5" stop-color="#f63152"/><stop offset="1" stop-color="#f73656"/></linearGradient>
+<linearGradient id="eye_core" gradientUnits="userSpaceOnUse" x1="1142.9" y1="574.3" x2="1141.2" y2="564.1"><stop offset="0" stop-color="#ffa1b4"/><stop offset="0.5" stop-color="#feadba"/><stop offset="1" stop-color="#ffb3c1"/></linearGradient>
+</defs>
+<polygon fill="url(#eye)" points="1113.5 580 1142.5 556 1172 551 1152 580"/>
+<polygon fill="url(#eye_core)" points="1125.5 575.5 1140 562 1154.5 560.5 1147.5 575.5"/>
+</svg>

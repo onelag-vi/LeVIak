@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="569.5 287.5 1393 954">
+<defs>
+<linearGradient id="shard3" gradientUnits="userSpaceOnUse" x1="922.8" y1="474.3" x2="913" y2="468.1"><stop offset="0" stop-color="#d32a44"/><stop offset="0.5" stop-color="#de223c"/><stop offset="1" stop-color="#e02440"/></linearGradient>
+<linearGradient id="shard4" gradientUnits="userSpaceOnUse" x1="795.8" y1="840.7" x2="775.3" y2="835.7"><stop offset="0" stop-color="#942035"/><stop offset="0.5" stop-color="#9a1e31"/><stop offset="1" stop-color="#9b1d30"/></linearGradient>
+<linearGradient id="shard11" gradientUnits="userSpaceOnUse" x1="1728" y1="524.8" x2="1707" y2="525.1"><stop offset="0" stop-color="#d5213b"/><stop offset="0.5" stop-color="#dd1c37"/><stop offset="1" stop-color="#de1c37"/></linearGradient>
+<linearGradient id="shard13" gradientUnits="userSpaceOnUse" x1="1776.2" y1="654.5" x2="1768.5" y2="653.1"><stop offset="0" stop-color="#702230"/><stop offset="0.5" stop-color="#781e2a"/><stop offset="1" stop-color="#781e2a"/></linearGradient>
+<linearGradient id="shard14" gradientUnits="userSpaceOnUse" x1="1688.7" y1="743.5" x2="1687.9" y2="757.2"><stop offset="0" stop-color="#fe2948"/><stop offset="0.5" stop-color="#fc294b"/><stop offset="1" stop-color="#f6284d"/></linearGradient>
+</defs>
+<polygon fill="#731727" points="897.5 411 902 389.5 921 375 933 391.5 926 406"/>
+<polygon fill="#6f1b2d" points="979 394.5 991.5 399.5 982.5 407"/>
+<polygon fill="url(#shard3)" points="909.5 467 924 460 924.5 476.5 914 482"/>
+<polygon fill="url(#shard4)" points="774 829.5 778.5 822 790 829 798.5 847.5 788.5 852.5 774 840"/>
+<polygon fill="#fd2c4a" points="922 833.7 933 821.5 955.7 839 932 844"/>
+<polygon fill="#7f1e2e" points="798.5 923.5 816 932.5 801.5 945"/>
+<polygon fill="#c8233b" points="1039 938 1051.5 922 1063 936 1068 955.5 1045 945"/>
+<polygon fill="#b62339" points="1179 943.5 1187 936.5 1191 941.5 1188 952"/>
+<polygon fill="#74172a" points="1625.5 423.5 1631 411 1639.5 423.5 1638.5 431"/>
+<polygon fill="#6b1b28" points="1733.5 453 1743 451 1755 463.5 1745.5 465.5 1735 460"/>
+<polygon fill="url(#shard11)" points="1702 529 1716.5 502 1731 523 1728 545"/>
+<polygon fill="#f82344" points="1607.5 646.5 1625 613.5 1654.5 613.5 1663 634.5 1637.5 653.5"/>
+<polygon fill="url(#shard13)" points="1765 660 1768 646.5 1779.5 645 1776.5 663"/>
+<polygon fill="url(#shard14)" points="1679.5 746 1703 739.5 1691.5 759.5 1679.5 757.5"/>
+<polygon fill="#731b27" points="1792 724 1821 708 1818 740 1789.5 755.5"/>
+</svg>

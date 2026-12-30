@@ -1,0 +1,29 @@
+# LeVIak: como começar
+
+Este pacote traz o launcher e o motor. **Não traz nada do jogo**: é preciso ter a sua própria cópia autorizada.
+
+## O que precisa
+
+- Windows 11 de 64 bits, com o driver da AMD atualizado e o Resizable BAR (Smart Access Memory) ligado na BIOS.
+- Uma AMD Radeon RX 6000 ou mais nova. Esta versão só foi testada numa RX 9070 XT.
+- [PowerShell 7](https://aka.ms/powershell-release?tag=stable) e [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
+## Instalar
+
+1. Extraia tudo numa pasta sua, por exemplo `D:\Jogos\LeVIak`. Não use `Arquivos de Programas`.
+2. Abra `LeVIak.exe` e mostre onde está a pasta da sua cópia do jogo.
+3. Escolha a qualidade e clique em Jogar. A primeira abertura prepara os gráficos e demora de 20 a 30 minutos; não feche nada.
+
+O Windows pode avisar que não conhece o programa, porque ele não tem certificado de editora.
+
+## Atualizar
+
+O launcher avisa quando sai uma versão nova e, se você mandar, baixa, confere a assinatura e troca o launcher e o motor de uma vez.
+Jogos salvos, ajustes, mods e fotos ficam como estão. Dá para desligar a procura em Ajustes, Aparência.
+
+A página do projeto: <https://git.gtahub.pk/Onelag/LeVIak>
+
+---
+
+**English:** extract everything to a folder of yours, open `LeVIak.exe`, point it at your own copy of the title and press Play. The
+first start prepares the graphics for 20 to 30 minutes. No game file is included. Licence: GPL-3.0 (`LICENSE`); credits in `NOTICE.md`.
