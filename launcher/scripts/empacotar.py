@@ -58,7 +58,8 @@ def main():
     for inside, file in CREDITS.items():
         notice = notice.replace(file, inside)
     notice = notice.replace("engine-own-notice", "engine/NOTICE.md").rstrip("\n")
-    notice += f"\n\nThe source of this package: <{brand['repositorio']}/src/tag/v{version}>.\n"
+    tree = "tree" if brand["repositorio"].startswith("https://github.com/") else "src/tag"
+    notice += f"\n\nThe source of this package: <{brand['repositorio']}/{tree}/v{version}>, and the same at <{brand['reserva']}/src/tag/v{version}>.\n"
     refused = [inside for inside in files if not MAY.match(inside)]
     if refused:
         raise SystemExit(f"not for a package: {', '.join(refused)}")

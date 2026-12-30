@@ -1,6 +1,6 @@
 <p align="center"><img src="launcher/marca/icones/red.png" alt="LeVIak" width="160"></p>
 
-# LeVIak v0.2
+# LeVIak v0.2.1
 
 Roda, no Windows, o jogo de Xbox Series X|S que você já tem, em placas **AMD Radeon**, com Direct3D 12. São duas partes:
 
@@ -34,9 +34,9 @@ As novidades de cada versão estão em [`NOVIDADES.md`](NOVIDADES.md).
 
 ## Instalar
 
-Baixe o pacote na página de [versões](https://git.gtahub.pk/Onelag/LeVIak/releases) e siga o [`LEIA-ME.md`](LEIA-ME.md). Depois disso o
-próprio launcher procura as versões novas aqui e, se você mandar, atualiza o launcher e o motor juntos. Só instala o que tem a assinatura
-do projeto.
+Baixe o pacote na página de [versões](https://github.com/onelag-vi/LeVIak/releases) e siga o [`LEIA-ME.md`](LEIA-ME.md). Depois disso o
+próprio launcher procura as versões novas lá e, se você mandar, atualiza o launcher e o motor juntos. Só instala o que tem a assinatura
+do projeto. Se o GitHub não responder, ele usa a [reserva](https://git.gtahub.pk/Onelag/LeVIak), que tem o mesmo código e os mesmos pacotes.
 
 ## Como compilar
 

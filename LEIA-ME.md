@@ -22,7 +22,9 @@ O Windows pode avisar que não conhece o programa, porque ele não tem certifica
 O launcher avisa quando sai uma versão nova e, se você mandar, baixa, confere a assinatura e troca o launcher e o motor de uma vez.
 Jogos salvos, ajustes, mods e fotos ficam como estão. Dá para desligar a procura em Ajustes, Aparência.
 
-A página do projeto: <https://git.gtahub.pk/Onelag/LeVIak>
+A página do projeto: <https://github.com/onelag-vi/LeVIak>
+
+A reserva, com o mesmo código e os mesmos pacotes: <https://git.gtahub.pk/Onelag/LeVIak>
 
 Dúvidas e ajuda, no Discord: <https://discord.gg/QxQKeqNNUE>
 

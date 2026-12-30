@@ -1,5 +1,12 @@
 # Novidades
 
+## v0.2.1 (30 de dezembro de 2026)
+
+- **As versões novas agora vêm do GitHub.** Se ele não responder, o launcher usa a página de reserva, com os mesmos pacotes. Nos dois
+  lugares, só instala o que tem a assinatura do projeto.
+
+O motor é o mesmo da v0.2, com o número novo.
+
 ## v0.2 (30 de dezembro de 2026)
 
 Esta versão mexe só no launcher. O motor é o mesmo da v0.1, com o número novo.

@@ -1,4 +1,5 @@
-//! This project's own updates: the releases of its page (`brand::HOME`), each of which brings the launcher and the engine together.
+//! This project's own updates: the releases of its page (`brand::HOME`), each of which brings the launcher and the engine together. Where
+//! that page does not answer, another with the same releases stands in for it (`brand::BACKUP`).
 //!
 //! Asking says nothing about this PC. A release is downloaded only when the player asks for it, and is put in place only when its sheet
 //! carries the project's signature (`brand::RELEASE_KEY`): whoever else could write to that page cannot change this program with it. What
@@ -54,11 +55,35 @@ struct Sheet {
     sha256: String,
 }
 
-/// The page the releases come from. `LEVIAK_UPDATES` names another, to try one out: the signature is asked for there too.
-fn home() -> Option<String> {
-    let page = std::env::var("LEVIAK_UPDATES").unwrap_or_else(|_| brand::HOME.to_owned());
-    let page = page.trim().trim_end_matches('/').to_owned();
-    (page.starts_with("https://") || local(&page)).then_some(page)
+/// The pages the releases come from, in the order they are asked. `LEVIAK_UPDATES` names others (a space between two), to try them out:
+/// the signature is asked for there too.
+fn homes() -> Vec<String> {
+    let pages = std::env::var("LEVIAK_UPDATES").unwrap_or_else(|_| format!("{} {}", brand::HOME, brand::BACKUP));
+    pages.split_whitespace().map(|page| page.trim_end_matches('/').to_owned()).filter(|page| page.starts_with("https://") || local(page)).collect()
+}
+
+/// Tries `what` with each of the pages until one does it. What the first of them said is what counts where none does.
+fn first<T>(pages: &[String], mut what: impl FnMut(&str) -> Result<T, String>) -> Result<T, String> {
+    let mut wrong = None;
+    for page in pages {
+        match what(page) {
+            Ok(done) => return Ok(done),
+            Err(why) => {
+                tracing::warn!("updates: {page}: {why}");
+                wrong.get_or_insert(why);
+            }
+        }
+    }
+    Err(wrong.unwrap_or_else(|| "no page to ask".into()))
+}
+
+/// Where a program reads the releases of `page`, which is `https://host/owner/name`.
+fn list(page: &str) -> Option<String> {
+    let (host, project) = page.split_at(page.match_indices('/').nth(2)?.0);
+    Some(match host {
+        "https://github.com" => format!("https://api.github.com/repos{project}/releases?per_page=20"),
+        _ => format!("{host}/api/v1/repos{project}/releases?limit=20"),
+    })
 }
 
 /// Only a page on this very PC may do without encryption.
@@ -79,7 +104,7 @@ pub fn own() -> (&'static str, String) {
 }
 
 pub fn enabled() -> bool {
-    home().is_some() && folder().is_some()
+    !homes().is_empty() && folder().is_some()
 }
 
 /// `0.2.0` of `0.2` and of `0.2.0`; none for anything but numbers and dots.
@@ -143,15 +168,16 @@ fn curl(address: &str, most: u64) -> Command {
 
 /// Asks once whether there is a release newer than this launcher.
 pub fn check() -> Result<Option<Newer>, String> {
-    let page = home().ok_or("no page to ask")?;
-    // `https://host/owner/name` is `https://host/api/v1/repos/owner/name` to a program.
-    let (host, project) = page
-        .match_indices('/')
-        .nth(2)
-        .map(|(at, _)| page.split_at(at))
-        .ok_or("the page of the releases has no project in it")?;
-    let said = ran(&mut curl(&format!("{host}/api/v1/repos{project}/releases?limit=20"), LIST))?;
-    newest(&String::from_utf8_lossy(&said), brand::VERSION, &page)
+    first(&homes(), |page| {
+        let said = ran(&mut curl(&list(page).ok_or("the page of the releases has no project in it")?, LIST))?;
+        newest(&String::from_utf8_lossy(&said), brand::VERSION, page)
+    })
+}
+
+/// The pages to download `newer` from: the one that told of it, then the others.
+fn sources(mut pages: Vec<String>, newer: &Newer) -> Vec<String> {
+    pages.sort_by_key(|page| !newer.page.strip_prefix(page.as_str()).is_some_and(|rest| rest.starts_with('/')));
+    pages
 }
 
 /// Reads the sheet of `of`'s package: lines `key value`, the last of them the signature of all that stands above it.
@@ -191,15 +217,16 @@ fn remove(what: &Path) -> std::io::Result<()> {
 
 /// Downloads `newer`, checks it and unpacks it beside the launcher. `progress` hears how much of how much is here.
 pub fn download(newer: &Newer, progress: impl Fn(u64, u64)) -> Result<(), String> {
-    let page = home().ok_or("no page to ask")?;
     let folder = folder().ok_or("the launcher has no engine beside it")?;
     let coming = folder.join(COMING);
-    remove(&coming).and_then(|()| fs::create_dir(&coming)).map_err(|why| format!("{}: {why}", coming.display()))?;
-    let done = fetch(&page, newer, &coming, progress);
-    if done.is_err() {
-        let _ = remove(&coming);
-    }
-    done
+    first(&sources(homes(), newer), |page| {
+        remove(&coming).and_then(|()| fs::create_dir(&coming)).map_err(|why| format!("{}: {why}", coming.display()))?;
+        let done = fetch(page, newer, &coming, &progress);
+        if done.is_err() {
+            let _ = remove(&coming);
+        }
+        done
+    })
 }
 
 fn fetch(page: &str, newer: &Newer, coming: &Path, progress: impl Fn(u64, u64)) -> Result<(), String> {
@@ -363,6 +390,36 @@ mod tests {
         assert!(newest("<html>", "0.1.0", PAGE).is_err());
         assert!(newest(ANSWER, "unknown", PAGE).is_err());
         assert!(version(brand::VERSION).is_some());
+    }
+
+    #[test]
+    fn each_kind_of_page_is_asked_its_own_way() {
+        assert_eq!(list("https://github.com/a/b").unwrap(), "https://api.github.com/repos/a/b/releases?per_page=20");
+        assert_eq!(list("https://example.invalid/a/b").unwrap(), "https://example.invalid/api/v1/repos/a/b/releases?limit=20");
+        assert_eq!(list("https://example.invalid"), None);
+        assert!(list(brand::HOME).is_some() && list(brand::BACKUP).is_some());
+        assert_ne!(brand::HOME, brand::BACKUP);
+    }
+
+    #[test]
+    fn another_page_stands_in_for_one_that_does_not_answer() {
+        let pages = ["one", "two", "three"].map(str::to_owned);
+        let mut asked = Vec::new();
+        let mut ask = |good: &str| {
+            asked.clear();
+            let said = first(&pages, |page| {
+                asked.push(page.to_owned());
+                if page == good { Ok(page.len()) } else { Err(format!("not {page}")) }
+            });
+            (said, asked.len())
+        };
+        assert_eq!([ask("one"), ask("two"), ask("four")], [(Ok(3), 1), (Ok(3), 2), (Err("not one".into()), 3)]);
+        assert!(first(&[], |_| Ok(())).is_err());
+        // The one that told of a release is the first to download it from; one whose name only begins alike is not it.
+        let pages = ["https://a.invalid/x/y", "https://a.invalid/x/yz"].map(str::to_owned).to_vec();
+        let newer = |page: &str| Newer { version: "0.2".into(), page: page.into() };
+        assert_eq!(sources(pages.clone(), &newer("https://a.invalid/x/yz/releases/tag/v0.2")), [pages[1].clone(), pages[0].clone()]);
+        assert_eq!(sources(pages.clone(), &newer("https://a.invalid/x/y/releases/tag/v0.2")), pages);
     }
 
     fn key() -> (Ed25519KeyPair, String) {

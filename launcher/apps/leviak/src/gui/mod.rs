@@ -2939,7 +2939,7 @@ fn screenshots(app: &App, surface: &leviak_gui::Offscreen, folder: &Path) -> std
         app.app().set_page(Page::Home);
         // A newer release on the home page, and as it comes in.
         let engine = app.engine();
-        engine.set_newer(s("0.2"));
+        engine.set_newer(s("0.3"));
         for (name, said) in [("update", ""), ("update-coming", "Downloading: {0}% of {1} MB")] {
             engine.set_updating(!said.is_empty());
             engine.set_update_state(s(leviak_gui::lang::tr_fill(said, &["43", "96"])));
