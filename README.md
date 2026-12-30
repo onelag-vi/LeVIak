@@ -7,7 +7,9 @@ Roda, no Windows, o jogo de Xbox Series X|S que você já tem, em placas **AMD R
 - [`launcher`](launcher): escolhe a qualidade, os ajustes, os perfis e os jogos salvos, abre o jogo e mostra como foi cada partida.
 - [`engine`](engine): o motor, o programa que roda o jogo.
 
-**Não há nada do jogo aqui.** É preciso ter a sua própria cópia autorizada; o LeVIak não baixa o jogo nem diz onde encontrá-lo.
+**Os arquivos do jogo não estão aqui.** É preciso ter a sua própria cópia autorizada; o LeVIak não baixa o jogo nem diz onde encontrá-lo.
+Parte dos programas gráficos do motor ([`engine/shaders/replace`](engine/shaders/replace)) foi feita a partir dos programas do próprio jogo,
+traduzidos e modificados.
 
 > É a primeira versão, e foi testada num só computador: Radeon RX 9070 XT, Ryzen 7 5800X, 32 GB de memória, Windows 11, tela 4K.
 > Em outras placas pode falhar.
@@ -64,8 +66,8 @@ demora bastante (20 a 30 minutos); as seguintes são rápidas.
 ## In English
 
 LeVIak runs, on Windows and on AMD Radeon cards, the Xbox Series X|S title you already own, with Direct3D 12: a launcher and an
-engine. No game file is included and none is offered: you need your own authorised copy. This is the first version, tested on one
-PC only (RX 9070 XT, Ryzen 7 5800X, Windows 11). To build it, put the makers' DLLs named above in `engine-dlls` and run the three
+engine. No game file is included and none is offered: you need your own authorised copy. Some of the engine's graphics programs
+(`engine/shaders/replace`) were made from the title's own, translated and changed. This is the first version, tested on one PC only (RX 9070 XT, Ryzen 7 5800X, Windows 11). To build it, put the makers' DLLs named above in `engine-dlls` and run the three
 commands above.
 
 ## Licença e créditos

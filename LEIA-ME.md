@@ -1,6 +1,7 @@
 # LeVIak: como começar
 
-Este pacote traz o launcher e o motor. **Não traz nada do jogo**: é preciso ter a sua própria cópia autorizada.
+Este pacote traz o launcher e o motor. **Não traz os arquivos do jogo**: é preciso ter a sua própria
+cópia autorizada. Parte dos programas gráficos do motor foi feita a partir dos programas do próprio jogo, traduzidos e modificados.
 
 ## O que precisa
 
@@ -26,4 +27,5 @@ A página do projeto: <https://git.gtahub.pk/Onelag/LeVIak>
 ---
 
 **English:** extract everything to a folder of yours, open `LeVIak.exe`, point it at your own copy of the title and press Play. The
-first start prepares the graphics for 20 to 30 minutes. No game file is included. Licence: GPL-3.0 (`LICENSE`); credits in `NOTICE.md`.
+first start prepares the graphics for 20 to 30 minutes. No game file is included; some of the engine's graphics
+programs were made from the title's own, translated and changed. Licence: GPL-3.0 (`LICENSE`); credits in `NOTICE.md`.

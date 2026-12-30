@@ -1,7 +1,8 @@
 # LeVIak: o motor
 
 O programa que roda o jogo no Windows, em placas AMD Radeon, com Direct3D 12. O [launcher](../launcher) é quem o abre.
-Não traz nenhum arquivo do jogo: é preciso ter a sua própria cópia autorizada.
+Não traz nenhum arquivo do jogo: é preciso ter a sua própria cópia autorizada. Parte dos programas de `shaders/replace` foi feita a
+partir da tradução dos programas gráficos do próprio jogo, modificada.
 
 ## O que precisa
 
@@ -24,7 +25,8 @@ ao lado desta. Os testes: `cargo test --workspace`, aqui e em `native`. `docs/en
 ## In English
 
 The program that runs the title on Windows, on AMD Radeon cards, with Direct3D 12; the [launcher](../launcher) starts it.
-No game file is included: you need your own authorised copy. Build with the commands above; the third-party DLLs come from
+No game file is included: you need your own authorised copy. Some of the programs in `shaders/replace` were made from the
+translation of the title's own, changed. Build with the commands above; the third-party DLLs come from
 their makers.
 
 ## Licença e créditos
