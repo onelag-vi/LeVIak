@@ -180,6 +180,8 @@ pub const ENGINE: &str = {rust(brand["motor_base"])};
 pub const VERSION: &str = {rust(brand["versao"])};
 /// The page its releases come from; empty where there is none, and then nothing is asked.
 pub const HOME: &str = {rust(brand["repositorio"])};
+/// Where the players meet; empty where there is no such place.
+pub const COMMUNITY: &str = {rust(brand["comunidade"])};
 /// The Ed25519 key each release is signed with (base64): one without that signature is not installed.
 pub const RELEASE_KEY: &str = {rust(brand["chave_das_versoes"])};
 """)

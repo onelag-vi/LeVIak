@@ -5,8 +5,8 @@ use leviak_gui::slint::{ComponentHandle, LogicalPosition, SharedString};
 use leviak_gui::{App, AppWindow, Offscreen, Page};
 
 /// The ends of the Settings search box in a 1280 by 800 window.
-const END: LogicalPosition = LogicalPosition { x: 359.0, y: 102.0 };
-const START: LogicalPosition = LogicalPosition { x: 174.0, y: 102.0 };
+const END: LogicalPosition = LogicalPosition { x: 379.0, y: 102.0 };
+const START: LogicalPosition = LogicalPosition { x: 186.0, y: 102.0 };
 
 fn key(ui: &AppWindow, text: impl Into<SharedString>) {
     let text = text.into();

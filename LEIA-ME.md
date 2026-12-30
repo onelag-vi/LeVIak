@@ -24,6 +24,8 @@ Jogos salvos, ajustes, mods e fotos ficam como estão. Dá para desligar a procu
 
 A página do projeto: <https://git.gtahub.pk/Onelag/LeVIak>
 
+Dúvidas e ajuda, no Discord: <https://discord.gg/QxQKeqNNUE>
+
 ---
 
 **English:** extract everything to a folder of yours, open `LeVIak.exe`, point it at your own copy of the title and press Play. The

@@ -32,13 +32,18 @@ export global Engine {
     in property <[Stored]> stored;
     in property <bool> measuring;
     callback clear(string);
-    // This launcher's version, and whether it has a page to look for a newer one on.
+    // This launcher's version, the page that tells of it, and whether it has a page to look for a newer one on.
     in property <string> version;
+    in property <string> version-page;
     in property <bool> updates;
     // The version of a newer release and the page that tells of it; empty where there is none.
     in property <string> newer;
     in property <string> newer-page;
     in-out property <string> newer-dismissed;
+    // Whether the page was read and had nothing newer.
+    in property <bool> newest;
+    // Where the players meet; empty where there is no such place.
+    in property <string> community;
     // Looking for one, bringing one in, and what either says of itself.
     in property <bool> looking;
     in property <bool> updating;

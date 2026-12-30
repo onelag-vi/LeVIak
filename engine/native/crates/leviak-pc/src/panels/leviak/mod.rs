@@ -21,7 +21,7 @@ use scene::Scene;
 use theme::neon;
 
 /// The engine's release.
-pub(crate) const VERSION: &str = "0.1.0";
+pub(crate) const VERSION: &str = "0.2.0";
 
 /// Pixels of a drawn scene.
 pub(crate) struct Picture {

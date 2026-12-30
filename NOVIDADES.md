@@ -1,5 +1,16 @@
 # Novidades
 
+## v0.2 (30 de dezembro de 2026)
+
+Esta versão mexe só no launcher. O motor é o mesmo da v0.1, com o número novo.
+
+- **Ficha da versão** no canto da janela: mostra a versão instalada, avisa quando sai uma nova e abre a página das novidades.
+- **Botão do Discord** na tela inicial, ao lado de "Arquivos".
+- **Telas alinhadas:** a mesma margem dos dois lados e embaixo em todas elas.
+- **Ajustes em tela cheia** usam a largura da tela, em vez de ficar no meio.
+- **Janela pequena:** a linha de baixo da tela inicial cabe inteira.
+- **Atualização** também funciona quando o launcher é aberto por outro programa. Antes, em alguns casos, o pacote não chegava a ser baixado.
+
 ## v0.1 (30 de dezembro de 2026)
 
 A primeira versão. Sobre os programas de que o LeVIak parte (veja [`NOTICE.md`](NOTICE.md)), ela traz:

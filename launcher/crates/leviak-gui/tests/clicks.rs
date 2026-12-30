@@ -67,6 +67,11 @@ fn the_menu_stands_whole_beside_the_page_in_every_window() {
     app.set_has_last(true);
     app.set_achievements_count("4 / 55".into());
     app.set_photo_count("12".into());
+    let own = ui.global::<Engine>();
+    own.set_version("0.1".into());
+    own.set_version_page("https://example.org/v0.1".into());
+    own.set_community("https://example.org/meet".into());
+    own.set_newest(true);
     ui.show().expect("show");
     for (engine, labels) in [
         (false, vec!["Home", "Settings", "Mods", "Benchmarks", "Photos", "Experiments"]),
@@ -93,9 +98,27 @@ fn the_menu_stands_whole_beside_the_page_in_every_window() {
             let trophies = common::button_rects(&ui, "Achievements")[0];
             let last = tabs.last().unwrap();
             assert!(trophies.1 >= last.2 + last.4, "{case}: the achievements lie over {}", last.0);
-            // Home's last row: the requirements, the files and the figures, side by side and inside the window.
-            let row = ["Requirements: Title folder not found", "Files and folders", "Play time: 58.3 hours", "Last played: Yesterday", "Achievements: 4 / 55", "Photos: 12"]
-                .map(|label| (label, common::button_rects(&ui, label)[0]));
+            // The version stands under them, clear of both.
+            let version = common::button_rects(&ui, "Version 0.1: Up to date")[0];
+            let news = common::button_rects(&ui, "What’s new")[0];
+            assert!(version.1 >= trophies.1 + trophies.3 && news.1 >= version.1 + version.3, "{case}: the version lies over the menu");
+            // Home's last row: the requirements, the files, Discord and the figures, side by side and inside the window.
+            let mut row = vec!["Requirements: Title folder not found", "Files and folders", "Discord", "Play time: 58.3 hours", "Last played: Yesterday", "Achievements: 4 / 55"];
+            // The photos are left out where the row is short of room: the menu has them too.
+            assert_eq!(common::button_rects(&ui, "Photos: 12").len(), usize::from(wide == 1360), "{case}");
+            if wide == 1360 {
+                row.push("Photos: 12");
+            }
+            let row: Vec<_> = row.into_iter().map(|label| (label, common::button_rects(&ui, label)[0])).collect();
+            // One margin all round: the version's to the left, the figures' to the right, and both to what is under them.
+            let margin = ui.global::<Ink>().get_page_padding();
+            let figures = row.last().unwrap().1;
+            assert_eq!((news.0, version.0), (margin, margin), "{case}");
+            assert_eq!(figures.0 + figures.2, wide as f32 - margin, "{case}");
+            assert_eq!(news.1 + news.3, row[0].1.1 + row[0].1.3, "{case}: the version and the row beside it end apart");
+            if message.is_empty() {
+                assert_eq!(news.1 + news.3, high as f32 - margin, "{case}");
+            }
             for pair in row.windows(2) {
                 let ((left, a), (right, b)) = (pair[0], pair[1]);
                 assert!(a.0 + a.2 <= b.0, "{case}: {left} reaches {} over {right} at {}", a.0 + a.2, b.0);
@@ -105,6 +128,47 @@ fn the_menu_stands_whole_beside_the_page_in_every_window() {
             }
         }
     }
+}
+
+#[test]
+fn the_version_looks_for_a_newer_one_and_tells_what_is_new() {
+    let surface = Offscreen::new(1360, 860).expect("offscreen window");
+    let ui = AppWindow::new().expect("window");
+    ui.global::<Ink>().set_motion(false);
+    ui.invoke_skip_intro();
+    ui.global::<leviak_gui::Locale>().on_fill(|text, first, _| text.replace("{0}", &first).into());
+    ui.global::<App>().set_engine(true);
+    let engine = ui.global::<Engine>();
+    engine.set_updates(true);
+    engine.set_version("0.1".into());
+    engine.set_version_page("own".into());
+    engine.set_community("meet".into());
+    let done = Rc::new(RefCell::new(Vec::new()));
+    let seen = done.clone();
+    engine.on_look(move || seen.borrow_mut().push("look".to_owned()));
+    let seen = done.clone();
+    engine.on_open(move |page| seen.borrow_mut().push(page.to_string()));
+    ui.show().expect("show");
+    surface.frame();
+    let press = |label: &str| {
+        surface.frame();
+        let (x, y) = common::button_center(&ui, label);
+        click(&ui, x, y);
+    };
+    press("Version 0.1: Not checked");
+    press("What’s new");
+    press("Discord");
+    assert_eq!(*done.borrow(), ["look", "own", "meet"]);
+    // With a newer one out, it brings the notice of it back and tells of that one.
+    done.borrow_mut().clear();
+    engine.set_newer("0.2".into());
+    engine.set_newer_page("newer".into());
+    engine.set_newer_dismissed("0.2".into());
+    press("Version 0.1: v0.2 is out");
+    assert_eq!(engine.get_newer_dismissed(), "");
+    engine.set_newer_dismissed("0.2".into());
+    press("What’s new");
+    assert_eq!(*done.borrow(), ["newer"]);
 }
 
 #[test]

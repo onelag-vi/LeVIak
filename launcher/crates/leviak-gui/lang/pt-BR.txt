@@ -1519,3 +1519,9 @@ the release's sheet has no size	a ficha da versão está incompleta
 the release's sheet has no sum	a ficha da versão está incompleta
 the download is not what the release's sheet says	o arquivo baixado não é o que a ficha da versão descreve
 the release's package is not whole	o pacote da versão está incompleto
+Updating…	Atualizando…
+{0} is out	Saiu a {0}
+Checking…	Verificando…
+Up to date	Atualizado
+Not checked	Não verificado
+Version	Versão

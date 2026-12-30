@@ -34,7 +34,7 @@ pub fn tab_rects(ui: &AppWindow) -> Vec<(String, f32, f32, f32, f32)> {
         {
             let g = item.geometry();
             let o = item.map_to_window(g.origin);
-            if g.size.width > 0.0 && o.x < 104.0 {
+            if g.size.width > 0.0 && o.x < 124.0 {
                 out.push((label.to_string(), o.x, o.y, g.size.width, g.size.height));
             }
         }

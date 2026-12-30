@@ -49,6 +49,8 @@ export component TitleBar inherits Rectangle {
     callback action(WindowAction);
     callback pressed-empty();
     in property <length> pad: Ink.space-3;
+    // How far below the middle of its height the buttons stand.
+    in property <length> drop: 0px;
     out property <length> controls-width: buttons.preferred-width;
     height: 48px;
 
@@ -61,7 +63,7 @@ export component TitleBar inherits Rectangle {
     }
     @children
     buttons := HorizontalLayout {
-        x: parent.width - root.pad - self.width; y: (parent.height - self.height) / 2;
+        x: parent.width - root.pad - self.width; y: (parent.height - self.height) / 2 + root.drop;
         width: self.preferred-width; height: self.preferred-height;
         spacing: Ink.space-1;
         WindowButton {

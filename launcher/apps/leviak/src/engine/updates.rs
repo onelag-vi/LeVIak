@@ -71,6 +71,13 @@ fn folder() -> Option<&'static Path> {
     leviak_core::paths::portable()
 }
 
+/// This launcher's version as its tag writes it (`0.1` of `0.1.0`), and the page that tells of it.
+pub fn own() -> (&'static str, String) {
+    let version = brand::VERSION.strip_suffix(".0").filter(|short| short.contains('.')).unwrap_or(brand::VERSION);
+    let page = if brand::HOME.is_empty() { String::new() } else { format!("{}/releases/tag/v{version}", brand::HOME) };
+    (version, page)
+}
+
 pub fn enabled() -> bool {
     home().is_some() && folder().is_some()
 }
@@ -205,6 +212,9 @@ fn fetch(page: &str, newer: &Newer, coming: &Path, progress: impl Fn(u64, u64)) 
     let mut running = curl(&of("-windows.zip"), sheet.size)
         .arg("--output")
         .arg(&package)
+        // Not this launcher's own: a program that opened it may have left it handles that mean nothing here, and then nothing starts.
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|why| format!("curl: {why}"))?;

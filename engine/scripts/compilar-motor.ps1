@@ -38,7 +38,10 @@ $set = @{
     LEVIAK_NATIVE_DIR = Join-Path $root "build\native\$target\release"
     LEVIAK_D3D12_DIR = $Dlls
 }
-if (!$env:LEVIAK_COMMIT) { $set.LEVIAK_COMMIT = 'v0.1' }
+if (!$env:LEVIAK_COMMIT) {
+    $brand = Get-Content -LiteralPath (Join-Path (Split-Path $root -Parent) 'launcher\marca\marca.json') -Raw | ConvertFrom-Json
+    $set.LEVIAK_COMMIT = 'v' + ($brand.versao -replace '^(\d+\.\d+)\.0$', '$1')
+}
 $before = @{}
 foreach ($name in $set.Keys) { $before[$name] = [Environment]::GetEnvironmentVariable($name); [Environment]::SetEnvironmentVariable($name, $set[$name]) }
 try {

@@ -2899,6 +2899,7 @@ fn screenshots(app: &App, surface: &leviak_gui::Offscreen, folder: &Path) -> std
         card(0x10de, 0x2487, "NVIDIA GeForce RTX 3060", false),
         card(0x1002, 0x13c0, "AMD Ryzen 9 9950X3D 16-Core Processor (RADV RAPHAEL_MENDOCINO)", true),
     ]);
+    app.engine().set_newest(true);
     let pages = [
         ("home", Page::Home),
         ("profiles", Page::Profiles),
@@ -3647,7 +3648,7 @@ mod tests {
     const HEIGHT: u32 = 560;
     // Down the control column, just inside the left edge of its boxes and left of their text: the page's padding and
     // the card's inset in from the right edge.
-    const CONTROLS: u32 = WIDTH - 64 - 280 + 4;
+    const CONTROLS: u32 = WIDTH - 48 - 280 + 4;
 
     /// The heights at which a control box covers that column, below the header.
     fn control_boxes(app: &App, surface: &leviak_gui::Offscreen) -> Vec<u32> {

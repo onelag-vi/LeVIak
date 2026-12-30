@@ -81,7 +81,8 @@ export global Ink {
     out property <length> space-6: 32px;
     out property <length> space-7: 40px;
     out property <length> space-8: 48px;
-    out property <length> page-padding: 40px;
+    // The one margin of the window: from its sides to the menu and to every page, between the menu and the page, and under them.
+    out property <length> page-padding: 24px;
     out property <length> card-padding: 32px;
     out property <length> row-height: 56px;
     out property <length> row-height-help: 64px;
@@ -93,7 +94,8 @@ export global Ink {
     out property <length> rail-width: 280px;
     out property <length> header-height: 48px;
     // The menu down the window's left side, and the names under its icons.
-    out property <length> menu-width: 104px;
+    // It counts the margin to the window's side.
+    out property <length> menu-width: 124px;
     out property <length> menu-size: 12px;
     out property <length> pill-height: 36px;
     out property <length> icon-size: 16px;
@@ -205,9 +207,9 @@ export component Glyph inherits Path {
     in property <color> colour: Ink.text;
     width: Ink.icon-size; height: Ink.icon-size;
     viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
-    stroke: root.colour; stroke-width: 1.75px; stroke-line-cap: round; stroke-line-join: round;
-    // Play and Stop read as solid shapes, as on media controls.
-    fill: root.name == "play" || root.name == "stop" ? root.colour : transparent;
+    stroke: root.colour; stroke-width: root.name == "discord-mark" ? 0px : 1.75px; stroke-line-cap: round; stroke-line-join: round;
+    // Play and Stop read as solid shapes, as on media controls; Discord's own mark is one.
+    fill: root.name == "play" || root.name == "stop" || root.name == "discord-mark" ? root.colour : transparent;
     commands: root.name == "arrow-left" ? "M 19 12 L 5 12 M 12 19 L 5 12 L 12 5"
         : root.name == "arrow-right" ? "M 5 12 L 19 12 M 12 5 L 19 12 L 12 19"
         : root.name == "arrow-up-right" ? "M 7 7 H 17 V 17 M 7 17 L 17 7"
@@ -245,6 +247,7 @@ export component Glyph inherits Path {
         : root.name == "search" ? "M 11 3 a 8 8 0 1 0 0 16 a 8 8 0 1 0 0 -16 Z M 21 21 L 16.65 16.65"
         : root.name == "alert" ? "M 10.3 3.9 L 1.8 18 a 2 2 0 0 0 1.7 3 h 17 a 2 2 0 0 0 1.7 -3 L 13.7 3.9 a 2 2 0 0 0 -3.4 0 Z M 12 9 v 4 M 12 16.6 V 17.1"
         : root.name == "discord" ? "M 8.5 5.5 C 7 5.8 5.6 6.3 4.5 7 C 2.8 9.6 2.2 12.4 2.5 16.5 C 3.9 17.6 5.4 18.3 7 18.7 L 8 17 C 9.3 17.4 10.6 17.6 12 17.6 C 13.4 17.6 14.7 17.4 16 17 L 17 18.7 C 18.6 18.3 20.1 17.6 21.5 16.5 C 21.8 12.4 21.2 9.6 19.5 7 C 18.4 6.3 17 5.8 15.5 5.5 L 15 6.6 C 13 6.2 11 6.2 9 6.6 Z M 7.8 12.5 a 1.2 1.35 0 1 0 2.4 0 a 1.2 1.35 0 1 0 -2.4 0 M 13.8 12.5 a 1.2 1.35 0 1 0 2.4 0 a 1.2 1.35 0 1 0 -2.4 0"
+        : root.name == "discord-mark" ? "M 20.317 4.3698 a 19.7913 19.7913 0 0 0 -4.8851 -1.5152 0.0741 0.0741 0 0 0 -0.0785 0.0371 c -0.211 0.3753 -0.4447 0.8648 -0.6083 1.2495 -1.8447 -0.2762 -3.68 -0.2762 -5.4868 0 -0.1636 -0.3933 -0.4058 -0.8742 -0.6177 -1.2495 a 0.077 0.077 0 0 0 -0.0785 -0.037 19.7363 19.7363 0 0 0 -4.8852 1.515 0.0699 0.0699 0 0 0 -0.0321 0.0277 C 0.5334 9.0458 -0.319 13.5799 0.0992 18.0578 a 0.0824 0.0824 0 0 0 0.0312 0.0561 c 2.0528 1.5076 4.0413 2.4228 5.9929 3.0294 a 0.0777 0.0777 0 0 0 0.0842 -0.0276 c 0.4616 -0.6304 0.8731 -1.2952 1.226 -1.9942 a 0.076 0.076 0 0 0 -0.0416 -0.1057 c -0.6528 -0.2476 -1.2743 -0.5495 -1.8722 -0.8923 a 0.077 0.077 0 0 1 -0.0076 -0.1277 c 0.1258 -0.0943 0.2517 -0.1923 0.3718 -0.2914 a 0.0743 0.0743 0 0 1 0.0776 -0.0105 c 3.9278 1.7933 8.18 1.7933 12.0614 0 a 0.0739 0.0739 0 0 1 0.0785 0.0095 c 0.1202 0.099 0.246 0.1981 0.3728 0.2924 a 0.077 0.077 0 0 1 -0.0066 0.1276 12.2986 12.2986 0 0 1 -1.873 0.8914 0.0766 0.0766 0 0 0 -0.0407 0.1067 c 0.3604 0.698 0.7719 1.3628 1.225 1.9932 a 0.076 0.076 0 0 0 0.0842 0.0286 c 1.961 -0.6067 3.9495 -1.5219 6.0023 -3.0294 a 0.077 0.077 0 0 0 0.0313 -0.0552 c 0.5004 -5.177 -0.8382 -9.6739 -3.5485 -13.6604 a 0.061 0.061 0 0 0 -0.0312 -0.0286 z M 8.02 15.3312 c -1.1825 0 -2.1569 -1.0857 -2.1569 -2.419 0 -1.3332 0.9555 -2.4189 2.157 -2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332 -0.9555 2.4189 -2.1569 2.4189 z m 7.9748 0 c -1.1825 0 -2.1569 -1.0857 -2.1569 -2.419 0 -1.3332 0.9554 -2.4189 2.1569 -2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332 -0.946 2.4189 -2.1568 2.4189 Z"
         : root.name == "globe" ? "M 2 12 a 10 10 0 1 0 20 0 a 10 10 0 1 0 -20 0 M 12 2 a 14.5 14.5 0 0 0 0 20 a 14.5 14.5 0 0 0 0 -20 M 2 12 H 22"
         : root.name == "minus" ? "M 6 12 H 18"
         : root.name == "square" ? "M 7 7 H 17 V 17 H 7 Z"

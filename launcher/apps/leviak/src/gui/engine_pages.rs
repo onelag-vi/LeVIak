@@ -436,6 +436,7 @@ impl App {
                 let shown = app.engine();
                 shown.set_looking(false);
                 shown.set_update_state(s(""));
+                shown.set_newest(matches!(found, Ok(None)));
                 match found {
                     Ok(Some(newer)) => {
                         shown.set_newer(s(newer.version));
@@ -497,6 +498,8 @@ impl App {
     fn open_updated(&self, next: &std::path::Path) -> Result<(), String> {
         let mut command = std::process::Command::new(next);
         command.arg("gui");
+        // As in `updates::fetch`: what this launcher was given may mean nothing.
+        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         if let Some(folder) = next.parent() {
             command.current_dir(folder);
         }
@@ -538,7 +541,10 @@ impl App {
             }
         });
         shown.on_open(|path| super::open(&path));
-        shown.set_version(s(leviak_gui::brand::VERSION));
+        let (version, page) = engine::updates::own();
+        shown.set_version(s(version));
+        shown.set_version_page(s(page));
+        shown.set_community(s(leviak_gui::brand::COMMUNITY));
         shown.set_updates(engine::current().is_some() && engine::updates::enabled());
         let me = self.clone();
         shown.on_look(move || me.check_engine(true));
