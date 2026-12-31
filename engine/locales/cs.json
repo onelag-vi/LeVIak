@@ -920,7 +920,7 @@
         "look.start.pause_idle.about": "PO TÉTO DOBĚ BEZ VSTUPU V NABÍDCE PAUZY, NA MAPĚ NEBO V NABÍDCE F1 POBĚŽÍ HRA PŘI 5 FPS. JAKÝKOLI VSTUP OBNOVÍ PLNOU RYCHLOST. VÝCHOZÍ STAV JE VYPNUTO.",
         "look.start.pause_idle.label": "ÚSPORNÝ REŽIM PŘI NEČINNOSTI",
         "look.start.record_side.label": "PRIORITA RENDER VLÁKNA",
-        "look.start.record_side.about": "RUNS THE GAME'S RENDER AND RECORDING THREADS AT THE HIGHEST PRIORITY. CAN RAISE FPS ON SOME PCS, BUT IN BUSY SCENES IT CAN TAKE PROCESSOR TIME FROM THE SOUND AND MAKE IT CRACKLE. DEFAULT OFF. APPLIES AFTER A RESTART.",
+        "look.start.record_side.about": "RUNS THE GAME'S RENDER AND RECORDING THREADS AT THE HIGHEST PRIORITY. CAN RAISE FPS ON SOME PCS, BUT IN BUSY SCENES IT CAN TAKE PROCESSOR TIME FROM THE SOUND AND MAKE IT CRACKLE. AUTO: ON WITH MORE THAN 12 PROCESSOR THREADS. APPLIES AFTER A RESTART.",
         "look.start.perf_overlay.about": "Velikost panelu výkonu od spuštění. F9 během hry přepíná malý, střední a vypnuto.",
         "look.start.perf_overlay.label": "Panel výkonu při spuštění (F9)",
         "look.start.picture_preset.about": "Mění profil konzole, rozlišení, DLSS, ray tracing a osvětlení. Šipkami vyberte předvolbu od Maximálního výkonu po Nejvyšší kvalitu. Až po Vysokou je ray tracing vypnutý: místnosti vypadají ploše a podlahy nezrcadlí. Pokud to karta zvládne, zapni ho potom. Enter ji použije, mezerník zruší výběr. Ruční úprava některé volby přepne předvolbu na Vlastní. Proměnné prostředí mají přednost.",

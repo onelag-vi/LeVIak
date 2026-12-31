@@ -256,6 +256,9 @@ fn crashes(at: &Folders, base: usize) {
     // (A draw whose pass has no pipeline.)
     let on = leviak_loader::leave_out_empty_draws(base);
     tracing::info!("a draw without a pipeline is {}", if on { "left out (LEVIAK_PC_EMPTY_DRAWS=0: not)" } else { "left to crash" });
+    // (An object that another thread took away between the question and the use, and stops of the title's own.)
+    let on = leviak_loader::answer_title_faults(base);
+    tracing::info!("the title's known faults are {}", if on { "answered (LEVIAK_PC_TITLE_FAULTS=0: not)" } else { "left to crash" });
     // (A frame so long that its jobs find the ones before still at work.)
     if !leviak_loader::wait_for_contexts(base) {
         tracing::warn!("jobs that find no context free are left to crash: another program");

@@ -1,6 +1,6 @@
 <p align="center"><img src="launcher/marca/icones/red.png" alt="LeVIak" width="160"></p>
 
-# LeVIak v0.2.2
+# LeVIak v0.2.3
 
 Roda, no Windows, o jogo de Xbox Series X|S que você já tem, em placas **AMD Radeon**, com Direct3D 12. São duas partes:
 

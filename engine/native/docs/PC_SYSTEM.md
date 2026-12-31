@@ -374,7 +374,7 @@ queue was given, and where every thread is, a line to each stack (`leviak_loader
 passed on, a little lower where there are few processors, and never below "below normal": what asks for "idle", as the thread that loads the streamed
 world does, would wait for seconds behind other programs and the driver's compiler (`LEVIAK_TITLE_PRIORITIES=0`: as it asks). What the engine's arithmetic counts on is kept on every thread: numbers next to nothing are
 nothing. The process asks for waits as short as a millisecond, for its own pixels, and for full speed behind other windows. With `record_side` the
-engine's threads that record and send the drawing are as important as those of its jobs.
+engine's threads that record and send the drawing are as important as those of its jobs: by itself (`auto`) where there are more than 12 processors.
 
 `system/cores.rs`. A processor may be made of pieces with a cache each (a Ryzen 9's two chiplets), and Windows spreads the threads over all of them. The
 menu's row `cores` (`LEVIAK_CORES=ccd`; `free`, the default: Windows decides) keeps the process to one piece, that with the largest cache, the first where they are

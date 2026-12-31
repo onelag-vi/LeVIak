@@ -1,5 +1,20 @@
 # Novidades
 
+## v0.2.3 (31 de dezembro de 2026)
+
+Esta versão mexe só no motor: o jogo trava menos ao dirigir pela cidade. Os quadros por segundo, em média, são os mesmos.
+
+- **As texturas ficam guardadas na placa** mesmo com ela cheia, em vez de serem feitas de novo a toda hora. No nosso PC, as pausas de mais
+  de 0,1 segundo caíram de 3,9 para 1,3 por minuto.
+- **As tarefas que desenham não perdem mais a vez** para as outras do jogo. No nosso PC, os quadros que demoram mais de 0,05 segundo caíram
+  de 26 para 10 por minuto. Liga sozinho em processadores com mais de 12 threads; nos menores ainda não foi medido e fica desligado. É a
+  opção "Prioridade máxima de render" do menu F1: se o som estalar, desligue e abra o jogo de novo.
+- O motor não limpa mais à toa a memória em que lê as texturas.
+- 33 falhas conhecidas do próprio jogo, que podiam fechá-lo, agora são contornadas (do projeto MANDY).
+
+Medido dirigindo pelo centro, em 4K no Ultra, com uma RX 9070 XT e um Ryzen 7 5800X. A primeira abertura depois de atualizar não prepara os
+gráficos de novo.
+
 ## v0.2.2 (30 de dezembro de 2026)
 
 **Primeira abertura mais simples**

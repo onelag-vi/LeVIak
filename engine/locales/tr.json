@@ -921,7 +921,7 @@
         "look.start.pause_idle.about": "DURAKLATMA MENÜSÜNDE, HARİTADA VEYA F1'DE GİRDİ OLMADAN O KADAR SÜRE GEÇİNCE OYUN 5 FPS İLE ÇALIŞIR; HERHANGİ BİR GİRDİ TAM HIZI GERİ GETİRİR. VARSAYILAN KAPALI.",
         "look.start.pause_idle.label": "BOŞTA GÜÇ TASARRUFU",
         "look.start.record_side.label": "ÇİZİM İŞ PARÇACIĞI ÖNCELİĞİ",
-        "look.start.record_side.about": "RUNS THE GAME'S RENDER AND RECORDING THREADS AT THE HIGHEST PRIORITY. CAN RAISE FPS ON SOME PCS, BUT IN BUSY SCENES IT CAN TAKE PROCESSOR TIME FROM THE SOUND AND MAKE IT CRACKLE. DEFAULT OFF. APPLIES AFTER A RESTART.",
+        "look.start.record_side.about": "RUNS THE GAME'S RENDER AND RECORDING THREADS AT THE HIGHEST PRIORITY. CAN RAISE FPS ON SOME PCS, BUT IN BUSY SCENES IT CAN TAKE PROCESSOR TIME FROM THE SOUND AND MAKE IT CRACKLE. AUTO: ON WITH MORE THAN 12 PROCESSOR THREADS. APPLIES AFTER A RESTART.",
         "look.start.perf_overlay.about": "Performans panelinin başlangıçtaki boyutu. F9 oyunda küçük, orta ve kapalı arasında geçer.",
         "look.start.perf_overlay.label": "Başlangıçta performans paneli (F9)",
         "look.start.picture_preset.about": "Çözünürlük, konsol, DLSS, ışın izleme ve ışığı birlikte ayarlar: Ultra performanstan (en çok kare) Maks.'a (en iyi görüntü). Yüksek dahil ona kadar ışın izleme kapalıdır: iç mekânlar düz görünür, zeminler yansıtmaz. Kartın kaldırıyorsa sonra aç. Sol ve sağ seçer, Enter uygular, Boşluk geri alır. Sonra değiştirilen bir satır onu Özel yapar; bir değişkenin sabitlediği satırlar olduğu gibi kalır.",

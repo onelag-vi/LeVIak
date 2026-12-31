@@ -18,6 +18,7 @@ pub mod first_person;
 mod fade_in;
 mod gone_bones;
 mod hand_over;
+mod in_place;
 mod instance_list;
 pub(crate) mod jobs;
 pub mod map_cursor;
@@ -134,7 +135,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         object_room::install(base)?;
         shared_shader::install(base)?;
         gone_bones::install(base)?;
-        // (These four are left out by themselves where the code is not what they were written for.)
+        // (These five are left out by themselves where the code is not what they were written for.)
+        in_place::install(base);
         hand_over::install(base);
         fade_in::install(base);
         steady_reflections::install(base);

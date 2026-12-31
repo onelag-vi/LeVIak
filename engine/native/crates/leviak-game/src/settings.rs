@@ -304,7 +304,7 @@ impl Ours {
         match self {
             Ours::Adapter => "auto",
             Ours::Monitor => "auto",
-            Ours::DarkTitle => "auto",
+            Ours::DarkTitle | Ours::RecordSide => "auto",
             Ours::KeepAwake | Ours::PauseBars | Ours::CutsceneBars | Ours::DiscordPresence => "on",
             Ours::AspectRatio => "auto",
             Ours::Volume => "auto",
@@ -313,7 +313,7 @@ impl Ours {
             Ours::ScreenshotFolder => "leviak",
             Ours::SpeakerVolume => "100%",
             Ours::FastSim => "on",
-            Ours::Pace | Ours::PauseIdle | Ours::RecordSide | Ours::SkipIntro | Ours::SkipStart | Ours::Supersampling | Ours::Stretch | Ours::SteadyLight | Ours::TextureProfile | Ours::VSync | Ours::Oled | Ours::BackgroundRate | Ours::MuteAway | Ours::DlcOwned => "off",
+            Ours::Pace | Ours::PauseIdle | Ours::SkipIntro | Ours::SkipStart | Ours::Supersampling | Ours::Stretch | Ours::SteadyLight | Ours::TextureProfile | Ours::VSync | Ours::Oled | Ours::BackgroundRate | Ours::MuteAway | Ours::DlcOwned => "off",
         }
     }
 }
@@ -1864,9 +1864,9 @@ pub const SETTINGS: &[Setting] = &[
     ours(
         "record_side",
         "Render thread priority boost",
-        "The threads that draw stand as high as the game's other workers. It can make the sound crackle.",
+        "The threads that draw stand as high as the game's other workers: fewer hitches. By itself on processors with more than 12 threads.",
         Ours::RecordSide,
-        SWITCH,
+        &[c("auto", 2.0), c("on", 1.0), c("off", 0.0)],
         When::Start("the title makes its threads at start"),
         Some("LEVIAK_RECORD_SIDE"),
     ),

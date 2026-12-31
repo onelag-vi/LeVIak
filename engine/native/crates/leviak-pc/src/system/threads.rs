@@ -118,9 +118,11 @@ unsafe extern "system" fn create(
 static HOLDS: AtomicBool = AtomicBool::new(false);
 static HELD: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 
-/// Before the engine makes its threads. From Darner's `recordside.rs` (GPL-3.0-or-later).
-pub(crate) fn hold_render_threads(on: bool) {
-    HOLDS.store(on, Relaxed);
+/// Before the engine makes its threads. From Darner's `recordside.rs` (GPL-3.0-or-later). `None`: where there are more than [`FEW`] processors. There
+/// (16 of them, all busy while a car crosses the town) frames over 50 ms went from 26 to 10 a minute with it; the sound's threads stand higher still,
+/// and none of its rings ran dry. With few processors it was not measured: there the player has to ask for it.
+pub(crate) fn hold_render_threads(asked: Option<bool>) {
+    HOLDS.store(asked.unwrap_or(processors() > FEW), Relaxed);
 }
 
 /// Whether a thread that begins at `routine` with `own` is one of those: the engine begins all of its threads at one place, with a block whose first
@@ -141,9 +143,11 @@ fn processors() -> usize {
     *PROCESSORS.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
+/// So many processors are few for the engine's threads.
+const FEW: usize = 12;
+
 /// How high a thread may stand where there are few processors: the engine's many threads far above the rest would leave the driver's none.
 fn at_most(wish: i32, processors: usize) -> i32 {
-    const FEW: usize = 12;
     if processors <= FEW && (THREAD_PRIORITY_ABOVE_NORMAL + 1..THREAD_PRIORITY_TIME_CRITICAL).contains(&wish) {
         THREAD_PRIORITY_ABOVE_NORMAL
     } else {

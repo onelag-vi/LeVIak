@@ -886,7 +886,7 @@
         "look.start.pause_idle.about": "TRAS ESE TIEMPO SIN ENTRADA EN EL MENÚ DE PAUSA, EL MAPA O F1, EL JUEGO VA A 5 FPS; CUALQUIER ENTRADA DEVUELVE LA VELOCIDAD COMPLETA. PREDETERMINADO NO.",
         "look.start.pause_idle.label": "AHORRO DE ENERGÍA EN INACTIVIDAD",
         "look.start.record_side.label": "PRIORIDAD DEL HILO DE DIBUJO",
-        "look.start.record_side.about": "PONE LOS HILOS DE DIBUJO Y GRABACIÓN DEL JUEGO CON LA MÁXIMA PRIORIDAD. PUEDE SUBIR FPS EN ALGUNOS PC, PERO EN ESCENAS CARGADAS PUEDE QUITAR CPU AL SONIDO Y HACERLO CHASQUEAR. POR DEFECTO NO. SE APLICA TRAS REINICIAR.",
+        "look.start.record_side.about": "PONE LOS HILOS DE DIBUJO Y GRABACIÓN DEL JUEGO CON LA MÁXIMA PRIORIDAD. PUEDE SUBIR FPS EN ALGUNOS PC, PERO EN ESCENAS CARGADAS PUEDE QUITAR CPU AL SONIDO Y HACERLO CHASQUEAR. AUTO: SÍ CON MÁS DE 12 HILOS DE PROCESADOR. SE APLICA TRAS REINICIAR.",
         "look.start.perf_overlay.about": "Con qué tamaño se muestra el panel de rendimiento desde el inicio. F9 pasa por pequeño, mediano y apagado mientras juegas.",
         "look.start.perf_overlay.label": "Panel de rendimiento al iniciar (F9)",
         "look.start.picture_preset.about": "Fija a la vez resolución, consola, DLSS, trazado de rayos y luz: de Ultra rendimiento (más fotogramas) a Máx. (mejor imagen). Hasta Alto incluido, el trazado de rayos está desactivado: los interiores se ven planos y los suelos no reflejan. Actívalo después si tu tarjeta puede con él. Izquierda y derecha eligen, Intro lo aplica, Espacio vuelve atrás. Una fila cambiada después lo deja en Personalizado; las filas que fija una variable no cambian.",

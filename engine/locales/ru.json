@@ -923,7 +923,7 @@
     "look.start.pause_idle.about": "ПОСЛЕ ЭТОГО ВРЕМЕНИ В МЕНЮ ПАУЗЫ, НА КАРТЕ ИЛИ В F1 БЕЗ ВВОДА ИГРА ИДЁТ С 5 FPS; ЛЮБОЙ ВВОД ВОЗВРАЩАЕТ ПОЛНУЮ СКОРОСТЬ. ПО УМОЛЧАНИЮ ВЫКЛ.",
     "look.start.pause_idle.label": "ЭНЕРГОСБЕРЕЖЕНИЕ В ПРОСТОЕ",
     "look.start.record_side.label": "ПРИОРИТЕТ ПОТОКА РЕНДЕРА",
-    "look.start.record_side.about": "RUNS THE GAME'S RENDER AND RECORDING THREADS AT THE HIGHEST PRIORITY. CAN RAISE FPS ON SOME PCS, BUT IN BUSY SCENES IT CAN TAKE PROCESSOR TIME FROM THE SOUND AND MAKE IT CRACKLE. DEFAULT OFF. APPLIES AFTER A RESTART.",
+    "look.start.record_side.about": "RUNS THE GAME'S RENDER AND RECORDING THREADS AT THE HIGHEST PRIORITY. CAN RAISE FPS ON SOME PCS, BUT IN BUSY SCENES IT CAN TAKE PROCESSOR TIME FROM THE SOUND AND MAKE IT CRACKLE. AUTO: ON WITH MORE THAN 12 PROCESSOR THREADS. APPLIES AFTER A RESTART.",
     "look.start.perf_overlay.about": "Размер панели производительности с самого запуска. F9 в игре переключает: малая, средняя и выключена.",
     "look.start.perf_overlay.label": "Оверлей FPS при старте (F9)",
     "look.start.picture_preset.about": "Задаёт сразу разрешение, консоль, DLSS, трассировку лучей и свет: от «Ультра производительность» (больше всего кадров) до «Максимум» (лучшая картинка). До «Высокого» включительно трассировка лучей выключена: помещения выглядят плоскими, полы ничего не отражают. Включите её потом, если видеокарта справляется. Влево и вправо выбирают, Enter применяет, Пробел возвращает. Строка, изменённая после, делает пресет «Своим»; строки, заданные переменной, не меняются.",

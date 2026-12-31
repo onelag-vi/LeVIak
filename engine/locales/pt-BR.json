@@ -884,7 +884,7 @@
         "look.start.pause_idle.about": "Reduz o jogo para 5 FPS após esse tempo parado no menu de pausa, mapa ou F1 para economizar energia e aquecer menos. Qualquer comando restaura o FPS normal. Padrão: Desligado.",
         "look.start.pause_idle.label": "Economia de energia ociosa",
         "look.start.record_side.label": "Prioridade máxima de render",
-        "look.start.record_side.about": "Executa as threads de renderização do jogo com prioridade máxima. Pode aumentar o FPS em alguns PCs, mas em cenas pesadas pode causar estalos no áudio. Padrão: Desligado. Requer reiniciar.",
+        "look.start.record_side.about": "Executa as threads de renderização do jogo com prioridade máxima. Pode aumentar o FPS em alguns PCs, mas em cenas pesadas pode causar estalos no áudio. Automático: ligado em processadores com mais de 12 threads. Requer reiniciar.",
         "look.start.perf_overlay.about": "Tamanho do painel de desempenho desde o início. F9 alterna entre pequeno, médio e desligado durante o jogo.",
         "look.start.perf_overlay.label": "Painel ao iniciar",
         "look.start.picture_preset.about": "Ajusta de uma vez resolução, console, DLSS, Ray Tracing e iluminação: de Ultra desempenho (mais FPS) até Máx. (melhor visual). Até Alta, o Ray Tracing fica desligado (interiores ficam menos realistas e o chão não reflete). Esquerda/Direita escolhe, Enter aplica, Espaço volta.",

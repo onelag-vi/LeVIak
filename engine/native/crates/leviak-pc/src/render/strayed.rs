@@ -19,10 +19,30 @@ const EVERY: Duration = Duration::from_secs(3);
 pub(crate) const WORTH_A_WORD: u64 = 64 << 20;
 
 static BYTES: AtomicU64 = AtomicU64::new(0);
+/// The least of the last looks ([`Looks`]).
+static LASTING: AtomicU64 = AtomicU64::new(0);
 
 /// Bytes of ours that count as the card's and lie outside, when that was looked at last.
 pub(crate) fn bytes() -> u64 {
     BYTES.load(Relaxed)
+}
+
+/// The same, but only what was outside each of the last times. The two answers are not from the same moment: whenever a large picture came back onto the
+/// card, its bytes counted as moved out for a moment, and textures kept for later gave way for it.
+pub(super) fn lasting() -> u64 {
+    if super::margin::keeps_some() { LASTING.load(Relaxed) } else { bytes() }
+}
+
+/// What the last looks saw.
+#[derive(Default)]
+struct Looks([u64; 3]);
+
+impl Looks {
+    fn least_with(&mut self, now: u64) -> u64 {
+        self.0.rotate_left(1);
+        self.0[2] = now;
+        self.0.into_iter().min().unwrap_or(0)
+    }
 }
 
 /// Looks at it from now on, on a thread of its own: Windows takes its time with its counters. (Wine has none of them.)
@@ -36,7 +56,7 @@ pub(super) fn begin(card: LUID) {
 }
 
 fn watch(luid: LUID) {
-    let (mut counter, mut usual) = (None, None);
+    let (mut counter, mut usual, mut looks) = (None, None, Looks::default());
     loop {
         std::thread::sleep(EVERY);
         // (There is no counter until the card has given this process something.)
@@ -44,7 +64,9 @@ fn watch(luid: LUID) {
             counter = Counter::of(luid);
         }
         let Some((shared, [_, _, beside])) = counter.as_ref().and_then(Counter::read).zip(card::memory()) else { continue };
-        BYTES.store(outside(shared, beside, &mut usual), Relaxed);
+        let now = outside(shared, beside, &mut usual);
+        BYTES.store(now, Relaxed);
+        LASTING.store(looks.least_with(now), Relaxed);
     }
 }
 
@@ -113,6 +135,13 @@ mod tests {
         let mut usual = None;
         let seen = [(1748, 1720), (1717, 1689), (2607, 1745), (1773, 1745)].map(|(shared, beside)| outside(shared, beside, &mut usual));
         assert_eq!(seen, [0, 0, 834, 0]);
+    }
+
+    #[test]
+    fn only_what_stays_outside_is_lost() {
+        let mut looks = Looks::default();
+        let seen = [0, 700, 0, 64, 128, 96, 96].map(|now| looks.least_with(now));
+        assert_eq!(seen, [0, 0, 0, 0, 0, 64, 96]);
     }
 
     #[test]

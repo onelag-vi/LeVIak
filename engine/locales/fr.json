@@ -888,7 +888,7 @@
         "look.start.pause_idle.about": "APRÈS CE DÉLAI SANS ACTION DANS LE MENU PAUSE, LA CARTE OU F1, LE JEU TOURNE À 5 FPS ; TOUTE ACTION REND LA PLEINE VITESSE. PAR DÉFAUT NON.",
         "look.start.pause_idle.label": "ÉCONOMIE D'ÉNERGIE AU REPOS",
         "look.start.record_side.label": "PRIORITÉ DU THREAD DE RENDU",
-        "look.start.record_side.about": "RUNS THE GAME'S RENDER AND RECORDING THREADS AT THE HIGHEST PRIORITY. CAN RAISE FPS ON SOME PCS, BUT IN BUSY SCENES IT CAN TAKE PROCESSOR TIME FROM THE SOUND AND MAKE IT CRACKLE. DEFAULT OFF. APPLIES AFTER A RESTART.",
+        "look.start.record_side.about": "RUNS THE GAME'S RENDER AND RECORDING THREADS AT THE HIGHEST PRIORITY. CAN RAISE FPS ON SOME PCS, BUT IN BUSY SCENES IT CAN TAKE PROCESSOR TIME FROM THE SOUND AND MAKE IT CRACKLE. AUTO: ON WITH MORE THAN 12 PROCESSOR THREADS. APPLIES AFTER A RESTART.",
         "look.start.perf_overlay.about": "Taille du panneau de performances dès le démarrage. F9 passe par petit, moyen et désactivé pendant le jeu.",
         "look.start.perf_overlay.label": "Panneau de performances au démarrage (F9)",
         "look.start.picture_preset.about": "Règle d'un coup résolution, console, DLSS, ray tracing et lumière : de Ultra performance (le plus d'images) à Max (le plus beau). Jusqu’à Élevé compris, le ray tracing est désactivé : les intérieurs paraissent plats et les sols ne reflètent rien. Activez-le ensuite si votre carte le supporte. Gauche et droite choisissent, Entrée applique, Espace revient. Une ligne changée ensuite le passe en Personnalisé ; les lignes fixées par une variable restent telles quelles.",

@@ -473,11 +473,25 @@ the first, and nearly all heaps of textures have 32 or 4.
 
 So textures nobody shows leave an eighth of the room free (1.8 GiB of 14.3; 1 GiB at the least; `LEVIAK_PC_RENDER_CARD_FREE_MB=<n>`): they left 1 GiB, which is so
 near to what counts as short of memory (768 MiB) that in a quarter of the time it was. And each time Windows has moved 32 MiB more out, they give way for that and
-512 MiB besides, for ten minutes (`margin.rs`; `LEVIAK_PC_RENDER_YIELD=0` turns it off). The log says so. On a card that is full of what is in use none of it
+512 MiB besides, for two minutes (`margin.rs`; `LEVIAK_PC_RENDER_YIELD=0` turns it off). The log says so. On a card that is full of what is in use none of it
 helps.
+
+They do not give way for nothing, though (`LEVIAK_PC_RENDER_KEPT_LEAST=0`: as before). In two evenings of a player's (16 GB card, 3840x2160, 13.0 and 13.7 GiB of room) the
+line came down step by step and stood at nothing for 32 and 47 % of the time, once with more than 2 GB free: it went on from the last one each time, each time
+began its ten minutes anew, and what was only on its way between the two counters counted as moved out. And in town what is in use ended just where the kept ones
+had to be gone. While 300 to 1200 MiB of them were there, 35 to 64 % of the textures the engine wanted were still on the card, and up to 3 frames a minute
+took longer than 50 ms; without them 3 to 20 %, a thousand textures a second were made anew, and it was 5 to 40 frames. So now:
+
+* only what lies outside in three looks in a row, nine seconds, counts as moved out (`strayed::lasting`);
+* the line stays above three quarters of the room, below which Windows takes nothing away, and is forgotten after two minutes;
+* a 32nd of the room (400 MiB of 12.8 GiB) stays for the kept ones whatever else is in use, as long as 896 MiB are free beside them (`margin::least`).
 
 The engine's buffers count as much as structures for rays when Windows chooses (`MAXIMUM`; `HIGH` until 3.3), and heaps of the files' textures less than what is
 made without a word (`LOW`). In others' measurements no such rank changed what went, so nothing rests on it. `LEVIAK_PC_RENDER_RANKS=0`: as before.
+
+**One let go is the next of its shape** (`files_spares.rs`, `LEVIAK_PC_FILES_AGAIN=0`: each is made anew). A texture that is neither shown nor kept rests for three
+seconds, 64 MiB of them at the most (16 on a card that is short, none on one that is over), and whoever needs one of the same size, levels and format takes it: a texture made anew is
+some calls to the driver, 45 µs, and the driver takes one thread at a time. It costs no memory: what rests counts as free, and goes before another heap is made.
 
 To see it in a short time: `margin::tests::fills_the_card`, run beside the game, takes `HUSTLER_TEST_FILL_MB` of the card for `HUSTLER_TEST_FILL_SECONDS`.
 (`LEVIAK_CARD_BUDGET_MB` alone does not make Windows move anything.)
@@ -1152,6 +1166,9 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `LEVIAK_PC_RENDER_ONE_BENCH=0` | each of the eight that record builds of ray structures has a buffer of its own for them to work in |
 | `LEVIAK_PC_RENDER_CARD_FREE_MB=<n>` | so much of the card stays free of textures nobody shows (without it an eighth, 1024 at the least; 1024 is as until 3.3) |
 | `LEVIAK_PC_RENDER_YIELD=0` | they do not give way when Windows moves memory out |
+| `LEVIAK_PC_RENDER_KEPT_LEAST=0` | they may have to go altogether, and give way for longer, as until LeVIak 0.2.2 |
+| `LEVIAK_PC_FILES_AGAIN=0` | every texture of the files is made anew; without this one that nobody has any more is the next of its shape for three seconds (`files_spares.rs`; the log's line about the files counts them) |
+| `LEVIAK_PC_FILES_SIZES=0` | the driver is asked for the bytes of a texture each time one is made, not once for each shape |
 | `LEVIAK_PC_RENDER_FETCH_BACK=0` | what Windows moved out is not brought back |
 | `LEVIAK_PC_RENDER_KEPT_MINUTES=<n>` | so long textures nobody shows stay on a card that is more than half full (15); `0`: as long as there is room, as until 3.3 |
 | `LEVIAK_PC_RENDER_RANKS=0` | the engine's buffers and the files' textures count as until 3.3 when Windows moves memory out |
@@ -1182,6 +1199,13 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `LEVIAK_PC_KILL_BY_DEPTH=1` | RX 7000 cards: pixel programs leave pixels out by their depth, not by `discard` (off since 3.4.1: black skin) |
 | `LEVIAK_PC_CABLES_WIDE=1` | RX 7000 cards: the overhead cables are drawn with conservative rasterization again |
 | `LEVIAK_PC_EMPTY_DRAWS=0` | a draw of the title's whose pass has no pipeline ends the game again |
+| `LEVIAK_PC_TITLE_FAULTS=0` | the title's known faults (`title_faults.rs`: an object another thread took away between the question and the use, a set that is full) end the game again; names with commas between them (`kind,ground`) leave those alone |
+| `LEVIAK_PC_BATCH_FILL=0` | the lists of batches are filled through a mask again, some forty steps of an AMD processor for eight numbers (`in_place.rs`, as the five below) |
+| `LEVIAK_PC_SOUND_FLAGS=0` | two flags of a sound are read with `insertq` again, which Intel's processors lack |
+| `LEVIAK_PC_FILE_BLOCKS=0` | the title's own sixteen blocks for open files, and its stop at a seventeenth |
+| `LEVIAK_PC_QUEUE_THREADS=0` | five threads for pipelines and files, whatever the PC |
+| `LEVIAK_PC_SLEEP_MARK=0` | a worker looks for the other pool's jobs before it says that it sleeps: one that comes between the two wakes nobody |
+| `LEVIAK_PC_ASSET_STOP=0` | the title stops itself again as the last user of one kind of asset lets go of it |
 | `LEVIAK_AMD_LENS_PREPASS=1` | AMD's cards draw the pass before a car lamp's lens, too (`3f1c61d954b46f31`; `pipelines.rs`, `LAMP_LENS`), with which lamps were reported to glitter like a TV without a signal there; without this they go without it, and the lens itself stays |
 | `LEVIAK_D3D12_DRED=1` | when the card is lost: which command of which list it was at, by name, and of what size an indirect draw or dispatch was; every instance of a ray list is looked at (slow) |
 | `LEVIAK_PC_RENDER_APART=0` | all threads count views in one place, as before (to compare) |

@@ -924,7 +924,7 @@
         "look.start.pause_idle.about": "NACH SO LANGER ZEIT OHNE EINGABE IM PAUSENMENÜ, IN DER KARTE ODER IN F1 LÄUFT DAS SPIEL MIT 5 FPS; JEDE EINGABE BRINGT VOLLES TEMPO ZURÜCK. STANDARD AUS.",
         "look.start.pause_idle.label": "ENERGIESPAREN IM LEERLAUF",
         "look.start.record_side.label": "RENDER-THREAD-PRIORITÄT",
-        "look.start.record_side.about": "RUNS THE GAME'S RENDER AND RECORDING THREADS AT THE HIGHEST PRIORITY. CAN RAISE FPS ON SOME PCS, BUT IN BUSY SCENES IT CAN TAKE PROCESSOR TIME FROM THE SOUND AND MAKE IT CRACKLE. DEFAULT OFF. APPLIES AFTER A RESTART.",
+        "look.start.record_side.about": "RUNS THE GAME'S RENDER AND RECORDING THREADS AT THE HIGHEST PRIORITY. CAN RAISE FPS ON SOME PCS, BUT IN BUSY SCENES IT CAN TAKE PROCESSOR TIME FROM THE SOUND AND MAKE IT CRACKLE. AUTO: ON WITH MORE THAN 12 PROCESSOR THREADS. APPLIES AFTER A RESTART.",
         "look.start.perf_overlay.about": "Größe der Leistungsanzeige ab dem Start. F9 wechselt im Spiel zwischen klein, mittel und aus.",
         "look.start.perf_overlay.label": "Leistungsanzeige beim Start (F9)",
         "look.start.picture_preset.about": "Setzt Auflösung, Konsole, DLSS, Raytracing und Licht auf einmal: Ultra-Leistung (meiste Bilder) bis Max (bestes Bild). Bis einschließlich Hoch ist Raytracing aus: Räume wirken flach und Böden spiegeln nicht. Schalte es danach ein, wenn deine Karte es schafft. Links und rechts wählen, Enter wendet an, Leertaste geht zurück. Eine danach geänderte Zeile macht daraus Eigene; von einer Variablen festgelegte Zeilen bleiben, wie sie sind.",

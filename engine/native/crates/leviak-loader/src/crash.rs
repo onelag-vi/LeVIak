@@ -470,6 +470,11 @@ pub(crate) unsafe extern "system" fn handler(info: *mut EXCEPTION_POINTERS) -> i
     {
         return -1; // EXCEPTION_CONTINUE_EXECUTION
     }
+    // (Last of those that know a place: what the others answer is theirs.)
+    // SAFETY: as above.
+    if crate::title_faults::recover(fault, unsafe { &mut *(*info).ContextRecord }) {
+        return -1; // EXCEPTION_CONTINUE_EXECUTION
+    }
     if fault.ExceptionCode == EXCEPTION_BREAKPOINT
         // SAFETY: as above.
         && steps_over(fault.ExceptionAddress as usize, unsafe { &mut *(*info).ContextRecord })
@@ -763,6 +768,9 @@ unsafe fn report_in(what: &str, info: *const EXCEPTION_POINTERS, file: Option<&s
     let mut line = |l: String| report_line(&mut stderr, &mut text, &l);
     for (i, pc) in unwind(*context).into_iter().enumerate() {
         line(format!("  #{i:<2} {}", locate(pc as usize)));
+    }
+    if let Some(went_on) = crate::title_faults::for_the_report() {
+        line(went_on);
     }
     if code == EXCEPTION_BREAKPOINT && let Some(index) = crate::tls::title_tls_index() {
         let array: usize;

@@ -670,8 +670,13 @@ pub(super) const STARTS: &[Start] = &[
     },
     Start { key: "keep_awake", store: Store::Menu, values: ON_OFF, first: Some("LEVIAK_KEEP_AWAKE") },
     // F1 > Display and info > Power: the render and recording threads held at highest
-    // priority (`crate::panels::f1::base::modules::recordside`); off by default (it can starve the sound threads).
-    Start { key: "record_side", store: Store::Menu, values: OFF_ON, first: Some("LEVIAK_RECORD_SIDE") },
+    // priority (`crate::system::hold_render_threads`); by itself only where there are more than 12 processors.
+    Start {
+        key: "record_side",
+        store: Store::Menu,
+        values: &[("auto", "menu.choice.auto"), ("1", "menu.choice.on"), ("0", "menu.choice.off")],
+        first: Some("LEVIAK_RECORD_SIDE"),
+    },
     // F1 > Display and info > Achievements: off, none are kept or shown and the
     // pause menu has no Achievements entry (`crate::panels::f1::base::achievements::enabled`), from the next start.
     Start { key: "achievements", store: Store::Menu, values: ON_OFF, first: Some("LEVIAK_ACHIEVEMENTS") },

@@ -924,7 +924,7 @@
         "look.start.pause_idle.about": "在暂停菜单、地图或 F1 中无输入达到该时长后， 游戏以 5 FPS 运行；任意输入即恢复全速。 默认关闭。",
         "look.start.pause_idle.label": "闲置省电",
         "look.start.record_side.label": "渲染线程优先级提升",
-        "look.start.record_side.about": "以最高优先级运行游戏的渲染与录制线程。在部分电脑上可提升帧率，但在复杂场景可能抢占音频线程时间导致爆音。默认关闭。重启后生效。",
+        "look.start.record_side.about": "以最高优先级运行游戏的渲染与录制线程。在部分电脑上可提升帧率，但在复杂场景可能抢占音频线程时间导致爆音。自动：处理器超过 12 线程时开启。重启后生效。",
         "look.start.perf_overlay.about": "性能面板启动时的大小。游戏中按 F9 依次切换小、中和关闭。",
         "look.start.perf_overlay.label": "启动时的性能面板 (F9)",
         "look.start.picture_preset.about": "一次设置分辨率、主机、DLSS、光线追踪和光照：从超级性能（帧数最多）到最高画质（画面最好）。“高”及以下的预设会关闭光线追踪：室内会显得平淡，地面没有反射。显卡性能足够时，可在之后手动开启。左右选择，Enter 应用，空格返回。之后手动改过的行会变为自定义；由变量固定的行保持不变。",

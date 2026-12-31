@@ -145,8 +145,10 @@ impl Blocks {
         };
         let at = free.unwrap_or_else(|| {
             let layout = Self::layout(class);
-            // SAFETY: a layout of some size. (Noughts: nobody ever sees what somebody else left there.)
-            let at = unsafe { std::alloc::alloc_zeroed(layout) };
+            // SAFETY: a layout of some size. (What is in it at first is anything, as in one used again: nobody looks into it before every byte has
+            // landed ([`Files::bytes_landed`]), and a read that fails leaves noughts. Filling it with noughts here held the title's thread that asks
+            // for it up, by 20 to 40 ms in the worst frames, and the threads that read wrote over all of it.)
+            let at = unsafe { std::alloc::alloc(layout) };
             if at.is_null() {
                 std::alloc::handle_alloc_error(layout);
             }
@@ -1761,8 +1763,9 @@ impl Files {
         let pressure = budget.is_some_and(|(room, used)| under_pressure(room, used));
         let most = budget.map_or(UNTOLD, |(budget, used)| {
             let others = used.saturating_sub(spare + kept);
-            let under = margin::under(super::strayed::bytes(), used, budget);
-            budget.saturating_sub(reserve(budget)).min(under).saturating_sub(others).saturating_sub(beside)
+            let under = margin::under(super::strayed::lasting(), used, budget);
+            // (Some stay in any case, or each one the game wants again a moment later is made anew.)
+            budget.saturating_sub(reserve(budget)).min(under).saturating_sub(others).max(margin::least(budget, used.saturating_sub(kept))).saturating_sub(beside)
         });
         // Leave room only for captures that actually still hold VRAM while waiting for their copy to finish.
         let headroom = self.counts.capture_bytes.load(Relaxed).min(CAPTURE_HEADROOM);

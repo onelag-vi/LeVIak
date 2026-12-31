@@ -18,8 +18,13 @@ const PLENTY: u64 = 12 << 30;
 const MOVED: u64 = 32 * MIB;
 /// So much more than that room is made for it, each time.
 const STEP: u64 = 512 * MIB;
-/// So long after the last time the kept ones may fill the card again.
-const FORGETS: Duration = Duration::from_secs(600);
+/// So long after the last time the kept ones may fill the card again. (It was ten minutes, begun anew each time: in a player's evening of two hours that
+/// was a third of the time, much of it with two gigabytes free.)
+const FORGETS: Duration = Duration::from_secs(120);
+/// Part of the room that textures nobody shows may have even where all else leaves them none ([`least`]), and what has to stay free beside them: more than
+/// what counts as short of memory.
+const LEAST_PART: u64 = 32;
+const LEAST_FREE: u64 = 896 * MIB;
 /// Minutes a texture nobody shows stays, unless somebody says otherwise.
 const MINUTES: u64 = 3;
 
@@ -29,7 +34,7 @@ fn number(name: &str) -> Option<u64> {
 }
 
 /// Whether a switch is not off.
-fn is_on(name: &str) -> bool {
+pub(super) fn is_on(name: &str) -> bool {
     !std::env::var(name).is_ok_and(|v| matches!(v.trim(), "0" | "off"))
 }
 
@@ -45,6 +50,25 @@ fn reserve_as(room: u64, asked: Option<u64>) -> u64 {
         Some(mib) => (mib.saturating_mul(MIB)).min(room / 2),
         None => LEAST.max(room / PART).max(room.saturating_sub(PLENTY) / 3),
     }
+}
+
+/// Whether kept textures have a least that stays, and give way no further than that serves (`LEVIAK_PC_RENDER_KEPT_LEAST`).
+pub(super) fn keeps_some() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| is_on("LEVIAK_PC_RENDER_KEPT_LEAST"))
+}
+
+/// Bytes of textures nobody shows that stay in any case, with `others` in use for all else.
+///
+/// The game lets go of a texture and wants it again moments later, a thousand times a second in a town. With 300 to 1200 MiB kept, half of them were still
+/// there; with none each was made anew, and frames of more than 50 ms came ten times as often (two evenings of a player's, 13 GiB of room at 3840x2160).
+/// What is in use there ends just where the kept ones had to be gone, so they had nothing for hours.
+pub(super) fn least(room: u64, others: u64) -> u64 {
+    if keeps_some() { least_beside(room, others) } else { 0 }
+}
+
+fn least_beside(room: u64, others: u64) -> u64 {
+    (room / LEAST_PART).min(room.saturating_sub(LEAST_FREE).saturating_sub(others))
 }
 
 /// How far kept textures are back since Windows moved something out.
@@ -70,11 +94,13 @@ impl Yields {
             self.outside = outside;
             // (What is outside still counts as used. A second time soon after goes on from where the first one wanted it.)
             let from = self.under.map_or(used, |(under, _)| used.min(under));
-            self.under = Some((from.saturating_sub(more + STEP), now));
-            return (from.saturating_sub(more + STEP), true);
+            // (Below that Windows takes nothing away, so there is nothing to give way for. Without an end it went down to nothing, step by step.)
+            let to = from.saturating_sub(more + STEP).max(if keeps_some() { room / 4 * 3 } else { 0 });
+            self.under = Some((to, now));
+            return (to, true);
         }
         self.outside = self.outside.min(outside);
-        if self.under.is_some_and(|(_, since)| now.saturating_sub(since) >= FORGETS) {
+        if self.under.is_some_and(|(_, since)| now.saturating_sub(since) >= if keeps_some() { FORGETS } else { 5 * FORGETS }) {
             self.under = None;
         }
         (self.under.map_or(u64::MAX, |(under, _)| under), false)
@@ -157,9 +183,32 @@ mod tests {
         assert!(!y.look(S(15), 0, 12_000 * MIB, 14_300 * MIB).1);
         assert_eq!(y.look(S(18), 40 * MIB, 12_000 * MIB, 14_300 * MIB), ((12_000 - 40 - 512) * MIB, true));
         // Long after, the card may be filled again.
-        assert_ne!(y.look(S(617), 40 * MIB, 11_000 * MIB, 14_300 * MIB).0, u64::MAX);
-        assert_eq!(y.look(S(618), 40 * MIB, 11_000 * MIB, 14_300 * MIB), (u64::MAX, false));
-        assert_eq!(y.look(S(700), 90 * MIB, 200 * MIB, 250 * MIB), (0, true), "never below nothing");
+        assert_ne!(y.look(S(137), 40 * MIB, 11_000 * MIB, 14_300 * MIB).0, u64::MAX);
+        assert_eq!(y.look(S(138), 40 * MIB, 11_000 * MIB, 14_300 * MIB), (u64::MAX, false));
+        assert_eq!(y.look(S(200), 90 * MIB, 200 * MIB, 252 * MIB), (189 * MIB, true), "no further than Windows takes anything away");
+    }
+
+    /// One loss after the other: in a player's game the line came down to nothing in two minutes, and the kept textures were gone for the rest of the evening.
+    #[test]
+    fn the_kept_ones_never_give_way_for_nothing() {
+        let mut y = Yields::default();
+        let room = 12_978 * MIB;
+        y.look(S(0), 0, 12_000 * MIB, room);
+        let least = (1..40).map(|n| y.look(S(3 * n), n * 40 * MIB, 12_000 * MIB, room).0).min();
+        assert_eq!(least, Some(room / 4 * 3));
+        assert_eq!(y.look(S(118), 39 * 40 * MIB, 12_000 * MIB, room), (room / 4 * 3, false));
+    }
+
+    #[test]
+    fn some_kept_ones_stay_where_all_else_fills_the_card() {
+        let room = 12_800 * MIB;
+        // In a town, where what is in use ends at the line they had to be gone at.
+        assert_eq!(least_beside(room, room - reserve_as(room, None)) / MIB, 400);
+        // What comes suddenly gets their room, before the card counts as short of memory.
+        assert_eq!(least_beside(room, room - (896 + 100) * MIB) / MIB, 100);
+        assert_eq!(least_beside(room, room - 896 * MIB), 0);
+        assert_eq!((least_beside(room, room + MIB), least_beside(0, 0)), (0, 0));
+        assert_eq!(least_beside(6_400 * MIB, 0) / MIB, 200, "a card with 8 GB");
     }
 
     /// What lies outside from the start on is no loss, however much it is.

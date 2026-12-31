@@ -9,7 +9,7 @@ use crate::panels::f1::base::game::settings::Target;
 use crate::panels::f1::base::ours;
 use crate::panels::f1::{Opt, SETTINGS, display_choice, file, menu::Menu};
 
-const ENGINE: &str = "0.2.2";
+const ENGINE: &str = "0.2.3";
 /// The groups, one for each category of F10.
 const GROUPS: [&str; CONTROLS] = ["display", "upscaling", "performance", "image", "ray_tracing", "textures", "game", "untested"];
 const LANGUAGES: [&str; 3] = ["en", "es", "pt-BR"];
