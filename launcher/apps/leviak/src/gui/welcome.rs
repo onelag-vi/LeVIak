@@ -102,7 +102,7 @@ impl App {
             None => (String::new(), String::new(), false),
             Some(game) => {
                 let missing = missing(game);
-                let note = if missing.is_empty() { "Found the title.".to_owned() } else { format!("This folder has no {}.", missing.join(" or ")) };
+                let note = if missing.is_empty() { leviak_gui::lang::tr("Found the title.") } else { leviak_gui::lang::tr_fill("This folder has no {0}.", &[&missing.join(", ")]) };
                 (short(game), note, missing.is_empty())
             }
         };

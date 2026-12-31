@@ -1453,6 +1453,8 @@ Memory: {0} free	Memória: {0} livres
 The title takes 14 GB at 1080p and up to 24 GB in 4K, RAM and virtual memory together. It can still start; if it closes by itself, raise Windows' virtual memory to 32 GB.	O jogo usa 14 GB em 1080p e até 24 GB em 4K, somando a RAM e a memória virtual. Mesmo assim ele pode abrir; se fechar sozinho, aumente a memória virtual do Windows para 32 GB.
 The title ran out of memory. Close other programs, or raise Windows' virtual memory (Requirements shows how), then start it again.	Faltou memória para o jogo. Feche outros programas ou aumente a memória virtual do Windows (veja em Requisitos) e abra o jogo de novo.
 Virtual memory…	Memória virtual…
+Found the title.	Jogo encontrado.
+This folder has no {0}.	Falta nesta pasta: {0}.
 Best for this PC ({0} × {1})	Melhor para este PC ({0} × {1})
 The title may stutter.	O jogo pode engasgar.
 Disk: {0} free	Disco: {0} livres
