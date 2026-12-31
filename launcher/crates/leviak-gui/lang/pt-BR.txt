@@ -1382,19 +1382,15 @@ Engine	Motor
 Engine {0}	Motor {0}
 Applies at the next start.	Vale no próximo início.
 Applies at the next start, which prepares the shaders again.	Vale no próximo início, que prepara os shaders de novo.
-Install it from the Microsoft Store: the engine's start scripts are written for it.	Instale pela Microsoft Store: o motor precisa dele para abrir o jogo.
 Windows mods (.dll or .asi), loaded with the title. They run with your account's rights: add only the ones you trust.	Mods para Windows (.dll ou .asi), carregados com o jogo. Eles rodam com as permissões da sua conta: adicione só os em que você confia.
 No mods yet	Nenhum mod ainda
 Add one here, or copy it to the mods folder.	Adicione um aqui ou copie para a pasta de mods.
 Choose a .dll or .asi file.	Escolha um arquivo .dll ou .asi.
 A mod with this name is already there.	Já existe um mod com esse nome.
-The engine needs PowerShell 7.	O motor precisa do PowerShell 7.
 The graphics card or its driver lacks what the title needs. Install AMD's newest driver.	A placa de vídeo ou o driver não tem o que o jogo precisa. Instale o driver mais novo da AMD.
-The engine is missing files. Install it again.	Faltam arquivos do motor. Instale-o de novo.
 No graphics card could start Direct3D 12. Install AMD's newest driver.	Nenhuma placa de vídeo conseguiu iniciar o Direct3D 12. Instale o driver mais novo da AMD.
 This engine does not know this version of the title.	Este motor não conhece esta versão do jogo.
-game_scarlett_master.exe is not in the title's folder.	O game_scarlett_master.exe não está na pasta do jogo.
-The saves, the cache or the logs cannot be written where they are kept.	Não dá para gravar os saves, o cache ou os registros onde eles ficam.
+Windows is missing the Visual C++ Redistributable x64. Install it from Microsoft, then start the title again.	Falta no Windows o Visual C++ Redistributable x64. Instale-o pelo site da Microsoft e abra o jogo de novo.
 The graphics card or its driver stopped answering. Restart the PC, then start the title again.	A placa de vídeo ou o driver parou de responder. Reinicie o PC e abra o jogo de novo.
 strong	forte
 weak	fraco
@@ -1454,7 +1450,10 @@ Close other programs before playing.	Feche outros programas antes de jogar.
 {0} is using {1}: close it before playing.	{0} está usando {1}: feche antes de jogar.
 Memory: {0} left	Memória: restam {0}
 Memory: {0} free	Memória: {0} livres
-The title takes about 28 GB and may close without it.	O jogo usa cerca de 28 GB e pode fechar sem isso.
+The title takes 14 GB at 1080p and up to 24 GB in 4K, RAM and virtual memory together. It can still start; if it closes by itself, raise Windows' virtual memory to 32 GB.	O jogo usa 14 GB em 1080p e até 24 GB em 4K, somando a RAM e a memória virtual. Mesmo assim ele pode abrir; se fechar sozinho, aumente a memória virtual do Windows para 32 GB.
+The title ran out of memory. Close other programs, or raise Windows' virtual memory (Requirements shows how), then start it again.	Faltou memória para o jogo. Feche outros programas ou aumente a memória virtual do Windows (veja em Requisitos) e abra o jogo de novo.
+Virtual memory…	Memória virtual…
+Best for this PC ({0} × {1})	Melhor para este PC ({0} × {1})
 The title may stutter.	O jogo pode engasgar.
 Disk: {0} free	Disco: {0} livres
 The first start needs about 12 GB to prepare. Free some space on this drive.	O primeiro início precisa de cerca de 12 GB para preparar tudo. Libere espaço neste disco.

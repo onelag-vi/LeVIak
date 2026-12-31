@@ -44,6 +44,9 @@ use crate::d3d::err;
 use crate::system::pieces;
 use crate::title::get;
 
+#[path = "fade.rs"]
+pub(super) mod fade;
+
 /// Slots of the title's records (`view_heap_layout.hlsli`: the numbers are built into the programs).
 pub(crate) const TITLE: u32 = 606_782;
 /// A view of nothing.
@@ -291,7 +294,8 @@ unsafe fn sum(address: u64, size: u32) -> u64 {
 #[derive(Clone)]
 enum Keep {
     Ours(Arc<Tex>, How),
-    File(FileTexture),
+    /// (And which of the file's levels it shows, if it is one that can fade.)
+    File(FileTexture, Option<fade::Levels>),
 }
 
 #[cfg(test)]
@@ -428,6 +432,7 @@ pub(crate) struct Views {
     /// Which slots wait for a texture of the files ([`COMING`]). Whoever writes one has [`Places::making`] of the slot.
     waits: Box<[AtomicU8]>,
     keeps: Box<[Mutex<HashMap<u32, Keep>>]>,
+    fades: Option<fade::Fades>,
     /// What was written over, until no list reads it.
     old: Mutex<VecDeque<(u64, Keep)>>,
     frame: AtomicU64,
@@ -484,6 +489,7 @@ impl Views {
             turns: (0..TITLE).map(|_| AtomicU32::new(0)).collect(),
             waits: (0..TITLE).map(|_| AtomicU8::new(0)).collect(),
             keeps: (0..SHARDS).map(|_| Mutex::new(HashMap::new())).collect(),
+            fades: fade::Fades::new(),
             old: Mutex::new(VecDeque::new()),
             frame: AtomicU64::new(0),
             went: AtomicU64::new(0),
@@ -527,7 +533,7 @@ impl Views {
     /// The whole texture of the files that the title has a handle of, for a list that is recorded now.
     pub(crate) fn whole_file(&self, handle: u64) -> Option<FileTexture> {
         let t = self.files.now(handle, None, BRING)?;
-        self.past(Keep::File(t.clone()));
+        self.past(Keep::File(t.clone(), None));
         Some(t)
     }
 
@@ -889,6 +895,9 @@ impl Views {
             None => shard.remove(&slot),
         };
         drop(shard);
+        if matches!(before, Some(Keep::File(_, Some(_)))) {
+            self.cancel_fade(slot);
+        }
         if let Some(k) = before {
             self.old.lock().unwrap_or_else(|e| e.into_inner()).push_back((self.frame.load(Relaxed), k));
         }
@@ -1036,7 +1045,7 @@ impl Views {
         self.went.fetch_add(1, Relaxed);
         let new = |k: &Keep| match k {
             Keep::Ours(t, how) => these.get(&t.id).map(|new| (new.clone(), *how)),
-            Keep::File(_) => None,
+            Keep::File(..) => None,
         };
         let shard = |slot: u32| self.keeps[slot as usize % SHARDS].lock().unwrap_or_else(|e| e.into_inner());
         let slots: Vec<u32> = (0..SHARDS as u32).flat_map(|n| shard(n).iter().filter(|(_, k)| new(k).is_some()).map(|(&slot, _)| slot).collect::<Vec<_>>()).collect();
@@ -1316,7 +1325,7 @@ impl Views {
         let shard = self.keeps[slot as usize % SHARDS].lock().unwrap_or_else(|e| e.into_inner());
         shard.get(&slot).map(|k| match k {
             Keep::Ours(t, _) => format!("tex{}", t.id),
-            Keep::File(t) => super::listing::file(t),
+            Keep::File(t, _) => super::listing::file(t),
         })
     }
 
@@ -1483,7 +1492,7 @@ impl Views {
             match self.files.now(handle, words, BRING) {
                 Some(t) => {
                     self.texture(slot, t.resource(), Some(&t.words), false);
-                    self.past(Keep::File(t));
+                    self.past(Keep::File(t, None));
                 }
                 None => {
                     no_view();
@@ -1493,6 +1502,7 @@ impl Views {
             return;
         }
         let turn = self.turns[slot as usize].fetch_add(1, Relaxed) + 1;
+        self.is_given(slot, handle);
         // (What came is counted anew: another texture, as a rule.)
         self.waits[slot as usize].fetch_and(COMING | WORTH, Release);
         let now = self.files.view(handle, slot, turn, words);
@@ -1535,14 +1545,17 @@ impl Views {
 
     /// A slot shows this texture of the files from now on (`None`: nothing). `coming`: one it waits for is on its way.
     fn show(&self, slot: u32, what: Option<FileTexture>, coming: bool) {
-        match &what {
-            Some(t) => self.texture(slot, t.resource(), Some(&t.words), false),
-            None => self.null(slot, 4),
+        let (levels, fading) = self.fades.as_ref().map_or((None, false), |f| f.show(self, slot, what.as_ref()));
+        if !fading {
+            match &what {
+                Some(t) => self.texture(slot, t.resource(), Some(&t.words), false),
+                None => self.null(slot, 4),
+            }
         }
         let before = {
             let mut shard = self.keeps[slot as usize % SHARDS].lock().unwrap_or_else(|e| e.into_inner());
             match what {
-                Some(t) => shard.insert(slot, Keep::File(t)),
+                Some(t) => shard.insert(slot, Keep::File(t, levels)),
                 None => shard.remove(&slot),
             }
         };
@@ -1552,10 +1565,10 @@ impl Views {
         }
     }
 
-    /// Whether the slot waits for a texture of the files that is worth waiting for ([`Self::bring`]).
+    /// Whether the slot waits for a texture of the files that is worth waiting for, or shows one that still gets finer ([`Self::bring`]).
     #[inline]
     pub(crate) fn is_coming(&self, slot: u32) -> bool {
-        self.waits.get(slot as usize).is_some_and(|w| w.load(Acquire) & WORTH != 0)
+        self.waits.get(slot as usize).is_some_and(|w| w.load(Acquire) & WORTH != 0 || self.read_by_name(slot))
     }
 
     /// The view in `slot` is about to be read by work the engine may do only once: it copies a tile of a map out of a texture it has just loaded, and
@@ -1566,6 +1579,9 @@ impl Views {
         let began = Instant::now();
         let waits = &self.waits[slot as usize];
         let now = waits.load(Acquire);
+        if now & WORTH == 0 {
+            return self.finish_fade(slot);
+        }
         let (first, limit) = (now / CAME, if now & OFTEN != 0 { BRING_AGAIN } else { BRING });
         // (One the title writes itself may be written faster than it is brought. The next to come may have been read before the last write, the one
         // behind it was not: nobody waits for a third.)
@@ -1577,6 +1593,7 @@ impl Views {
         c.bringing.fetch_add(took, Relaxed);
         c.bringing_most.fetch_max(took, Relaxed);
         slow::spent(On::Textures, began.elapsed());
+        self.finish_fade(slot);
         if !came {
             let w = waits.fetch_and(!WORTH, Release);
             if n < 12 {
@@ -1645,6 +1662,9 @@ impl Views {
 
     pub(crate) fn frame(&self) {
         let now = self.frame.fetch_add(1, Relaxed) + 1;
+        if let Some(fades) = &self.fades {
+            fades.advance(self);
+        }
         self.places.frame();
         self.blocks.frame();
         {
@@ -1917,6 +1937,10 @@ fn whole_buffer(bytes: u64, unordered: bool) -> [u32; 10] {
     w[if unordered { 4 } else { 6 }] = (bytes / 4).min(u64::from(u32::MAX)) as u32;
     w
 }
+
+#[cfg(test)]
+#[path = "views_fade_tests.rs"]
+mod fade_tests;
 
 #[cfg(test)]
 mod tests {

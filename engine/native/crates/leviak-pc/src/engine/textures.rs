@@ -505,7 +505,7 @@ fn hand_out(t: &At, kind: Kind, texinfo: usize, class: Class, first: u32, hash: 
         shifted,
         content: t.content(texinfo),
     };
-    let handle = layer::hand_out(&range);
+    let handle = crate::render::hand_out_levels(&range);
     if cpu_read {
         CPU_READ.lock().unwrap_or_else(|e| e.into_inner()).insert(handle);
     }
@@ -533,7 +533,7 @@ fn release_whole(handle: u64, size: u32) -> Option<u32> {
     }
     let counted = SMALL.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle);
     CPU_READ.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle);
-    layer::release(handle);
+    crate::render::release_levels(handle);
     match counted {
         Some(bytes) if bytes != size => {
             warn(Warn::SmallCount, || format!("a small handle given back at {size:#x} bytes was counted at {bytes:#x}"));
@@ -555,7 +555,7 @@ fn release_in_place(handle: u64) {
         return;
     }
     CPU_READ.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle);
-    layer::release(handle);
+    crate::render::release_levels(handle);
 }
 
 /// The in-place handle `handle` holds the levels from entry `first` on.

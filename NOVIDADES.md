@@ -1,5 +1,31 @@
 # Novidades
 
+## v0.2.2 (30 de dezembro de 2026)
+
+**Primeira abertura mais simples**
+
+- O PowerShell 7 não é mais necessário: o launcher abre o motor sozinho. Isso também resolve o bloqueio que o Windows fazia a um arquivo
+  baixado da internet.
+- O launcher não pede mais um driver que só existe no Linux. O pacote já traz tudo o que o jogo usa.
+- Se faltar o Visual C++ no Windows, o launcher avisa.
+
+**PCs com menos memória**
+
+- O aviso de memória estava alto demais. Medido no motor novo, o jogo reserva 14 GB em 1080p e até 24 GB em 4K, somando a RAM e a memória
+  virtual. O aviso agora usa esses números, conta o que o Windows pode aumentar sozinho e tem um botão que abre a memória virtual.
+- Quem tem 16 GB de RAM, ou uma placa de 8 ou 12 GB, começa com opções mais leves. Todas podem ser mudadas depois.
+- A resolução escolhida na primeira abertura agora vale para o jogo.
+- Se o jogo fechar por falta de memória, o launcher diz isso.
+
+**Motor**
+
+- Mais quadros por segundo nas placas RX 9000: na nossa, em 4K no Ultra, de 39 para 41 dirigindo pela cidade à noite, e os momentos mais
+  lentos ficaram mais leves.
+- Água à noite sem o fio claro que contornava a margem.
+- Cabos de energia distantes aparecem inteiros, em vez de linhas quebradas.
+
+A primeira abertura depois de atualizar prepara de novo uma parte dos gráficos.
+
 ## v0.2.1 (30 de dezembro de 2026)
 
 - **As versões novas agora vêm do GitHub.** Se ele não responder, o launcher usa a página de reserva, com os mesmos pacotes. Nos dois

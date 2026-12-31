@@ -15,12 +15,16 @@ pub mod finer;
 pub mod effects;
 pub(crate) mod fast_sim;
 pub mod first_person;
+mod fade_in;
 mod gone_bones;
+mod hand_over;
 mod instance_list;
 pub(crate) mod jobs;
 pub mod map_cursor;
 pub(crate) mod object_room;
 pub(crate) mod order;
+#[cfg(test)]
+mod program_tests;
 pub mod rain;
 mod rain_range;
 mod ranges;
@@ -31,11 +35,14 @@ mod requests;
 pub mod shapes;
 mod shared_shader;
 mod small;
+mod steady_reflections;
 mod tables;
 pub mod texture_profile;
 pub(crate) mod texture_relief;
 mod textures;
 pub mod threads;
+mod title_code;
+mod tree_reflections;
 mod uploads;
 pub mod view_angle;
 mod weather;
@@ -127,6 +134,11 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         object_room::install(base)?;
         shared_shader::install(base)?;
         gone_bones::install(base)?;
+        // (These four are left out by themselves where the code is not what they were written for.)
+        hand_over::install(base);
+        fade_in::install(base);
+        steady_reflections::install(base);
+        tree_reflections::install(base);
     }
     cutscene_bars::install(base);
     // SAFETY: by contract.

@@ -172,15 +172,15 @@ fn icon() {
 
 /// What Explorer and the Task Manager say of the program (`VS_VERSIONINFO`): its name, version, maker and licence.
 fn version_info() -> Vec<u8> {
-    const NUMBERS: [u32; 2] = [0 << 16 | 2, 1 << 16];
+    const NUMBERS: [u32; 2] = [0 << 16 | 2, 2 << 16];
     const WORDS: [(&str, &str); 7] = [
         ("CompanyName", "LeVIak"),
         ("FileDescription", "LeVIak"),
-        ("FileVersion", "0.2.1"),
+        ("FileVersion", "0.2.2"),
         ("LegalCopyright", "GPL-3.0. Credits of every author in NOTICE.md"),
         ("OriginalFilename", "leviak-engine.exe"),
         ("ProductName", "LeVIak"),
-        ("ProductVersion", "0.2.1"),
+        ("ProductVersion", "0.2.2"),
     ];
     let wide = |text: &str| text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
     /// A block: its length, that of its value (in words where it is text), whether it is text, its name, the value and what stands in it.

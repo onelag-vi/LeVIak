@@ -394,6 +394,11 @@ pub fn for_rdna3() -> bool {
     radeon() == Some(Radeon::Rdna3)
 }
 
+/// Whether programs are made for an AMD card later than the RX 7000 ones.
+pub fn for_later_radeon() -> bool {
+    radeon() == Some(Radeon::Later)
+}
+
 pub(crate) fn radeon() -> Option<Radeon> {
     #[cfg(test)]
     if let Some(card) = TEST_RADEON.get() {

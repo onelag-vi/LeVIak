@@ -96,7 +96,11 @@ pub(super) fn told(warning: &Warning) -> (String, String) {
     match warning {
         Warning::Commit(free, program) => (
             leviak_gui::lang::tr_fill("Memory: {0} left", &[&size(*free)]),
-            format!("{} {}", tr("The title takes about 28 GB and may close without it."), heavy(program)),
+            format!(
+                "{} {}",
+                tr("The title takes 14 GB at 1080p and up to 24 GB in 4K, RAM and virtual memory together. It can still start; if it closes by itself, raise Windows' virtual memory to 32 GB."),
+                heavy(program)
+            ),
         ),
         Warning::Ram(free, program) => (
             leviak_gui::lang::tr_fill("Memory: {0} free", &[&size(*free)]),

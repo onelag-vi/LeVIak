@@ -9,7 +9,7 @@ use toml::Value;
 use super::view::{s, short, strings};
 use super::{Activity, App};
 use crate::run::plan::{GAME_EXE, SHADERS};
-use crate::settings;
+use crate::{engine, settings};
 
 #[derive(Default)]
 pub(super) struct Welcome {
@@ -21,6 +21,8 @@ pub(super) struct Welcome {
     /// 0 matches the display; above, one of `sizes`, counted from 1.
     resolution: usize,
     sizes: Vec<(u32, u32)>,
+    /// The size of the display picked, where it is known.
+    screen: Option<(u32, u32)>,
     series_x: bool,
 }
 
@@ -69,7 +71,9 @@ impl App {
                 let state = self.state.borrow();
                 let loaded = state.snapshot.as_ref().and_then(|snapshot| snapshot.loaded.as_ref().ok());
                 let console = loaded.map(|loaded| loaded.resolved.settings.title.console);
-                Welcome { gpu: state.gpu, series_x: console != Some(leviak_gpu::console::Console::SeriesS), ..Welcome::default() }
+                // A card of 8 GB holds what a Series S has of the title, and no more.
+                let small = engine::current().is_some() && engine::play::this_pc(None).small_card();
+                Welcome { gpu: state.gpu, series_x: !small && console != Some(leviak_gpu::console::Console::SeriesS), ..Welcome::default() }
             };
             self.state.borrow_mut().welcome = Some(welcome);
             self.app().set_welcome_step(0);
@@ -85,7 +89,14 @@ impl App {
         let size = state.monitor_sizes.get(display.saturating_sub(1)).copied().flatten();
         let Some(welcome) = state.welcome.as_mut() else { return };
         let app = self.app();
+        welcome.screen = size;
         welcome.sizes = size.map(sizes_for).unwrap_or_default();
+        // The engine draws at sizes of its own, the display's among them; the first choice is the one that suits the PC.
+        let best = engine::current().map(|engine| {
+            let offered = engine.sizes();
+            welcome.sizes = size.into_iter().chain(std::mem::take(&mut welcome.sizes)).filter(|size| offered.contains(size)).collect();
+            engine::play::this_pc(size).size(&offered).unwrap_or((2560, 1440))
+        });
         welcome.resolution = welcome.resolution.min(welcome.sizes.len());
         let (game, note, ok) = match &welcome.game {
             None => (String::new(), String::new(), false),
@@ -101,9 +112,10 @@ impl App {
         app.set_welcome_saves(strings(welcome.saves.iter().map(|folder| short(folder))));
         app.set_welcome_gpu(i32::try_from(welcome.gpu).unwrap_or(0));
         app.set_welcome_monitor(i32::try_from(welcome.monitor).unwrap_or(0));
-        let matched = match size {
-            Some((width, height)) => format!("Match the display ({width} × {height})"),
-            None => "Match the display".to_owned(),
+        let matched = match (best, size) {
+            (Some((width, height)), _) => leviak_gui::lang::tr_fill("Best for this PC ({0} × {1})", &[&width.to_string(), &height.to_string()]),
+            (None, Some((width, height))) => format!("Match the display ({width} × {height})"),
+            (None, None) => "Match the display".to_owned(),
         };
         let sizes = welcome.sizes.iter().map(|(width, height)| format!("{width} × {height}"));
         app.set_welcome_resolutions(strings(std::iter::once(matched).chain(sizes)));
@@ -133,7 +145,8 @@ impl App {
             (snapshot.file(), snapshot.profile.clone(), monitor, console)
         };
         let game_value = Value::String(game.display().to_string());
-        let output = welcome.resolution.checked_sub(1).and_then(|i| welcome.sizes.get(i)).map(|(width, height)| Value::String(format!("{width}x{height}")));
+        let picked = welcome.resolution.checked_sub(1).and_then(|i| welcome.sizes.get(i)).copied();
+        let output = picked.map(|(width, height)| Value::String(format!("{width}x{height}")));
         let mut changes: Vec<(&str, Option<&Value>)> = vec![("game", Some(&game_value)), ("display.monitor", monitor.as_ref()), ("display.output", output.as_ref())];
         if let Some(console) = &console {
             changes.push(("title.console", Some(console)));
@@ -141,6 +154,12 @@ impl App {
         if let Err(failure) = settings::write_all(&file, profile.as_deref(), &changes) {
             self.state.borrow_mut().welcome = Some(welcome);
             return self.app().set_message(s(failure.message()));
+        }
+        if let Some(engine) = engine::current()
+            && let Ok(resolved) = self.profile_now()
+            && let Err(failure) = engine.begin(&resolved.settings.paths.saves, &engine::play::this_pc(welcome.screen), picked)
+        {
+            self.app().set_message(s(failure.message()));
         }
         {
             let mut state = self.state.borrow_mut();

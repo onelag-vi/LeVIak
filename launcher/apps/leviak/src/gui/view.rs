@@ -655,9 +655,6 @@ pub fn checks(snapshot: &Snapshot) -> Vec<CheckItem> {
             }
             Failure::Driver(_) => ("Vulkan driver", readable(problem.message(), &home), CheckAction::None),
             Failure::Tool(_) if engine::current().is_some() => ("Engine", problem.message().to_owned(), CheckAction::None),
-            Failure::Requirement(_) if engine::current().is_some() => {
-                ("PowerShell 7", "Install it from the Microsoft Store: the engine's start scripts are written for it.".to_owned(), CheckAction::None)
-            }
             _ => ("LeVIak", readable(problem.message(), &home), CheckAction::None),
         };
         check(title, detail, Mark::Problem, action)
@@ -709,7 +706,8 @@ pub fn checks(snapshot: &Snapshot) -> Vec<CheckItem> {
         }
         checks.extend(loaded.pc.iter().map(|warning| {
             let (title, detail) = super::engine_pages::told(warning);
-            check(&title, detail, Mark::Note, CheckAction::None)
+            let action = if matches!(warning, engine::pc::Warning::Commit(..)) { CheckAction::Memory } else { CheckAction::None };
+            check(&title, detail, Mark::Note, action)
         }));
     } else if !problems.iter().any(|problem| matches!(problem, Failure::Driver(_)))
         && !loaded.plan.iter().flatten().any(|note| matches!(note, Note::Mesa(_) | Note::Graphics(Step::Mesa, _)))

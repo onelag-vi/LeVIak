@@ -52,6 +52,7 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
     fn IsProcessInJob(process: *mut c_void, job: *mut c_void, result: *mut i32) -> i32;
+    fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
 }
 
 #[link(name = "user32", kind = "raw-dylib")]
@@ -317,6 +318,50 @@ impl Group {
         }
         // SAFETY: the callback runs before this returns, with this group alive.
         unsafe { EnumWindows(each, std::ptr::from_ref(self) as isize) };
+    }
+
+    /// One of these that has a window on the screen, if any does.
+    pub fn shown(&self) -> Option<Shown> {
+        struct Search<'a> {
+            group: &'a Group,
+            found: Option<Shown>,
+        }
+        unsafe extern "system" fn each(window: *mut c_void, search: isize) -> i32 {
+            const SYNCHRONIZE_AND_QUERY: u32 = 0x10_1000;
+            // SAFETY: `search` is what `shown` waits with, `window` one the system names, and the handle is owned from here on.
+            unsafe {
+                let search = &mut *(search as *mut Search);
+                let mut pid = 0;
+                if IsWindowVisible(window) != 0 && GetWindowThreadProcessId(window, &mut pid) != 0 && search.group.holds(pid) {
+                    let process = OpenProcess(SYNCHRONIZE_AND_QUERY, 0, pid);
+                    if !process.is_null() {
+                        search.found = Some(Shown(OwnedHandle::from_raw_handle(process)));
+                        return 0;
+                    }
+                }
+            }
+            1
+        }
+        let mut search = Search { group: self, found: None };
+        // SAFETY: the callback runs before this returns, with the search alive.
+        unsafe { EnumWindows(each, &raw mut search as isize) };
+        search.found
+    }
+}
+
+/// A process of a group's with a window of its own, held to learn how it ends.
+pub struct Shown(OwnedHandle);
+
+impl Shown {
+    /// Its exit code, once it has ended.
+    pub fn ended(&self) -> Option<i32> {
+        const SIGNALED: u32 = 0;
+        let (process, mut code) = (self.0.as_raw_handle(), 1);
+        // SAFETY: a handle of our own, opened to wait for and to query, and room for the answer.
+        (unsafe { WaitForSingleObject(process, 0) } == SIGNALED).then(|| {
+            unsafe { GetExitCodeProcess(process, &mut code) };
+            code as i32
+        })
     }
 }
 

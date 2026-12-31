@@ -310,9 +310,15 @@ const SHORT_PLACES: [u64; 3] = [0x0125_0e3b_d6a6_fb99, 0x0c99_5954_a349_7528, 0x
 /// `by_hash/code.rs`, "PS_OctaSLODReZ").
 const FAR_TREES: u64 = 0x59b1_ba49_4f18_c894;
 
+/// What blends the water's mirrored light with the frames before: no light of noon at night where no ray went (`by_hash.rs`, `RAY_CHECKED_TAPS`).
+const WATER: u64 = 0x9a33_a94e_2820_9a2f;
+
+/// The overhead cables, which keep their own width (`by_hash/code.rs`): the two pixel programs that draw them in the world, and their two mesh programs.
+const CABLES: [u64; 4] = [0x124a_1580_cd80_cde1, 0x38ad_582f_523f_d7cf, 0xd42a_2d8a_9d2c_954a, 0xff25_dd14_b2e3_c94b];
+
 /// Whether the converter makes program `hash` otherwise than for the pack of the version before.
 fn anew(hash: u64) -> bool {
-    COUNTS.contains(&hash) || TILES.contains(&hash) || AGREED.contains(&hash) || ROUNDS.contains(&hash) || EXACT.contains(&hash) || hash == GRID || emit::has_light_in_order(hash) || SHORT_PLACES.contains(&hash) || hash == FAR_TREES
+    COUNTS.contains(&hash) || TILES.contains(&hash) || AGREED.contains(&hash) || ROUNDS.contains(&hash) || EXACT.contains(&hash) || hash == GRID || emit::has_light_in_order(hash) || CABLES.contains(&hash) || SHORT_PLACES.contains(&hash) || hash == FAR_TREES || hash == WATER
 }
 
 /// Runs `f` with the rules for program `hash` alone.

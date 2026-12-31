@@ -759,11 +759,25 @@ fn a_plain_table_word_reuses_the_cell_view_and_rejects_a_stale_one() {
         RawView::None | RawView::Other => panic!("the record is a buffer view"),
     };
     d.rec.last_view = Some((first, v));
-    let cell = Cell { record: second, slot: NONE, short: 0, va: 0, known: true };
+    let cell = Cell { record: second, slot: NONE, short: 0, va: 0, len: 0, known: true };
     // SAFETY: this cell's record is valid and the recorder records on this thread.
     let slot = unsafe { d.rec.slot_of_cell(1, 0, 0, cell) };
     assert_ne!(slot, NONE);
     assert_eq!(d.r.views.transient_count(), before + 1, "a stale view is not reused");
+}
+
+/// What a ray hit is shaded with one row of the engine's, and the program asks for the row of the instance that was hit: behind the first there
+/// have to be noughts. So a dispatch's row is a view of its own; draws, longer views and constants keep the short word. (After recompdev/tequila
+/// 849b966e2a, GPL-3.0-or-later.)
+#[test]
+fn a_row_that_a_dispatch_reads_ends_with_its_view() {
+    let cell = |len: u32| Cell { record: 1, slot: NONE, short: 0x8000_0123, va: 0x1230, len, known: true };
+    // (One row, two, constants or nothing known, and a few bytes.)
+    for (len, a_dispatchs) in [(64, 0), (128, 0x8000_0123), (0, 0x8000_0123), (16, 0), (65, 0x8000_0123)] {
+        assert_eq!(cell(len).short_for(false), 0x8000_0123, "a draw reads {len} bytes by their address");
+        assert_eq!(cell(len).short_for(true), a_dispatchs, "a dispatch and {len} bytes");
+    }
+    assert_eq!(Cell { short: 0, ..cell(64) }.short_for(false), 0);
 }
 
 const PLACES: &str = "

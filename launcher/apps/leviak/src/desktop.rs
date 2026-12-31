@@ -18,6 +18,9 @@ pub const NO_INSTALL: Option<&str> = None;
 /// Why mods cannot be added here.
 pub const NO_MODS: Option<&str> = None;
 
+/// Windows' window for the virtual memory; there is none here.
+pub fn virtual_memory() {}
+
 /// Opens a folder, a file or a web page in the user's own program for it.
 pub fn open(what: &str) {
     let _ = Command::new("xdg-open")

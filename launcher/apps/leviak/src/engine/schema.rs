@@ -146,6 +146,11 @@ impl Row {
         self.layer_default.as_deref().filter(|value| self.values.iter().any(|own| own == value))
     }
 
+    /// The values it may have.
+    pub fn values(&self) -> &[String] {
+        &self.values
+    }
+
     fn switch(&self) -> bool {
         let mut values: Vec<&str> = self.values.iter().map(String::as_str).collect();
         values.sort_unstable();

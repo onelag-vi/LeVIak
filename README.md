@@ -1,6 +1,6 @@
 <p align="center"><img src="launcher/marca/icones/red.png" alt="LeVIak" width="160"></p>
 
-# LeVIak v0.2.1
+# LeVIak v0.2.2
 
 Roda, no Windows, o jogo de Xbox Series X|S que você já tem, em placas **AMD Radeon**, com Direct3D 12. São duas partes:
 
@@ -29,8 +29,8 @@ As novidades de cada versão estão em [`NOVIDADES.md`](NOVIDADES.md).
 
 - Windows 11 de 64 bits, com o driver da AMD atualizado e o Resizable BAR (Smart Access Memory) ligado.
 - Uma AMD Radeon com ray tracing (RX 6000 ou mais nova); 16 GB de memória de vídeo para o Ultra em 4K.
-- Um processador com AVX2 e 32 GB de memória (16 GB não foi testado).
-- [PowerShell 7](https://aka.ms/powershell-release?tag=stable) e o [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- Um processador com AVX2 e 32 GB de memória. Com 16 GB use 1080p: ali o jogo reserva uns 14 GB, somando a RAM e a memória virtual (em 4K, até 24 GB). Deixe a memória virtual do Windows no automático ou em 32 GB.
+- O [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 ## Instalar
 

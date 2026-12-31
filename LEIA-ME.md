@@ -7,7 +7,9 @@ cópia autorizada. Parte dos programas gráficos do motor foi feita a partir dos
 
 - Windows 11 de 64 bits, com o driver da AMD atualizado e o Resizable BAR (Smart Access Memory) ligado na BIOS.
 - Uma AMD Radeon RX 6000 ou mais nova. Esta versão só foi testada numa RX 9070 XT.
-- [PowerShell 7](https://aka.ms/powershell-release?tag=stable) e [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+- 32 GB de memória. Com 16 GB use 1080p: ali o jogo reserva uns 14 GB, somando a RAM e a memória virtual (em 4K, até 24 GB).
+  Deixe a memória virtual do Windows no automático ou em 32 GB, e feche o navegador antes de jogar.
+- O [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 ## Instalar
 

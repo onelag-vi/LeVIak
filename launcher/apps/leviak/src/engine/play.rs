@@ -1,9 +1,10 @@
-//! One run of the title on the engine: its start script, followed until the title ends.
+//! One run of the title on the engine: its program started with the player's folders, and the title followed until it ends. What it is
+//! told is what the engine's own start script tells it (`scripts\\PLAY_AMD.ps1`), which asks for PowerShell 7 and is for a start by hand.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::json;
 
@@ -24,17 +25,11 @@ const SAFE: [(&str, &str); 5] = [
     ("image_preset", "off"),
 ];
 
-/// The engine's word for the run's log, on the script's output.
-const LOG: &str = "Log: ";
+/// The engine's program. It goes once the title has begun, which runs on by itself.
+const PROGRAM: &str = "leviak-engine.exe";
 
-/// PowerShell 7, which the engine's scripts are written for.
-pub fn powershell() -> Option<PathBuf> {
-    let named = std::env::var_os("PATH").into_iter().flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>());
-    let folder = |variable: &str, within: &str| std::env::var_os(variable).map(|base| Path::new(&base).join(within));
-    let usual = [folder("ProgramFiles", r"PowerShell\7"), folder("LOCALAPPDATA", r"Microsoft\WindowsApps")];
-    // The Microsoft Store's is a link only the system follows: it is there, and reading what it names is refused.
-    named.chain(usual.into_iter().flatten()).map(|folder| folder.join("pwsh.exe")).find(|file| file.symlink_metadata().is_ok())
-}
+/// How long there may be no title between one that starts itself anew and the next.
+const BETWEEN: Duration = Duration::from_secs(4);
 
 /// Why the title cannot start, before anything is started.
 pub fn problems(engine: &Engine, settings: &Settings) -> Vec<Failure> {
@@ -50,30 +45,44 @@ pub fn problems(engine: &Engine, settings: &Settings) -> Vec<Failure> {
     if !missing.is_empty() {
         problems.push(Failure::Tool(format!("The engine is missing files: {}", missing.join(", "))));
     }
-    if powershell().is_none() {
-        problems.push(Failure::Requirement("The engine needs PowerShell 7.".to_owned()));
-    }
     problems
 }
 
 /// What the title ends with once the card is lost (`DXGI_ERROR_DEVICE_REMOVED`).
 const CARD_LOST: i32 = 0x887A_0005_u32 as i32;
 
+/// What Windows ends a program with that needs a library which is not there (`STATUS_DLL_NOT_FOUND`).
+const LIBRARY_MISSING: i32 = 0xC000_0135_u32 as i32;
+
 /// What an exit code of the engine's own means.
 fn meaning(code: i32) -> Option<&'static str> {
     Some(match code {
-        30 => "The engine is missing files. Install it again.",
-        31 => "game_scarlett_master.exe is not in the title's folder.",
-        32 => "The saves, the cache or the logs cannot be written where they are kept.",
+        LIBRARY_MISSING => "Windows is missing the Visual C++ Redistributable x64. Install it from Microsoft, then start the title again.",
         CARD_LOST => "The graphics card or its driver stopped answering. Restart the PC, then start the title again.",
         _ => return None,
     })
 }
 
+/// Under this much left to commit, a title that ended by itself had no memory.
+const NO_MEMORY: u64 = 1 << 30;
+const NO_MEMORY_SAID: &str = "The title ran out of memory. Close other programs, or raise Windows' virtual memory (Requirements shows how), then start it again.";
+
 struct Ended {
     code: i32,
     outcome: Outcome,
     log: Option<PathBuf>,
+    /// The least there was left to commit while the title ran, in bytes.
+    least: Option<u64>,
+}
+
+impl Ended {
+    /// Why the title could not go on, where that is known.
+    fn why(&self) -> Option<&'static str> {
+        if self.outcome != Outcome::Failed {
+            return None;
+        }
+        meaning(self.code).or_else(|| self.least.is_some_and(|least| least < NO_MEMORY).then_some(NO_MEMORY_SAID))
+    }
 }
 
 /// The launcher's Play on this engine. `safe` starts once with gentler settings and no mods.
@@ -116,9 +125,7 @@ pub fn play(engine: &Engine, asked: &Asked, safe: bool, reporter: &Reporter) -> 
         reporter.note(&format!("how this session ran is not kept: {why}"));
     }
     reporter.event(Event::Ended { code: ended.code, outcome: ended.outcome, record, xids: Vec::new(), cause: None });
-    if ended.outcome == Outcome::Failed
-        && let Some(why) = meaning(ended.code)
-    {
+    if let Some(why) = ended.why() {
         reporter.event(Event::refused(&Failure::Requirement(why.to_owned())));
     }
     ExitCode::from(u8::try_from(ended.code).unwrap_or(1))
@@ -136,36 +143,58 @@ fn remember(engine: &Engine, settings: &Settings, profile: Option<String>, start
     super::sessions::keep(super::sessions::Session { started, profile, setup, ..session })
 }
 
+/// What a first start goes by on this PC, with a screen of the size `screen`: the card with the most memory runs the title.
+pub fn this_pc(screen: Option<(u32, u32)>) -> super::first::Pc {
+    let card = leviak_core::gpu::gpus().iter().map(|gpu| gpu.memory).max();
+    super::first::Pc { card, ram: super::pc::ram(), screen }
+}
+
 fn command(engine: &Engine, settings: &Settings, safe: bool) -> Result<Command, Failure> {
-    let shell = powershell().ok_or_else(|| Failure::Requirement("The engine needs PowerShell 7.".to_owned()))?;
+    let root = engine.root();
     let game = settings.game.as_deref().ok_or_else(|| Failure::Game("no title folder is chosen".to_owned()))?;
     let cache = settings.paths.cache.join("engine");
     let mods = leviak_core::paths::mods();
-    for folder in [&cache, &settings.paths.logs.to_path_buf(), &settings.paths.saves.to_path_buf()] {
+    let home = home(settings);
+    let title = super::title_folder(&settings.paths.saves);
+    for folder in [&cache, &home.join("logs"), &title] {
         std::fs::create_dir_all(folder).at(folder.display())?;
     }
-    let console = leviak_core::config::name(&settings.title.console);
-    let mut command = Command::new(shell);
+    engine.begin(&settings.paths.saves, &this_pc(None), None)?;
+    let photos = leviak_core::paths::photos();
+    let mut command = Command::new(root.join(PROGRAM));
     command
-        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-File"])
-        .arg(engine.root().join("scripts").join("PLAY_AMD.ps1"))
-        .arg("-GameDirectory")
-        .arg(game)
-        .arg("-DataDirectory")
-        .arg(settings.paths.saves.as_os_str())
-        .arg("-CacheDirectory")
-        .arg(&cache)
-        .arg("-LogDirectory")
-        .arg(settings.paths.logs.as_os_str())
-        .arg("-Console")
-        .arg(console)
-        .current_dir(engine.root())
+        .current_dir(root)
         .stdin(Stdio::null())
+        .env("LEVIAK_HOME", &home)
+        .env("LEVIAK_DATA_DIR", settings.paths.saves.as_os_str())
+        .env("LEVIAK_CACHE_DIR", &cache)
+        .env("LEVIAK_GAME_DIR", game)
+        .env("LEVIAK_CONSOLE", leviak_core::config::name(&settings.title.console))
         .env("LEVIAK_MODS_DIR", &mods)
         // Where the Photos page looks.
-        .env("LEVIAK_PHOTOS_DIR", leviak_core::paths::photos())
+        .env("LEVIAK_PHOTOS_DIR", &photos)
         // The player's keys, kept where a new engine does not replace them.
         .env("LEVIAK_MNK_BINDINGS", leviak_core::paths::config_home().join("bindings.ini"));
+    // One of these that is set already stays as it is.
+    let (fsr, xess) = (root.join("fsr"), root.join("xess"));
+    let usual: [(&str, &std::ffi::OsStr); 7] = [
+        ("LEVIAK_ENGINE", "native".as_ref()),
+        ("LEVIAK_FSR_PATH", fsr.as_ref()),
+        ("LEVIAK_XESS_PATH", xess.as_ref()),
+        // New versions come through the launcher.
+        ("LEVIAK_UPDATE_CHECK", "0".as_ref()),
+        // The launcher's page of keys writes bindings.ini, which this layout of the controls reads.
+        ("LEVIAK_PC_CONTROLS", "leviak".as_ref()),
+        // The game's own photos, and the key's, go where the launcher shows them.
+        ("LEVIAK_SCREENSHOT_DIR", photos.as_ref()),
+        // Without a mod that is turned on, no folder of mods is read, another program's neither.
+        ("LEVIAK_NO_MODS", if super::mods::list(&mods).iter().any(|one| one.on) { "0" } else { "1" }.as_ref()),
+    ];
+    for (name, value) in usual {
+        if std::env::var_os(name).is_none_or(|set| set.is_empty()) {
+            command.env(name, value);
+        }
+    }
     // The game's menus take the launcher's colours.
     if let Ok(preferences) = crate::gui::preferences::Preferences::load() {
         command.env("LEVIAK_MENU_THEME", crate::gui::preferences::theme_name(preferences.theme()));
@@ -191,26 +220,30 @@ fn run(engine: &Engine, settings: &Settings, profile: Option<&str>, safe: bool, 
         command.env("LEVIAK_ACHIEVEMENTS_PORT", service.port().to_string());
     }
     let (mut output, sink) = std::io::pipe().at("a pipe")?;
+    let began = SystemTime::now();
     command.stdout(sink.try_clone().at("a pipe")?).stderr(sink);
     if child::stopped() {
-        return Ok(Ended { code: 130, outcome: Outcome::Interrupted, log: None });
+        return Ok(Ended { code: 130, outcome: Outcome::Interrupted, log: None, least: None });
     }
     let (mut child, group) = host::spawn_unseen(&mut command).at("starting the engine")?;
     // The command holds the pipe's other end: with it gone, the pipe ends as the title does.
     drop(command);
     reporter.event(Event::Phase { phase: Phase::Title, state: Stage::Started, code: None });
     let counting = crate::playtime::Counting::start(profile.map(str::to_owned));
-    let (status, log) = std::thread::scope(|scope| {
-        let said = scope.spawn(move || listen(&mut output, reporter));
-        let status = follow(&mut child, &group);
-        // The script is gone; whatever it left behind goes with it, and the pipe closes.
+    let (gone, ended) = std::sync::mpsc::channel::<()>();
+    let (code, least) = std::thread::scope(|scope| {
+        scope.spawn(move || pass_on(&mut output, reporter));
+        let least = scope.spawn(move || least_memory(&ended));
+        let code = follow(&mut child, &group);
+        drop(gone);
+        // The title is gone; whatever it left behind goes with it, and the pipe closes.
         group.kill();
-        (status, said.join().unwrap_or_default())
+        (code, least.join().ok().flatten())
     });
     drop(counting);
     drop(achievements);
-    let status = status.at("waiting for the title")?;
-    let code = status.code().unwrap_or(1);
+    let code = code.at("waiting for the title")?;
+    let log = newest_log(&home(settings).join("logs"), began);
     reporter.event(Event::Phase { phase: Phase::Title, state: Stage::Finished, code: Some(code) });
     let outcome = match code {
         0 => Outcome::Exited,
@@ -219,38 +252,56 @@ fn run(engine: &Engine, settings: &Settings, profile: Option<&str>, safe: bool, 
         _ if log.as_deref().is_some_and(lost) => Outcome::DeviceLost,
         _ => Outcome::Failed,
     };
-    Ok(Ended { code, outcome, log })
+    Ok(Ended { code, outcome, log, least })
 }
 
-/// Passes the script's output on, and returns the log it names.
-fn listen(output: &mut impl Read, reporter: &Reporter) -> Option<PathBuf> {
-    let (mut log, mut line, mut chunk) = (None, Vec::new(), [0u8; 4096]);
+/// The least memory there was left to commit, looked at now and then until `ended` closes.
+fn least_memory(ended: &std::sync::mpsc::Receiver<()>) -> Option<u64> {
+    let mut least = super::pc::left();
+    while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = ended.recv_timeout(Duration::from_secs(1)) {
+        least = least.into_iter().chain(super::pc::left()).min();
+    }
+    least
+}
+
+/// The folder the engine keeps its logs under.
+fn home(settings: &Settings) -> PathBuf {
+    settings.paths.logs.join("engine")
+}
+
+/// Passes on what the engine says.
+fn pass_on(output: &mut impl Read, reporter: &Reporter) {
+    let mut chunk = [0u8; 4096];
     while let Ok(read @ 1..) = output.read(&mut chunk) {
         reporter.output(&chunk[..read]);
-        line.extend_from_slice(&chunk[..read]);
-        while let Some(end) = line.iter().position(|&byte| byte == b'\n') {
-            let text = String::from_utf8_lossy(&line[..end]).trim().to_owned();
-            line.drain(..=end);
-            // The getting ready names one of its own before the game's.
-            if let Some(path) = text.strip_prefix(LOG) {
-                log = Some(PathBuf::from(path));
-            }
-        }
     }
-    log
 }
 
-/// Waits for the script. A stop first closes the title's window, as its own close button does, so that it saves and
-/// lets go of the card in order; only a second stop, after that did not work, ends it at once.
-fn follow(child: &mut std::process::Child, group: &Group) -> std::io::Result<std::process::ExitStatus> {
+/// The newest log in `logs` written since `began`: the title's own, or the start's where it did not come to one.
+fn newest_log(logs: &Path, began: SystemTime) -> Option<PathBuf> {
+    std::fs::read_dir(logs)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let written = entry.metadata().ok()?.modified().ok()?;
+            let ours = name.starts_with("leviak-play-") && name.ends_with(".log") && written >= began;
+            ours.then(|| ((name.ends_with("-native.log"), written), entry.path()))
+        })
+        .max_by_key(|(order, _)| *order)
+        .map(|(_, path)| path)
+}
+
+/// Waits for the engine's program, then for the title it leaves running, and for the next where that one starts itself anew, and returns
+/// what the last ended with. A stop first closes the title's window, as its own close button does, so that it saves and lets go of the card
+/// in order; only a second stop, after that did not work, ends it at once.
+fn follow(child: &mut std::process::Child, group: &Group) -> std::io::Result<i32> {
     let mut asked: Option<Instant> = None;
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(status);
-        }
+    // Whether all of it was ended at once.
+    let mut pause = || {
         if child::forced() {
             group.kill();
-            return child.wait();
+            return true;
         }
         // Asked again now and then: early in a start there is no window to close yet.
         if child::stopped() && asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(2)) {
@@ -258,7 +309,37 @@ fn follow(child: &mut std::process::Child, group: &Group) -> std::io::Result<std
             asked = Some(Instant::now());
         }
         std::thread::sleep(Duration::from_millis(100));
+        false
+    };
+    let mut code = loop {
+        if let Some(status) = child.try_wait()? {
+            break status.code().unwrap_or(1);
+        }
+        if pause() {
+            return Ok(child.wait()?.code().unwrap_or(1));
+        }
+    };
+    while code == 0 {
+        let gone = Instant::now();
+        let title = loop {
+            match group.shown() {
+                Some(title) => break Some(title),
+                None if gone.elapsed() >= BETWEEN => break None,
+                None if pause() => return Ok(1),
+                None => {}
+            }
+        };
+        let Some(title) = title else { break };
+        code = loop {
+            if let Some(code) = title.ended() {
+                break code;
+            }
+            if pause() {
+                return Ok(1);
+            }
+        };
     }
+    Ok(code)
 }
 
 /// Whether the end of the run's log says the card was lost.
@@ -281,19 +362,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_log_the_script_names_is_the_runs() {
-        let text = b"Log: E:\\LeVIak\\state\\runs\\1-preload.log\r\nLog: E:\\LeVIak\\state\\runs\\1-runtime.log\r\nexit 0\r\n";
-        let reporter = Reporter::to(|_| {});
-        assert_eq!(listen(&mut &text[..], &reporter), Some(PathBuf::from("E:\\LeVIak\\state\\runs\\1-runtime.log")));
-        assert_eq!(listen(&mut &b"no log\n"[..], &reporter), None);
+    fn the_runs_log_is_the_titles_own_and_of_this_start() {
+        let folder = tempfile::tempdir().unwrap();
+        let write = |name: &str, age: u64| {
+            let file = std::fs::File::create(folder.path().join(name)).unwrap();
+            file.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+        };
+        let began = SystemTime::now() - Duration::from_secs(100);
+        assert_eq!(newest_log(folder.path(), began), None);
+        write("leviak-play-1-native.log", 200);
+        write("another.log", 5);
+        assert_eq!(newest_log(folder.path(), began), None, "an earlier run's, and one that is not a run's");
+        write("leviak-play-2.log", 10);
+        assert_eq!(newest_log(folder.path(), began), Some(folder.path().join("leviak-play-2.log")), "the start's");
+        write("leviak-play-2-native.log", 50);
+        write("leviak-play-3-native.log", 40);
+        assert_eq!(newest_log(folder.path(), began), Some(folder.path().join("leviak-play-3-native.log")), "the title's, the newest");
+        assert_eq!(newest_log(&folder.path().join("none"), began), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_without_a_window_is_followed_to_its_own_end() {
+        let (mut child, group) = host::spawn_unseen(Command::new("cmd").args(["/c", "exit 7"])).unwrap();
+        assert!(group.shown().is_none());
+        assert_eq!(follow(&mut child, &group).unwrap(), 7);
     }
 
     #[test]
-    fn powershell_is_found_where_it_starts() {
-        if let Some(shell) = powershell() {
-            let said = Command::new(&shell).args(["-NoProfile", "-Command", "$PSVersionTable.PSVersion.Major"]).output().unwrap();
-            assert_eq!(String::from_utf8_lossy(&said.stdout).trim(), "7", "{}", shell.display());
-        }
+    fn a_title_without_memory_says_so() {
+        let ended = |outcome, code, least| Ended { code, outcome, log: None, least };
+        assert_eq!(ended(Outcome::Failed, 3, Some(NO_MEMORY / 2)).why(), Some(NO_MEMORY_SAID));
+        assert_eq!(ended(Outcome::Failed, 3, Some(8 * NO_MEMORY)).why(), None);
+        assert_eq!(ended(Outcome::Exited, 0, Some(0)).why(), None, "it was closed by the player");
+        assert!(ended(Outcome::Failed, LIBRARY_MISSING, Some(0)).why().is_some_and(|why| why.contains("Visual C++")));
     }
 
     #[test]

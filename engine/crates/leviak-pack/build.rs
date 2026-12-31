@@ -41,6 +41,10 @@ struct Job<'a> {
     turns: bool,
 }
 
+/// Programs that only take the place of translations that are right already, to be faster on AMD's cards, lie in a folder of their own (`replace-amd`):
+/// `crate::ours::has` gives them to those cards alone.
+const FASTER: &str = "replace-amd";
+
 /// What the sources of the sun's traced shadows have in common, and no other.
 const SUNS: &str = "#include \"sun_uv_alpha.hlsli\"";
 
@@ -87,13 +91,17 @@ fn main() {
     println!("cargo:rerun-if-changed={}", root.display());
     println!("cargo:rerun-if-env-changed=DXC");
     // (`<hash>.<stage>.hlsl` alone: `.rooted.hlsl` is for lists behind root views, which this port has not.)
-    let mut sources: Vec<(String, PathBuf)> = std::fs::read_dir(&root)
-        .expect("shaders/replace")
+    let faster = root.with_file_name(FASTER);
+    println!("cargo:rerun-if-changed={}", faster.display());
+    let mut sources: Vec<(String, PathBuf)> = [&root, &faster]
+        .into_iter()
+        .flat_map(|folder| std::fs::read_dir(folder).expect("shaders/replace, shaders/replace-amd"))
         .flatten()
         .filter_map(|e| Some((e.file_name().to_str()?.strip_suffix(".hlsl")?.to_owned(), e.path())))
         .filter(|(name, _)| name.split('.').count() == 2)
         .collect();
     sources.sort();
+    assert!(sources.windows(2).all(|two| two[0].0 != two[1].0), "a program of ours in both folders");
     // Each as it is, and those with a `.tabled` file with their views at registers too.
     let mut jobs: Vec<Job> = sources.iter().map(|(name, from)| Job { name: name.clone(), from, tabled: false, raw: false, no_rays: false, turns: false }).collect();
     jobs.extend(sources.iter().filter(|(name, _)| root.join(format!("{name}.tabled")).is_file()).map(|(name, from)| Job { name: format!("{name}.tabled"), from, tabled: true, raw: false, no_rays: false, turns: false }));
@@ -143,6 +151,8 @@ fn main() {
                         .args(turns.then_some("-DLEVIAK_IN_TURNS"))
                         .arg("-I")
                         .arg(&root)
+                        .arg("-I")
+                        .arg(&faster)
                         .arg(&source)
                         .arg("-Fo")
                         .arg(&to)
@@ -191,7 +201,7 @@ fn main() {
             false => "None".to_owned(),
         };
         let code = put(name.clone());
-        list += &format!("        Ours {{ hash: 0x{hash}, stage: {stage:?}, code: {code}, views: {}, interface: {}, tabled: {tabled}, raw: {raw}, no_rays: {no_rays}, turns: {turns}, registers: {} }},\n", text("views"), text("interface"), text("tabled"));
+        list += &format!("        Ours {{ hash: 0x{hash}, stage: {stage:?}, code: {code}, views: {}, interface: {}, tabled: {tabled}, raw: {raw}, no_rays: {no_rays}, turns: {turns}, faster: {}, registers: {} }},\n", text("views"), text("interface"), from.starts_with(&faster), text("tabled"));
     }
     list += "    ]\n}\n";
     let mut deflated = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());

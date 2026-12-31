@@ -38,6 +38,8 @@ pub(crate) struct Ours {
     no_rays: Option<&'static [u8]>,
     /// Of the sun's traced shadows, the same with one view for all lanes at a time, for RX 7000 cards (`build.rs`, `in_turns`).
     turns: Option<&'static [u8]>,
+    /// It does what the translation does, in less of an AMD card's time (`shaders/replace-amd`, most from recompdev/tequila, GPL-3.0-or-later; `NOTICE.md`).
+    faster: bool,
 }
 
 /// Programs of which the ready pack has the plain translation, its views in the root signature, where our replacement opens each view through
@@ -87,7 +89,8 @@ pub(crate) fn of(hash: u64, stage: HwStage) -> Option<&'static Ours> {
 
 /// Whether one of ours stands for program `hash` in this card's pack.
 pub(crate) fn has(hash: u64) -> bool {
-    OURS.iter().any(|o| o.hash == hash) && !(emit::lean() && TRANSLATED.contains(&hash))
+    // (The faster ones were measured on RX 9000 cards, and no other gets them.)
+    OURS.iter().any(|o| o.hash == hash && (!o.faster || emit::for_later_radeon())) && !(emit::lean() && TRANSLATED.contains(&hash))
 }
 
 /// Whether a compiled program asks for a card that traces rays out of it.

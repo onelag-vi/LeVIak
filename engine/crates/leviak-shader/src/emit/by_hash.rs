@@ -394,6 +394,46 @@ pub(super) struct Lowering {
     pub rounded_points: bool,
     /// Table view containing a scalar unsigned UAV: user-data index and table dword.
     pub uint_buffer: Option<(u8, u32)>,
+    /// [`RAY_CHECKED_TAPS`].
+    pub ray_checked: Option<RayChecked>,
+}
+
+/// A read of light that keeps its texel only where the ray ID at the same place says that a ray wrote it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) struct RayChecked {
+    /// The view of the light: root table slot and dword in the table, as `Lower::table_place` gives it.
+    pub radiance: (u8, u32),
+    /// The view of the ray IDs, whole numbers, in the same table.
+    pub ray_id: (u8, u32),
+    /// The ID's bit that marks a texel no ray wrote: it reads as black.
+    pub no_ray: u32,
+    /// The `image_load`s of the light that are checked, by offset.
+    pub taps: &'static [usize],
+}
+
+/// 9a33a94e28209a2f, which blends what water mirrors with the frames before. Its middle and the neighbours it picks by depth leave out a texel whose
+/// ray ID has bit 29, but the ten of its two searches for want of those (from 0x12244 and 0x1246c) take the light unasked. Where no ray went nothing is
+/// written, and they find what was there: the light of noon along the shore and between the piles of a bridge at night. (From MANDY, a61d288f92.)
+const RAY_CHECKED_TAPS: &[(u64, RayChecked)] = &[(
+    0x9a33_a94e_2820_9a2f,
+    RayChecked {
+        radiance: (1, 13 * 8),
+        ray_id: (1, 6 * 8),
+        no_ray: 1 << 29,
+        taps: &[0x12244, 0x12294, 0x122d0, 0x12314, 0x1236c, 0x1246c, 0x124bc, 0x124f8, 0x1253c, 0x12594],
+    },
+)];
+
+#[test]
+fn ten_reads_of_what_water_mirrors_ask_for_the_ray() {
+    let r = lowering_of(0x9a33_a94e_2820_9a2f).ray_checked.expect("the water's resolve");
+    assert_eq!(lowering_of(0x9a33_a94e_2820_9a2e).ray_checked, None);
+    for (search, base) in [0x12244, 0x1246c].into_iter().enumerate() {
+        for (k, step) in [0, 0x50, 0x8c, 0xd0, 0x128].into_iter().enumerate() {
+            assert_eq!(r.taps[search * 5 + k], base + step, "search {search}, read {k}");
+        }
+    }
+    assert_eq!((r.taps.len(), r.radiance.0, r.ray_id.0, r.no_ray), (10, 1, 1, 1 << 29));
 }
 
 /// The lowering details of the program in `c`.
@@ -418,6 +458,7 @@ fn lowering_of(h: u64) -> Lowering {
         // The shadow and raster classifiers access packed tile flags through R32_UINT.
         uint_buffer: matches!(h, 0x9991e29feaa26e3e | 0x67353810417f6c19 | 0x4e9b58cc637d9272)
             .then_some((4, 480)),
+        ray_checked: RAY_CHECKED_TAPS.iter().find(|e| e.0 == h).map(|e| e.1),
     }
 }
 
@@ -438,6 +479,7 @@ thread_local! {
             cube_array_sample: None,
             rounded_points: false,
             uint_buffer: None,
+            ray_checked: None,
         }) };
 }
 
@@ -705,7 +747,7 @@ fn rules_digest_with_scoped(
     if l != Lowering::default() {
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
-            bounded_scalar_reads, cube_array_sample, rounded_points, uint_buffer, own_part,
+            bounded_scalar_reads, cube_array_sample, rounded_points, uint_buffer, own_part, ray_checked,
         } = l;
         push_tag!(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -738,6 +780,15 @@ fn rules_digest_with_scoped(
         }
         if own_part {
             f.u64(15);
+        }
+        if let Some(RayChecked { radiance, ray_id, no_ray, taps }) = ray_checked {
+            f.u64(16);
+            for (slot, dword) in [radiance, ray_id] {
+                f.u64(u64::from(slot));
+                f.u32(dword);
+            }
+            f.u32(no_ray);
+            f.list(taps, |f, &at| f.usize(at));
         }
         any = true;
     }
@@ -1339,6 +1390,35 @@ mod tests {
             }
         }
         rows.clear();
+    }
+
+    /// A power cable keeps its own width in this frame and in the last, and its coverage counts twice: one word each, on
+    /// every host, and nothing else of these programs is touched.
+    #[test]
+    fn cables_keep_their_width_and_most_of_their_pixels() {
+        const S_WAITCNT_LGKMCNT: u32 = 0xbf8c_c07f;
+        // The length and the key of the code; where the word stands, the title's, and ours.
+        const PROGRAMS: [(usize, u64, &[(usize, u32, u32)]); 4] = [
+            (2240, 0x9843_5f7c_a605_b139, &[(0x50, S_WAITCNT_LGKMCNT, 0x060e_0f07)]),
+            (2240, 0x3391_05b6_bb65_7ffe, &[(0x50, S_WAITCNT_LGKMCNT, 0x060e_0f07)]),
+            (2880, 0x1ad5_558d_f03f_1eee, &[(0x538, 0x563e_2cf0, 0x563e_2c80), (0x724, 0x5624_3ef0, 0x5624_3e80)]),
+            (4096, 0xa3b5_3569_7c89_38e3, &[(0x530, 0x5640_26f0, 0x5640_2680), (0x768, 0x5668_34f0, 0x5668_3480)]),
+        ];
+        for (len, fnv, words) in PROGRAMS {
+            let rules: Vec<&Code> = CODE.iter().filter(|r| r.len == len && r.fnv == fnv).collect();
+            assert_eq!(rules.len(), words.len(), "{fnv:#018x}");
+            for (rule, &(at, title, ours)) in rules.iter().zip(words) {
+                assert_eq!((rule.from, rule.to, rule.words, rule.every_host), (at, at + 4, &[ours][..], true), "{fnv:#018x}");
+                if title == S_WAITCNT_LGKMCNT {
+                    // v_add_f32 of one register (the coverage) to itself, right behind where it is interpolated.
+                    let register = ours >> 17 & 0xff;
+                    assert_eq!((ours >> 25, ours & 0x1ff, ours >> 9 & 0xff), (3, 0x100 | register, register), "{fnv:#018x}");
+                } else {
+                    // v_fmac_f32: 0 in the place of 0.5; what it adds to stays as it is.
+                    assert_eq!((title >> 9, title & 0x1ff, ours & 0x1ff), (ours >> 9, 0xf0, 0x80), "{fnv:#018x}");
+                }
+            }
+        }
     }
 }
 

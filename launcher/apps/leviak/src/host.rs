@@ -84,6 +84,21 @@ impl Group {
     pub fn close_windows(&self) {
         self.end();
     }
+
+    /// One of these that has a window on the screen: here nothing tells.
+    pub fn shown(&self) -> Option<Shown> {
+        None
+    }
+}
+
+/// A process of a group's with a window of its own.
+pub struct Shown;
+
+impl Shown {
+    /// Its exit code, once it has ended.
+    pub fn ended(&self) -> Option<i32> {
+        Some(0)
+    }
 }
 
 /// Has `command` start without a console of its own: none has one here.

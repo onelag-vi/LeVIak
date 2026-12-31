@@ -1,8 +1,9 @@
 //! The engine that runs the title when it is a program of its own: victory-bogdy (GPL-3.0), which answers the title in
 //! Direct3D 12, kept in the `engine` folder beside the launcher. The launcher keeps its settings in the engine's own
-//! `settings.ini`, by the engine's schema (`docs/settings-v3.md` in its source), and starts it by its start script.
+//! `settings.ini`, by the engine's schema (`docs/settings-v3.md` in its source), and starts it by itself ([`play`]).
 
 mod achievements;
+pub mod first;
 pub mod ini;
 pub mod levels;
 pub mod mods;
@@ -31,7 +32,7 @@ const MENU_FILE: &str = "menu_style.ini";
 /// What a start needs, and the engine's words for a file that is missing.
 const NEEDED: [&str; 7] = [
     "leviak-engine.exe",
-    "scripts\\PLAY_AMD.ps1",
+    "scripts\\default-settings.ini",
     "scripts\\settings.schema.json",
     "D3D12\\D3D12Core.dll",
     "fsr\\amd_fidelityfx_loader_dx12.dll",
@@ -121,6 +122,22 @@ impl Engine {
         }
         let file = settings_file(saves);
         ini::write(&file, &self.first_settings(), &changes).at(file.display())
+    }
+
+    /// The sizes the engine draws at.
+    pub fn sizes(&self) -> Vec<(u32, u32)> {
+        let size = |value: &String| value.split_once('x').and_then(|(width, height)| Some((width.parse().ok()?, height.parse().ok()?)));
+        let row = self.schema.as_ref().and_then(|schema| schema.row("engine.resolution"));
+        row.map_or_else(Vec::new, |row| row.values().iter().filter_map(size).collect())
+    }
+
+    /// Gives a player's first start its settings, at the size `picked` or the one that suits `pc`. A file that is there is never changed.
+    pub fn begin(&self, saves: &Path, pc: &first::Pc, picked: Option<(u32, u32)>) -> Result<(), Failure> {
+        let file = settings_file(saves);
+        if file.is_file() {
+            return Ok(());
+        }
+        ini::write(&file, &self.first_settings(), &pc.changes(picked, &self.sizes())).at(file.display())
     }
 
     /// The section `key` shows under in Settings, and its place there. The launcher's own rows lead their group.

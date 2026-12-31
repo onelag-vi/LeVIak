@@ -80,6 +80,8 @@ pub(crate) mod fsr;
 pub(crate) mod xess;
 mod xess_upscaler;
 pub(crate) mod handles;
+/// The same two as [`handles`] has, for textures that fade ([`views::fade`]).
+pub(crate) use views::fade::{hand_out as hand_out_levels, release as release_levels};
 pub(crate) mod hdr;
 mod hooks;
 pub(crate) mod kept;

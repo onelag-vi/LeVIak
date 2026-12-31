@@ -51,7 +51,7 @@ export struct PreviousBuild { id: string, short: string, date: string, subject: 
 export enum UpdateStage { sync, verify, build, install }
 export struct UpdateProgress { stage: UpdateStage, detail: string, count: string, target: string }
 export enum Mark { ok, problem, note }
-export enum CheckAction { none, choose-game, setup, settings, bindings, lanes }
+export enum CheckAction { none, choose-game, setup, settings, bindings, lanes, memory }
 export enum StepState { done, needed, optional, skipped, running, failed }
 export enum Component { mesa, fsr4, fsr-mfg, ray-regeneration, dlss, dlssg, xess, xefg, apex-nr, dlssnr }
 export enum SettingKind { toggle, choice, text, path, bindings, slider }
@@ -403,6 +403,7 @@ export global App {
     callback refresh();
     callback open(string);
     callback choose-game();
+    callback open-memory();
     // Whether it opens the title rather than the launcher, and the profile it opens to, as an index into
     // `profiles` (-1 for the one open now).
     callback add-to-steam(bool, int);
@@ -916,6 +917,7 @@ component StatusRow inherits Pressable {
             if root.item.action == CheckAction.lanes: VerticalLayout { alignment: center; Action { label: Locale.t("Details"); activate => { App.checks-open = false; App.lanes-open = true; } } }
             if root.item.action == CheckAction.settings: VerticalLayout { alignment: center; Action { label: Locale.t("Review"); enabled: App.free; activate => { App.checks-open = false; App.settings-section = 0; Nav.go(Page.settings); } } }
             if root.item.action == CheckAction.setup: VerticalLayout { alignment: center; Action { label: Locale.t("Open Graphics Components"); enabled: App.free; activate => { App.open-setup(); } } }
+            if root.item.action == CheckAction.memory: VerticalLayout { alignment: center; Action { label: Locale.t("Virtual memory…"); activate => { App.open-memory(); } } }
             if root.item.action == CheckAction.choose-game: VerticalLayout { alignment: center; Action { label: Locale.t("Choose folder…"); kind: ActionKind.primary; icon: "folder"; enabled: App.free; activate => { App.choose-game(); } } }
         }
         if root.item.command != "": VerticalLayout { padding-left: 18px + Ink.space-3; InstallCommand { command: root.item.command; } }
@@ -2720,7 +2722,7 @@ component WelcomeComponent inherits Rectangle {
                     Rectangle { height: Ink.space-1; border-radius: self.height / 2; background: Ink.control; clip: true;
                         Rectangle { x: 0; width: parent.width * root.item.progress; border-radius: parent.height / 2; background: Ink.accent; } } }
             }
-            VerticalLayout { alignment: center;
+            if root.item.here || root.item.component == Component.dlssnr: VerticalLayout { alignment: center;
                 Action {
                     label: root.done ? Locale.t("Installed") : root.item.component == Component.dlssnr ? Locale.t("Choose model…") : root.item.state == StepState.failed ? Locale.t("Retry") : Locale.t("Install");
                     icon: root.done ? "check" : root.item.component == Component.dlssnr ? "folder" : root.item.state == StepState.failed ? "refresh" : "download";
@@ -2733,10 +2735,11 @@ component WelcomeComponent inherits Rectangle {
     }
 }
 
-// The first run: five steps on one quiet page, nothing written until Finish.
+// The first run: a few steps on one quiet page, nothing written until Finish. Our engine comes with its graphics
+// components in the package, so the step that installs them is only there without it.
 component WelcomePage inherits Rectangle {
     callback window-action(WindowAction);
-    property <int> steps: 5;
+    property <int> steps: App.engine ? 4 : 5;
     property <int> installed: App.steps-installed;
     property <bool> can-continue: App.welcome-step != 0 || App.welcome-game-ok;
     background: Ink.page;
@@ -2829,7 +2832,7 @@ component WelcomePage inherits Rectangle {
                     alignment: center; spacing: Ink.space-5;
                     padding-bottom: Ink.space-8;
                     VerticalLayout { spacing: Ink.space-2;
-                        PageTitle { text: "Graphics"; }
+                        PageTitle { text: Locale.t("Graphics"); }
                         BodyText { text: Locale.t("The same choices as on the home page."); }
                     }
                     Card {
@@ -2851,7 +2854,7 @@ component WelcomePage inherits Rectangle {
                     }
                 }
             }
-            if App.welcome-step == 3: PageIn {
+            if !App.engine && App.welcome-step == 3: PageIn {
                 VerticalLayout {
                     alignment: center; spacing: Ink.space-4;
                     padding-bottom: Ink.space-6;
@@ -2881,7 +2884,7 @@ component WelcomePage inherits Rectangle {
                     } }
                 }
             }
-            if App.welcome-step == 4: PageIn {
+            if App.welcome-step == root.steps - 1: PageIn {
                 VerticalLayout {
                     alignment: center; spacing: Ink.space-5;
                     padding-bottom: Ink.space-8;
@@ -2895,10 +2898,10 @@ component WelcomePage inherits Rectangle {
                             WelcomeFact { label: Locale.t("Title folder"); value: App.welcome-game; }
                             WelcomeFact { label: Locale.t("Saves"); value: App.welcome-saves.length == 0 ? Locale.t("None to bring") : App.welcome-saves.length == 1 ? App.welcome-saves[0] : App.welcome-saves.length + " folders"; }
                             WelcomeFact { label: Locale.t("Graphics card"); value: App.welcome-gpu < App.gpus.length ? App.gpus[App.welcome-gpu] : Locale.t("Automatic"); }
-                            WelcomeFact { label: "Display"; value: App.welcome-monitor < App.monitors.length ? App.monitors[App.welcome-monitor] : Locale.t("Automatic"); }
+                            WelcomeFact { label: Locale.t("Display"); value: App.welcome-monitor < App.monitors.length ? Locale.t(App.monitors[App.welcome-monitor]) : Locale.t("Automatic"); }
                             WelcomeFact { label: Locale.t("Resolution"); value: App.welcome-resolution < App.welcome-resolutions.length ? App.welcome-resolutions[App.welcome-resolution] : ""; }
                             WelcomeFact { label: "Console"; value: App.welcome-console == 0 ? "Series S" : "Series X"; }
-                            WelcomeFact { label: Locale.t("Graphics Components"); value: root.installed == 0 ? Locale.t("None installed") : root.installed + " installed"; }
+                            if !App.engine: WelcomeFact { label: Locale.t("Graphics Components"); value: root.installed == 0 ? Locale.t("None installed") : root.installed + " installed"; }
                         }
                     }
                 }

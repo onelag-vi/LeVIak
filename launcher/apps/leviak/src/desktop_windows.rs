@@ -95,6 +95,15 @@ pub fn open(what: &str) {
     }
 }
 
+/// Opens Windows' own window for the size of the virtual memory, which only the user changes.
+pub fn virtual_memory() {
+    const SHOW: i32 = 1;
+    let folder = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    let program: Vec<u16> = Path::new(&folder).join(r"System32\SystemPropertiesPerformance.exe").as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: names that end in a zero, and nothing else.
+    unsafe { ShellExecuteW(ptr::null_mut(), wide("open").as_ptr(), program.as_ptr(), wide("/pagefile").as_ptr(), ptr::null(), SHOW) };
+}
+
 /// Opens a file that is no link: one is opened as itself, which is no file.
 pub fn open_itself(path: &Path) -> io::Result<File> {
     File::options().read(true).custom_flags(OPEN_REPARSE_POINT).open(path)

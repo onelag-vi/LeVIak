@@ -2594,6 +2594,7 @@ impl App {
         let me = self.clone();
         app.on_refresh(move || me.refresh());
         app.on_open(|path| open(&path));
+        app.on_open_memory(crate::desktop::virtual_memory);
         let me = self.clone();
         app.on_choose_game(move || me.pick("game", "Choose title folder"));
         let me = self.clone();
@@ -2892,6 +2893,27 @@ fn window_size(text: &str) -> Result<(u32, u32, f32), String> {
         .ok_or_else(|| "expected a size such as 3840x2160@1.25".to_owned())
 }
 
+/// The first run, on a PC with a 5120 × 2160 display, a folder picked and one place to bring saves from; with an engine of its own, on
+/// one with a 3840 × 2160 display.
+fn welcome_pages(app: &App, surface: &leviak_gui::Offscreen, folder: &Path) -> std::io::Result<()> {
+    let own = app.app().get_engine();
+    app.show_monitors(vec![("DP-1".to_owned(), Some(144))], std::collections::HashMap::new);
+    app.state.borrow_mut().monitor_sizes = vec![Some(if own { (3840, 2160) } else { (5120, 2160) })];
+    let gpu = app.state.borrow().gpu;
+    app.state.borrow_mut().welcome = Some(welcome::Welcome::screenshot(gpu));
+    app.fill_welcome();
+    app.app().set_welcome_open(true);
+    for step in 0..if own { 4 } else { 5 } {
+        app.app().set_welcome_step(step);
+        let path = folder.join(format!("welcome-{step}.png"));
+        surface.save(&path)?;
+        println!("{}", path.display());
+    }
+    app.app().set_welcome_open(false);
+    app.state.borrow_mut().welcome = None;
+    Ok(())
+}
+
 fn screenshots(app: &App, surface: &leviak_gui::Offscreen, folder: &Path) -> std::io::Result<()> {
     let card = |vendor, device, name: &str, integrated| Adapter { vendor, device, name: name.to_owned(), integrated, local_vram_mib: 0, preference: 0 };
     app.show_gpus(vec![
@@ -2950,6 +2972,16 @@ fn screenshots(app: &App, surface: &leviak_gui::Offscreen, folder: &Path) -> std
         engine.set_newer(s(""));
         app.app().set_checks_open(true);
         surface.save(&folder.join("checks.png"))?;
+        // The same on a PC with little memory.
+        let warned = |warnings| {
+            if let Some(loaded) = app.state.borrow_mut().snapshot.as_mut().and_then(|snapshot| snapshot.loaded.as_mut().ok()) {
+                loaded.pc = warnings;
+            }
+            app.fill();
+        };
+        warned(vec![crate::engine::pc::Warning::Commit(9 << 30, Some(("chrome".to_owned(), 3 << 30)))]);
+        surface.save(&folder.join("checks-memory.png"))?;
+        warned(Vec::new());
         app.app().set_checks_open(false);
         app.app().invoke_open_achievements();
         surface.save(&folder.join("achievements.png"))?;
@@ -2957,6 +2989,7 @@ fn screenshots(app: &App, surface: &leviak_gui::Offscreen, folder: &Path) -> std
         surface.save(&folder.join("achievements-locked.png"))?;
         app.app().invoke_set_achievements_filter(0);
         app.app().invoke_close_achievements();
+        welcome_pages(app, surface, folder)?;
         // The rest are pages about LeVIak's own engine.
         return Ok(());
     }
@@ -3006,21 +3039,7 @@ fn screenshots(app: &App, surface: &leviak_gui::Offscreen, folder: &Path) -> std
     surface.save(&setup_path)?;
     println!("{}", setup_path.display());
     app.app().set_setup_open(false);
-    // The first run, on a PC with a 5120 × 2160 display, a folder picked and one place to bring saves from.
-    app.show_monitors(vec![("DP-1".to_owned(), Some(144))], std::collections::HashMap::new);
-    app.state.borrow_mut().monitor_sizes = vec![Some((5120, 2160))];
-    let gpu = app.state.borrow().gpu;
-    app.state.borrow_mut().welcome = Some(welcome::Welcome::screenshot(gpu));
-    app.fill_welcome();
-    app.app().set_welcome_open(true);
-    for step in 0..5 {
-        app.app().set_welcome_step(step);
-        let path = folder.join(format!("welcome-{step}.png"));
-        surface.save(&path)?;
-        println!("{}", path.display());
-    }
-    app.app().set_welcome_open(false);
-    app.state.borrow_mut().welcome = None;
+    welcome_pages(app, surface, folder)?;
     app.app().set_page(Page::Settings);
     app.app().set_settings_section(1);
     for (name, open) in [("appearance", false), ("ray-tracing-warning", true)] {

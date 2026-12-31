@@ -536,11 +536,35 @@ struct Cell {
     short: u32,
     /// The card's address of its bytes (0: no bytes).
     va: u64,
-    /// Whether `slot`, `short` and `va` are found out.
+    /// How many bytes it shows, where they are no constants (0: constants, or nothing that is known).
+    len: u32,
+    /// Whether `slot`, `short`, `va` and `len` are found out.
     known: bool,
 }
 
-const EMPTY: Cell = Cell { record: 0, slot: NULL, short: 0, va: 0, known: true };
+const EMPTY: Cell = Cell { record: 0, slot: NULL, short: 0, va: 0, len: 0, known: true };
+
+/// The longest view of bytes that a dispatch reads through a view of its own: one row of what the engine keeps for its instances.
+const ONE_ROW: u32 = 64;
+
+impl Cell {
+    /// The word with the short address of the entry's bytes; 0: it has none, or the program has to have a view.
+    ///
+    /// A short address says where bytes begin, not where they end. Behind the end of a view the console reads noughts; here it was whatever lies
+    /// next in memory. The programs that shade what a ray hit get one row, where a draw has one for each of its instances, and ask for the row of the
+    /// instance that was hit: what they found there made a prop in a window lit or black for a frame. So a row that a dispatch reads is a view,
+    /// which ends where the engine says. (After recompdev/tequila 849b966e2a, GPL-3.0-or-later.)
+    #[inline]
+    fn short_for(&self, dispatch: bool) -> u32 {
+        if dispatch && (1..=ONE_ROW).contains(&self.len) && rows_end() { 0 } else { self.short }
+    }
+}
+
+/// `LEVIAK_PC_ROWS_END=0`: dispatches read such a row by its short address, with whatever lies behind it.
+fn rows_end() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("LEVIAK_PC_ROWS_END").is_ok_and(|v| matches!(v.trim(), "0" | "off")))
+}
 
 /// Which table words a cached entry of a table holds: the plan and stage whose special entries it was built for, the
 /// title's slot and whether raw views carry their shift. (Of a table without such entries plan, stage and slot are 0.)
@@ -1937,7 +1961,7 @@ impl Recorder {
             // SAFETY: a variable of the engine's.
             let record = unsafe { get::<u64>(self.r.engine.views) } + 32 * u64::from(place);
             let slot = self.r.views.of(place);
-            return Cell { record, slot, short: 0, va: self.r.views.va(slot), known: true };
+            return Cell { record, slot, short: 0, va: self.r.views.va(slot), len: 0, known: true };
         }
         let Some(&c) = t.cells.get(entry as usize) else { return EMPTY };
         if c.known {
@@ -1956,7 +1980,7 @@ impl Recorder {
         let r = self.shared();
         if let Some(place) = self.persistent(record) {
             let slot = r.views.of(place);
-            return Cell { record, slot, short: 0, va: 0, known: true };
+            return Cell { record, slot, short: 0, va: 0, len: 0, known: true };
         }
         // Made for this draw. Constants stand whole in their record.
         // SAFETY: the caller's: 32 bytes the engine wrote.
@@ -1992,13 +2016,14 @@ impl Recorder {
                 if short == 0 && constants.is_some() {
                     // SAFETY: bytes the card would read.
                     if let Some((va, short)) = unsafe { self.copy_constants(address, len as u32) } {
-                        return Cell { record, slot: NONE, short: short_word(short), va, known: true };
+                        return Cell { record, slot: NONE, short: short_word(short), va, len: 0, known: true };
                     }
                     r.why_of("constants of a draw the programs cannot name", || format!("{len} bytes at {address:#x}"));
                 }
-                Cell { record, slot: NONE, short, va, known: true }
+                let len = if constants.is_none() { u32::try_from(len).unwrap_or(u32::MAX) } else { 0 };
+                Cell { record, slot: NONE, short, va, len, known: true }
             }
-            None => Cell { record, slot: NONE, short: 0, va: 0, known: true },
+            None => Cell { record, slot: NONE, short: 0, va: 0, len: 0, known: true },
         }
     }
 
@@ -2261,7 +2286,7 @@ impl Recorder {
                         Some(c) if c.record != 0 && c.record.wrapping_sub(first) / 32 < u64::from(TITLE) => {
                             let place = (c.record.wrapping_sub(first) / 32) as u32;
                             let slot = r.views.of(place);
-                            let c = Cell { record: c.record, slot, short: 0, va: 0, known: true };
+                            let c = Cell { record: c.record, slot, short: 0, va: 0, len: 0, known: true };
                             self.tables[n][i].cells[e as usize] = c;
                             c
                         }
@@ -2272,8 +2297,9 @@ impl Recorder {
                         }
                         None => EMPTY,
                     };
-                    let word = if c.short != 0 {
-                        c.short
+                    let short = c.short_for(n == 1);
+                    let word = if short != 0 {
+                        short
                     } else if c.slot != NONE {
                         r.views.word(c.slot, packed)
                     } else {
@@ -2316,8 +2342,8 @@ impl Recorder {
                             let slot = self.slot_after_cell(n, i, e, c);
                             r.views.slot_word(slot, packed)
                         }
-                    } else if c.short != 0 {
-                        c.short
+                    } else if let short @ 1.. = c.short_for(n == 1) {
+                        short
                     } else {
                         let slot = self.slot_after_cell(n, i, e, c);
                         r.views.word(slot, packed)
