@@ -28,6 +28,7 @@ const EXEMPT: &[(&str, &str)] = &[
     ("LEVIAK_COMMIT_BUILT", "set by the build for the header's text, not read from the user's environment"),
     ("LEVIAK_BUILD", "set by the build for the header's text, not read from the user's environment"),
     ("LEVIAK_ENGINE", "asked for a version that is gone; leviak.exe only says so"),
+    ("LEVIAK_PRELOAD_BY", "set by the launcher for the start it makes (`apps/leviak/src/preload_ui.rs`), not read from the user's environment"),
     ("LEVIAK_NATIVE_RAW_BY", "set by leviak.exe for the native program it starts (`render/rr/made.rs` there), not read from the user's environment"),
 ];
 

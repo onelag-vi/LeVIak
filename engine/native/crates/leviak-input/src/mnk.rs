@@ -372,8 +372,8 @@ pub const CONTROLS: &[ControlMeta] = &[
     ControlMeta { key: "DpadRight", aliases: &[], label: "D-Pad Right / Interact", about: "D-Pad Right / Context Interact / Partner Menu.", default_text: "E, Right" },
     ControlMeta { key: "Horn", aliases: &[], label: "Horn", about: "Sound the horn while driving. Ctrl and Shift are reserved for leaning by default.", default_text: "N" },
     ControlMeta { key: "Handbrake", aliases: &[], label: "Driving Handbrake (A)", about: "Land-vehicle handbrake when KeyboardDriving=1 (boats keep Space=X to jump).", default_text: "Space" },
-    ControlMeta { key: "AircraftYawLeft", aliases: &["aircraft_yaw_left", "YawLeft"], label: "Aircraft Yaw Left (X)", about: "Yaw left in aircraft when KeyboardDriving=1 (Space fires RB when Q is yaw).", default_text: "Q" },
-    ControlMeta { key: "AircraftYawRight", aliases: &["aircraft_yaw_right", "YawRight"], label: "Aircraft Yaw Right (B)", about: "Yaw right in aircraft when KeyboardDriving=1 (default E; Delete disables).", default_text: "E" },
+    ControlMeta { key: "AircraftYawLeft", aliases: &["aircraft_yaw_left", "YawLeft"], label: "Aircraft Yaw Left (X)", about: "Yaw left in aircraft when KeyboardDriving=1 (Space fires RB when Q is yaw). To yaw with a Move Left key, set 'Aircraft: roll left', or give Move Left a second key: that one rolls.", default_text: "Q" },
+    ControlMeta { key: "AircraftYawRight", aliases: &["aircraft_yaw_right", "YawRight"], label: "Aircraft Yaw Right (B)", about: "Yaw right in aircraft when KeyboardDriving=1 (default E; Delete disables). To yaw with a Move Right key, set 'Aircraft: roll right', or give Move Right a second key: that one rolls.", default_text: "E" },
     ControlMeta { key: "AircraftPitchForward", aliases: &[], label: "Aircraft Pitch Forward", about: "Lower the nose. Bind both pitch directions to use forward/back for throttle.", default_text: "Shift" },
     ControlMeta { key: "AircraftPitchBack", aliases: &[], label: "Aircraft Pitch Back", about: "Raise the nose. Clear either pitch direction to restore forward/back for pitch.", default_text: "Ctrl" },
     ControlMeta { key: "AircraftGear", aliases: &["aircraft_gear", "LandingGear"], label: "Aircraft Landing Gear (LS)", about: "Toggle landing gear while piloting. This key takes priority over Quick Throw.", default_text: "G" },
@@ -2287,6 +2287,8 @@ struct GameplayControls {
     sprint_tap_release: bool,
     /// What [`eval_pad`] is told of as a wheel is the phone.
     phone: bool,
+    /// Keys of their own roll the aircraft to the left, to the right ([`crate::actions`]).
+    rolls: [bool; 2],
 }
 
 // Read from the original mask, so swaps and cycles cannot cascade.
@@ -2365,7 +2367,8 @@ fn eval_pad(
     let shoot_fallback_vk = if piloting { b.flight.fire_fallback } else { 0 };
     // While aiming on foot with `NativeActions = 1`, suppress the `SwitchShoulder` key
     // (default `X`) from pressing Xbox pad buttons (e.g. `X = Space, X`) so it only fires
-    // native `INPUT_SWITCH_SHOULDER` without jumping/rolling/reloading.
+    // native `INPUT_SWITCH_SHOULDER` without jumping/rolling/reloading. Not with empty hands
+    // (`shoulder_bound` is false then): somebody looked at is provoked with that X.
     let aiming_on_foot = in_world
         && seat == Seat::None
         && !radial_wheel
@@ -2437,8 +2440,12 @@ fn eval_pad(
     };
     let lt_base = trigger(0);
     let rt_base = trigger(1);
-    let move_left = axis_any(&b.axes[2], &[]);
-    let move_right = axis_any(&b.axes[3], &[]);
+    // A key that turns the aircraft does not roll it too, if another one is there to roll that way.
+    let sideways = |i: usize| {
+        let others = gameplay_controls.rolls[i - 2] || b.axes[i].iter().any(|vk| !yaw_skip.contains(vk));
+        axis_any(&b.axes[i], if piloting && others { &yaw_skip } else { &[] })
+    };
+    let (move_left, move_right) = (sideways(2), sideways(3));
     let axis = |vks: &[u8]| f32::from(u8::from(vks.iter().copied().any(&held)));
     let move_down = axis(&b.axes[4]);
     let move_up = axis(&b.axes[5]);
@@ -2839,7 +2846,8 @@ pub(super) fn sample(window: Option<HWND>, lost: bool, mut keys: Keys, physical:
     };
     let caps = if on_foot {
         gameplay_controls.layout = selected;
-        gameplay_controls.shoulder_bound = crate::native_actions::shoulder_bound();
+        // (With nothing in hand there is no shoulder to swap: the aim button looks at somebody then, and the pad's X answers them.)
+        gameplay_controls.shoulder_bound = crate::native_actions::shoulder_bound() && !crate::vehicle::unarmed();
         gameplay_controls.sprint_tap_release = sprint_tap_release && !unlocked && !positional_stick;
         foot_caps(selected)
     } else if route_driving {
@@ -2855,6 +2863,7 @@ pub(super) fn sample(window: Option<HWND>, lost: bool, mut keys: Keys, physical:
         gameplay_controls.blocked_triggers = m.triggers.held_over;
     }
     gameplay_controls.phone = phone_up;
+    gameplay_controls.rolls = took.rolls;
     let mut pad = eval_pad(
         b,
         held,
@@ -4988,6 +4997,33 @@ mod tests {
     }
 
     #[test]
+    fn a_key_that_turns_an_aircraft_does_not_roll_it_too() {
+        // On foot and in cars A and D go left and right as ever. In the air they only turn, as other keys are there to roll with.
+        let b = parse("MoveLeft = A, Num4\nMoveRight = D, Num6\nAircraftYawLeft = A\nAircraftYawRight = D\nDpadDown = Down").unwrap();
+        let of = |vks: &[u8], seat| { let pad = flight_pad(&b, vks, seat, UiMode::None); (pad.left_x, pad.buttons) };
+        assert_eq!(of(b"A", Seat::AircraftPilot), (0.0, X));
+        assert_eq!(of(b"D", Seat::AircraftPilot), (0.0, B));
+        assert_eq!(of(&[0x64], Seat::AircraftPilot), (-1.0, 0));
+        assert_eq!(of(&[0x66], Seat::AircraftPilot), (1.0, 0));
+        assert_eq!(of(&[b'A', 0x66], Seat::AircraftPilot), (1.0, X));
+        assert_eq!((of(b"A", Seat::Driver).0, of(b"D", Seat::None).0), (-1.0, 1.0));
+        // With the quick menu open nothing turns, and they roll.
+        assert_eq!(of(&[40, b'A'], Seat::AircraftPilot).0, -1.0);
+        // Where no other key would be left to roll with, they do both.
+        let b = parse("MoveLeft = A\nMoveRight = D, Num6\nAircraftYawLeft = A\nAircraftYawRight = D").unwrap();
+        let of = |vks: &[u8]| { let pad = flight_pad(&b, vks, Seat::AircraftPilot, UiMode::None); (pad.left_x, pad.buttons) };
+        assert_eq!((of(b"A"), of(b"D")), ((-1.0, X), (0.0, B)));
+        // The key to roll with may be one of its own (`flight_roll_left` of `controls.ini`), which no line here sees.
+        let b = parse("MoveLeft = A\nMoveRight = D\nAircraftYawLeft = A\nAircraftYawRight = D").unwrap();
+        let of = |vks: &[u8], rolls| {
+            let keys = ks(vks);
+            let of = GameplayControls { rolls, ..GameplayControls::default() };
+            eval_pad(&b, |vk| key_held(keys, vk), keys, Seat::AircraftPilot, false, false, UiMode::None, PadState::default(), 0, [0.0; 2], of).left_x
+        };
+        assert_eq!([of(b"A", [true; 2]), of(b"D", [true; 2]), of(b"A", [false, true]), of(b"D", [false, true])], [0.0, 0.0, -1.0, 0.0]);
+    }
+
+    #[test]
     fn the_wheel_has_its_keys_in_the_air_too() {
         use leviak_core::pad::PadControl as C;
         for b in [parse(DEFAULT_BINDINGS_INI).unwrap(), stock_bindings()] {
@@ -5388,6 +5424,22 @@ mod tests {
         );
         assert_eq!(aim_x.left_trigger, 1.0);
         assert_eq!(aim_x.buttons & X, 0, "X must not send Xbox X while aiming on foot");
+
+        // Looking at somebody with empty hands (no shoulder to swap): X is the pad's X, which provokes them.
+        let look_x = eval_pad(
+            &b,
+            |vk| vk == 2 || vk == b'X',
+            ks(b"X"),
+            Seat::None,
+            false,
+            false,
+            UiMode::None,
+            PadState::default(),
+            0,
+            [0.0; 2],
+            GameplayControls { shoulder_bound: false, ..Default::default() },
+        );
+        assert_eq!((look_x.left_trigger, look_x.buttons & X), (1.0, X));
 
         // Aiming on foot (Mouse2 + Space): Space still sends Xbox X (combat roll / jump).
         let aim_space = eval_pad(

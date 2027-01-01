@@ -13,6 +13,7 @@ use super::super::dlssg::{self, For};
 use super::super::even::Even;
 use super::super::fsr::generated as fsrg;
 use super::super::generate::{self, Generator, Lie, Next, One, View};
+use super::super::steps::Steps;
 use super::super::warp;
 use super::*;
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
@@ -96,6 +97,8 @@ pub(super) struct Generated {
     made: u64,
     /// The times of what is shown; none inside: they are not to be had.
     even: Option<Option<Even>>,
+    /// How far what is seen moves from each picture to the next.
+    steps: Steps,
     /// The picture as neural rendering made it, of a frame that came to nothing here afterwards: it is shown as it is, and that works on it once.
     pub(super) worked: Option<(ID3D12Resource, DXGI_FORMAT)>,
 }
@@ -105,9 +108,11 @@ impl Generated {
         self.each > 0
     }
 
-    /// The window's buffers and their queue are other ones from here on.
+    /// The window's buffers and their queue are other ones from here on, and the card is through with all of ours. (Whoever shows its own pictures, as Intel's
+    /// does, has no use for ours: up to four frames' of them stayed on the card for as long as it made any.)
     pub(super) fn anew(&mut self) {
         (self.even, self.drawn) = (None, None);
+        self.pictures.clear();
     }
 
     #[cfg(test)]
@@ -136,6 +141,7 @@ pub(super) struct Engines<'a> {
     pub(super) canvas: Canvas,
     pub(super) format: DXGI_FORMAT,
     pub(super) panes: &'a [Arc<Pane>],
+    pub(super) bundle: bool,
 }
 
 /// Shows what waits, each at its time, for as long as there is a screen.
@@ -200,6 +206,7 @@ impl State {
         let now = generate::stands();
         let (count, who) = (now.0, now.1);
         let each = now.2.clone().unwrap_or(0);
+        generate::makes(each, who);
         let g = &mut self.generated;
         if g.told.as_ref() != Some(&now) {
             match &now.2 {
@@ -310,11 +317,15 @@ impl State {
         // (Neural rendering's has the format of the engine's, or a kin the card copies.)
         let copies: Vec<_> = std::iter::once((worked.as_ref().map_or(&of.picture.resource, |w| &w.0), &pictures.real)).chain(of.over.map(|o| &o.0.resource).zip(pictures.over.as_ref())).collect();
         let into: Vec<_> = copies.iter().map(|&(_, to)| to).collect();
+        let mut for_the_bundle = None;
         // SAFETY: an open list of ours; the engine's pictures are at home, as are ours, and all are kept with the list.
         unsafe {
             generate::turn(&list, &into, Lie::Home, Lie::CopiedInto);
             copies.iter().for_each(|(from, to)| copy(&list, from, to));
             generate::turn(&list, &into, Lie::CopiedInto, Lie::Home);
+            if of.bundle {
+                for_the_bundle = Some(super::copy_for_a_bundle(&self.device, &list, &pictures.real, super::AT_HOME, &mut self.air.all[n].keeps));
+            }
         }
         let mut keeps = warp::Keeps::new();
         let turned = warp::Picture { texture: &pictures.real, size: of.size, format: of.format };
@@ -356,7 +367,17 @@ impl State {
                 }
             }
         });
+        let looked = if done.is_ok() {
+            // SAFETY: a plain question.
+            let signals = [self.air.n + 1, unsafe { self.air.fence.GetCompletedValue() }];
+            let made: &[_] = if reset { &[] } else { &pictures.generated };
+            // SAFETY: an open list of ours; ours are at home, and kept with the list.
+            unsafe { self.generated.steps.look(&self.device, &list, (of.size, of.format), made, &pictures.real, signals) }
+        } else {
+            None
+        };
         let flight = &mut self.air.all[n];
+        flight.keeps.push(Box::new(looked));
         flight.pictures.extend(std::iter::once(of.picture).chain(of.over.map(|o| &o.0)).cloned());
         flight.keeps.push(Box::new((pictures.clone(), inputs.copies.clone(), feature.clone().ok())));
         flight.keeps.append(&mut keeps);
@@ -365,6 +386,10 @@ impl State {
             front.air.before(&self.queue, front.air.n)?;
         }
         self.air.fly(n, &self.queue)?;
+        if let Some(copy) = for_the_bundle {
+            let white = bright_white.unwrap_or(0.0);
+            self.bundle.shown(super::bundle::Shown { copy, fence: self.air.fence.clone(), n: self.air.n, size: of.size, format: of.format, white, interface: false });
+        }
         let g = &mut self.generated;
         g.worked = worked;
         match feature {
@@ -457,9 +482,14 @@ impl State {
             Some((of, which, until)) if Arc::ptr_eq(&of, frame) && which == one => until,
             _ => self.draw(frame, one)?,
         };
-        self.chain.as_ref().ok_or("there is no window")?.present(true)?;
+        let chain = self.chain.as_ref().ok_or("there is no window")?;
+        super::super::low_latency::picture(one != One::Real);
+        chain.present(true)?;
         if let Some(Some(even)) = &mut self.generated.even {
             even.given(until);
+            if let Some(share) = even.crowded() {
+                generate::crowded(share);
+            }
         }
         frames::given(one != One::Real);
         Ok(())
@@ -505,5 +535,22 @@ impl State {
         front.air.fly(n, &front.queue)?;
         self.sheets.iter_mut().filter(|s| s.until == u64::MAX).for_each(|s| s.until = front.air.n);
         Ok(front.air.n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_of_ours_leave_the_card_with_the_window_s_queue() {
+        let Some(gpu) = super::super::super::testgpu::Gpu::get() else { return };
+        let one = || generate::texture(&gpu.device, &generate::plain([64, 32], DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_NONE)).unwrap();
+        let made = Arc::new(Pictures { real: one(), generated: vec![one(), one(), one()], over: None, of: ([64, 32], DXGI_FORMAT_R8G8B8A8_UNORM, 3, None) });
+        let there = Arc::downgrade(&made);
+        // 4x by us, and then somebody who makes one to a frame: it is never nought in between.
+        let mut g = Generated { each: 3, pictures: vec![made], ..Generated::default() };
+        g.anew();
+        assert!(g.on() && there.upgrade().is_none());
     }
 }

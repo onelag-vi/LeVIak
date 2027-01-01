@@ -3,6 +3,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::Ordering::Relaxed;
 
 use windows::Win32::Graphics::Dxgi::*;
+use windows::core::Interface;
 
 use super::slow::{self, KINDS};
 use super::{card, frames, handles, hdr, hooks, reflex, rr, upscaler};
@@ -105,11 +106,23 @@ pub(crate) fn card_name() -> Option<String> {
     Some(String::from_utf16_lossy(said.Description.split(|&c| c == 0).next()?))
 }
 
+pub(crate) fn driver() -> Option<String> {
+    let said = unsafe { adapter()?.CheckInterfaceSupport(&IDXGIDevice::IID) }.ok()?;
+    Some(card::version_of(said as u64))
+}
+
 /// The card's maker, its number and its board's.
 pub(crate) fn card_ids() -> Option<(u32, u32, u32)> {
     // SAFETY: a plain question.
     let said = unsafe { adapter()?.GetDesc1() }.ok()?;
     Some((said.VendorId, said.DeviceId, said.SubSysId))
+}
+
+/// The card's name for Windows' own questions: the low and the high part of its LUID.
+pub(crate) fn card_luid() -> Option<(u32, i32)> {
+    // SAFETY: a plain question.
+    let said = unsafe { adapter()?.GetDesc1() }.ok()?.AdapterLuid;
+    Some((said.LowPart, said.HighPart))
 }
 
 /// [`hooks::kept`] and [`hooks::drawn`] of a renderer.

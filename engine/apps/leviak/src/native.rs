@@ -64,7 +64,12 @@ static MAKING_FIRST: Look = Look { about: "native.make.first", ..MAKING };
 /// Starts the game's Windows program. `console`: which one the command line says it is, before the menu's choice. `log`: this start's; the program's own
 /// lies beside it.
 pub(crate) fn start(game: &Path, console: Option<crate::Console>, log: Option<&Path>) -> Result<()> {
+    // (Mods' loaders beside this program are for the game, whose program loads them itself.)
+    card::windows_own_libraries_for_the_start();
     let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_owned())).context("this program's folder")?;
+    if let Some(others) = card::of_others(&beside) {
+        println!("native         files of mods or other programs beside leviak.exe: {others}");
+    }
     let folder = beside.join("native");
     if parts::PARTS.is_empty() && !folder.is_dir() {
         bail!("this build of leviak.exe was made without the game's Windows program");
@@ -74,6 +79,11 @@ pub(crate) fn start(game: &Path, console: Option<crate::Console>, log: Option<&P
     // (What goes on behind the last game would take the card and the processor from this one.)
     prepare::stop_later(&folder);
     let settings = crate::title::settings_file(game);
+    for (name, value) in written(settings.as_deref(), |name| std::env::var_os(name).is_some()) {
+        println!("settings       menu_style.ini: {name}={value}");
+        // SAFETY: Windows itself guards a process' environment, and lets any thread write it.
+        unsafe { std::env::set_var(name, value) };
+    }
     let kept = |key: &str| settings.as_deref().and_then(|s| leviak_hle::settings::menu_value(s, key));
     // (What is shown before the game is there speaks the menu's language too.)
     leviak_core::i18n::initialize(kept("language").as_deref());
@@ -92,11 +102,25 @@ pub(crate) fn start(game: &Path, console: Option<crate::Console>, log: Option<&P
     }
 }
 
+/// The `LEVIAK_*` lines a player wrote into the menu's file: as if given at the start, which goes first (`has`: what was).
+fn written(settings: Option<&Path>, has: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+    let mut lines = settings.map(leviak_hle::settings::menu_vars).unwrap_or_default();
+    lines.retain(|(name, value)| !has(name) && !value.contains('\0'));
+    lines
+}
+
 /// The preload's workers as they are kept: by the menu in the settings, and where it has nothing, by an earlier version's in the menu's file.
 fn workers(settings: Option<&Path>) -> Option<String> {
     let (settings, key) = (settings?, "preload_workers");
     let chosen = leviak_hle::settings::layer_value(settings, key).filter(|n| !n.trim().eq_ignore_ascii_case("default"));
     chosen.or_else(|| leviak_hle::settings::menu_value(settings, key))
+}
+
+/// The number of the card the player chose (`#2`), as the native program reads it: what was `asked` for by the environment, then the settings. `None`: the
+/// one Windows has first.
+fn adapter(asked: Option<&str>, settings: Option<&Path>) -> Option<String> {
+    let number = |text: &str| text.trim().trim_start_matches('#').parse::<usize>().ok().filter(|n| (1..=16).contains(n)).map(|n| format!("#{n}"));
+    asked.and_then(number).or_else(|| number(&leviak_hle::settings::layer_value(settings?, "adapter")?))
 }
 
 /// The preload's workers as the program that compiles takes them, for which 1 is all of the processor's threads but two.
@@ -125,11 +149,22 @@ pub(crate) fn is_on(asked: Option<&str>, kept: Option<&str>) -> bool {
 
 fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &Path, log: Option<&Path>, threads: usize, cvv: bool) -> Result<()> {
     let program = folder.join(PROGRAM);
-    let build = blake3::hash(&std::fs::read(game).with_context(|| format!("reading {}", game.display()))?).to_hex();
+    let bytes = std::fs::read(game).with_context(|| format!("reading {}", game.display()))?;
+    let build = blake3::hash(&bytes).to_hex();
     if build.as_str() != BUILD {
-        bail!("this is another version of the game than the native program is for (its BLAKE3 is {build})");
+        // (Which file it was tells a second copy of the game from one that something changed.)
+        bail!(
+            "{} is another version of the game than the native program is for, or was changed ({} bytes, its BLAKE3 is {build})",
+            game.display(),
+            bytes.len()
+        );
     }
-    let card = card::ask(cvv)?;
+    drop(bytes);
+    // (Where a start ends without a word, the log says how far it came.)
+    println!("native         the game's file is the right one; the card is asked");
+    // (Where there are several, the one that draws is the one the player chose: it is asked, and all that is made is made for it and with it.)
+    let adapter = adapter(std::env::var(card::CHOSEN).ok().as_deref(), crate::title::settings_file(game).as_deref());
+    let card = card::ask(cvv, adapter.as_deref())?;
     if let Some(why) = card::without_resizable_bar(&card, cvv) {
         println!("native         no Resizable BAR ({why}): what the processor writes goes to the card by copies, which is slower");
     }
@@ -138,6 +173,8 @@ fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &
     let config = leviak_core::Config::load()?;
     let named = |what: &str| log.map(|log| log.with_file_name(format!("{}-{what}.log", log.file_stem().unwrap_or_default().to_string_lossy())));
     let job = prepare::Job { program: program.clone(), threads, log: named("native-pipelines"), card, cache: config.cache_dir.clone() };
+    // (One that a leviak.exe in another folder left, as after this one was moved: it writes the same files.)
+    prepare::stop_later(&config.cache_dir);
     // (Closed a moment ago, it is still there for a little. All that is done before play would be left out.)
     let renew = gone(&program, CLOSING)
         || match still::ask(&program, parts::outdated(folder, parts::PARTS)) {
@@ -155,7 +192,8 @@ fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &
         {
             return Ok(());
         }
-        let written = parts::write(folder, parts::PARTS)?;
+        println!("native         the card is all right; Leviak's own files are looked at");
+        let written = parts::write(folder, parts::PARTS).map_err(stopped).map_err(not_allowed)?;
         if !written.is_empty() {
             println!("native         wrote {} to {}", written.join(", "), folder.display());
         }
@@ -194,6 +232,8 @@ fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &
         if !made.status.success() {
             bail!("the game's Windows program was not made: {}", String::from_utf8_lossy(&made.stderr).trim());
         }
+        // (All it goes by is made. What the versions before it left can go.)
+        crate::left_over::tidy_beside(&config.cache_dir);
     }
     // (A game that runs already has read its settings, and may write them.)
     if !runs(&program)
@@ -203,6 +243,8 @@ fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &
     }
     let around = |run: &mut Command| -> Result<()> {
         run.current_dir(folder)
+            // (For this process alone. The game's log would name it as one that nobody reads.)
+            .env_remove(preload_ui::BY)
             .env("LEVIAK_GAME_DIR", game.parent().context("the game's folder")?)
             .envs(folders([&config.data_dir, &config.cache_dir], leviak_core::folders::outside));
         // (It may start itself again with raw reflections turned on, and has them made by us then.)
@@ -238,6 +280,8 @@ fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &
         } else {
             let mut other = job.command("native-prepare")?;
             around(&mut other)?;
+            // (The program that compiles has no settings: it is told.)
+            other.envs(adapter.as_deref().map(|which| (card::CHOSEN, which)));
             match preload_ui::show(other, &PREPARING) {
                 Outcome::Finished(Ok(ended)) if ended.success() => later = first.then_some(true),
                 Outcome::Finished(ended) => {
@@ -276,12 +320,13 @@ fn native(game: &Path, console: Option<crate::Console>, beside: &Path, folder: &
     run.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     // (What an earlier one left there is not this one's.)
     let _ = std::fs::remove_file(folder.join(LOG_BESIDE));
-    let running = run.spawn().with_context(|| format!("starting {}", program.display()))?;
+    let running = run.spawn().with_context(|| format!("starting {}", program.display())).map_err(stopped)?;
     println!("native         {}", program.display());
     watch(running, its.as_deref(), folder)?;
     if later == Some(true) {
         let mut other = job.command("native-later")?;
         around(&mut other)?;
+        other.envs(adapter.as_deref().map(|which| (card::CHOSEN, which)));
         match prepare::alone(&mut other).spawn() {
             Ok(_) => println!("native         pipelines go on being made after the game is closed"),
             Err(e) => println!("native         the pipelines are left to the next start: {e}"),
@@ -454,6 +499,36 @@ fn unseen(what: &str, game: &Path, folder: &Path, build: &str) -> Result<()> {
     Ok(())
 }
 
+/// Says in plain words what happened when Windows refuses a file of ours because an antivirus program says so. Windows' own words name neither the
+/// file nor who stopped it, and players took them for a fault of the game's files.
+fn stopped(e: anyhow::Error) -> anyhow::Error {
+    // (It is infected; it was, and is deleted.)
+    const VIRUS: [i32; 2] = [225, 226];
+    let by_antivirus = e.chain().filter_map(|e| e.downcast_ref::<std::io::Error>()).any(|e| e.raw_os_error().is_some_and(|n| VIRUS.contains(&n)));
+    if !by_antivirus {
+        return e;
+    }
+    e.context(
+        "Windows Security or another antivirus program stopped a part of Leviak that lies in the folder \"native\". The game's own files are all right. \
+         Compare the SHA-256 of leviak-engine.exe with the one on LeVIak's release page: if they are the same, it is Leviak's own file and a false \
+         alarm. If not, delete it and take the one from there",
+    )
+}
+
+/// Says what to do where Windows lets nobody write without administrator rights, as below "Program Files".
+fn not_allowed(e: anyhow::Error) -> anyhow::Error {
+    let denied = e.chain().filter_map(|e| e.downcast_ref::<std::io::Error>()).any(|e| e.kind() == std::io::ErrorKind::PermissionDenied);
+    if !denied {
+        return e;
+    }
+    e.context(
+        "Windows no deja escribir en la carpeta \"native\", al lado de leviak-engine.exe: suele pasar en \"Program Files\". Instala esta version en otra \
+         carpeta, por ejemplo en C:\\Games. El juego y tus partidas se quedan donde estan.\n\
+         Windows does not let Leviak write to its folder \"native\", beside leviak-engine.exe. This is usual below \"Program Files\". Install this version in \
+         another folder, for example C:\\Games. The game and your saves stay where they are",
+    )
+}
+
 /// Whether the program is running: Windows lets nobody write a file that is.
 fn runs(program: &Path) -> bool {
     const SHARING_VIOLATION: i32 = 32;
@@ -561,6 +636,27 @@ mod tests {
     }
 
     #[test]
+    fn a_part_an_antivirus_program_stopped_is_named_as_such() {
+        let of = |code| Err::<(), _>(std::io::Error::from_raw_os_error(code)).context("starting it").map_err(stopped).unwrap_err();
+        for code in [225, 226] {
+            let said = format!("{:#}", of(code));
+            assert!(said.contains("antivirus") && said.contains("SHA-256") && said.contains("starting it") && said.contains(&code.to_string()), "{said}");
+        }
+        assert!(!format!("{:#}", of(5)).contains("antivirus"));
+        assert!(!format!("{:#}", stopped(anyhow::anyhow!("there is no card"))).contains("antivirus"));
+    }
+
+    #[test]
+    fn a_folder_nobody_may_write_to_is_named_as_such() {
+        let of = |code| Err::<(), _>(std::io::Error::from_raw_os_error(code)).context("making it").map_err(not_allowed).unwrap_err();
+        let said = format!("{:#}", of(5));
+        assert!(said.contains("Program Files") && said.contains(r"C:\Games") && said.contains("making it"), "{said}");
+        // (The folder is beside this program, wherever the game is: the game need not be moved.)
+        assert!(said.contains("leviak-engine.exe") && !said.contains("leviak.exe") && !said.contains("game folder"), "{said}");
+        assert!(!format!("{:#}", of(32)).contains("Program Files"));
+    }
+
+    #[test]
     fn a_game_that_is_closing_is_waited_for() {
         use std::os::windows::fs::OpenOptionsExt;
         let at = Scratch::new("gone");
@@ -617,6 +713,31 @@ mod tests {
         assert!(wants("rr_raw = on\n", &[("LEVIAK_RR", "1")]) && !wants("ray_reconstruction = on\nrr_raw = on\n", &[("LEVIAK_RR_RAW", "0")]));
         std::fs::write(settings.with_file_name("menu_style.ini"), "ray_reconstruction = 1\nrr_raw = 1\n").unwrap();
         assert!(!wants("", &[]) && !wants_raw(None, |_| None));
+    }
+
+    #[test]
+    fn lines_in_the_menus_file_count_where_the_start_says_nothing() {
+        let at = Scratch::new("written");
+        let settings = at.0.join("settings.ini");
+        std::fs::write(settings.with_file_name("menu_style.ini"), "language = en\nLEVIAK_SCREENSHOT_DIR = D:\\My folder\nLEVIAK_CVV = 1\nleviak_x = 2\n").unwrap();
+        let line = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+        assert_eq!(written(Some(&settings), |name| name == "LEVIAK_CVV"), [line("LEVIAK_SCREENSHOT_DIR", "D:\\My folder")]);
+        assert_eq!(written(Some(&settings), |_| false).len(), 2);
+        assert!(written(None, |_| false).is_empty());
+    }
+
+    #[test]
+    fn the_card_is_the_one_the_player_chose() {
+        let at = Scratch::new("adapter");
+        let settings = at.0.join("settings.ini");
+        let chosen = |text: &str, asked: Option<&str>| {
+            std::fs::write(&settings, text).unwrap();
+            adapter(asked, Some(&settings))
+        };
+        assert_eq!(["[pc]\nadapter = #2\n", "adapter = 2\n"].map(|text| chosen(text, None)), [Some("#2".to_owned()), Some("#2".to_owned())]);
+        assert_eq!(["", "adapter = default\n", "adapter = auto\n", "adapter = 0\n"].map(|text| chosen(text, None)), [None, None, None, None]);
+        assert_eq!((chosen("adapter = #2\n", Some("#1")).as_deref(), chosen("adapter = #2\n", Some(" ")).as_deref()), (Some("#1"), Some("#2")));
+        assert_eq!((adapter(None, None), adapter(Some("3"), None).as_deref(), adapter(Some("7900"), None)), (None, Some("#3"), None));
     }
 
     #[test]

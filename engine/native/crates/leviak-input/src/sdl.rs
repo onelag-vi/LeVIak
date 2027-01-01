@@ -396,6 +396,8 @@ struct Pad {
     nintendo: bool,
     /// It gave input since it was connected.
     used: bool,
+    /// SDL took a rumble for it (said once).
+    shook: bool,
     raw: Raw,
     /// The speeds being held, and when they were last sent.
     rumble: Option<((u16, u16), Instant)>,
@@ -629,6 +631,7 @@ impl Thread {
                 sony,
                 nintendo,
                 used: false,
+                shook: false,
                 raw,
                 rumble: None,
             });
@@ -696,6 +699,11 @@ impl Thread {
                     "pads: SDL refused a rumble, the pad stays still: {}",
                     self.api.error()
                 );
+            }
+            // (With this line in a log and a pad that stays still, what was sent is lost behind us: another program holds the pad, or its link.)
+            if sent && !stop && sdls.is_some() && !pad.shook {
+                pad.shook = true;
+                tracing::info!(slot, "pads: the first rumble was sent to {}", pad.name);
             }
             pad.rumble = (!stop).then(|| (speeds, Instant::now()));
         }

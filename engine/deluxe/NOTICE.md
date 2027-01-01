@@ -1,6 +1,6 @@
 # LeVIak's engine
 
-This program is a **modified version of VIctory Bogdy 3.4.1**, changed by the LeVIak project in December 2026, under the same licence
+This program is a **modified version of VIctory Bogdy 3.5.0**, changed by the LeVIak project in December 2026, under the same licence
 (GNU General Public License, version 3: see [LICENSE](LICENSE)). What was changed:
 
 - the name, the icon, the colours (four themes), the typeface and the icons of the menus, the F9 panel, the notices, the opening and the page of achievements;
@@ -10,9 +10,9 @@ This program is a **modified version of VIctory Bogdy 3.4.1**, changed by the Le
 
 What follows is VIctory Bogdy's own notice, with the authors of everything it is made from.
 
-# Avisos y créditos: VIctory Bogdy 3.4.1 (AMD)
+# Avisos y créditos: VIctory Bogdy 3.5.0 (AMD)
 
-VIctory Bogdy 3.4.1 es software libre bajo la **GNU General Public License, versión 3** (texto completo en [LICENSE](LICENSE)). Se ofrece sin ninguna garantía, en la medida que permite la ley.
+VIctory Bogdy 3.5.0 es software libre bajo la **GNU General Public License, versión 3** (texto completo en [LICENSE](LICENSE)). Se ofrece sin ninguna garantía, en la medida que permite la ley.
 
 ## De dónde sale
 
@@ -30,6 +30,8 @@ Como el programa incluye TrueKeys (GPL-3.0-only), el conjunto se distribuye bajo
 - **Reescalado Intel XeSS** como opción del reescalador, a partir del `xess.rs` de VIctory Bogdy 3.2.
 - Textos nuevos en varios idiomas, scripts de arranque, carpeta de datos aparte (copia de las partidas; las originales no se tocan) y ajustes iniciales propios.
 - Incorporados cambios propuestos a Darner como peticiones 1249, 1254, 1257 y 1259, de **tikD1337**, **HungrySharkNet** y **dude-VIctory-lmao**.
+- **Baja latencia** (`low_latency`, apagada de serie), con dos opciones: **AMD Radeon Anti-Lag 2**, que va en el controlador de AMD (llamadas según la cabecera `ffx_antilag2_dx12.h` de su SDK, licencia MIT, Copyright (c) 2024 Advanced Micro Devices, Inc.; las reglas con fotogramas generados siguen la petición 110 de **arthur-beelen**, que nombra también a iceboerg00 y eikkapine, GPL-3.0), y **LatencyFleX 2** de **Tatsuyuki Ishi** (ishitatsuyuki), Copyright 2021 Tatsuyuki Ishi, licencia Apache 2.0, versión alfa de enero de 2024. El código de LatencyFleX 2 **está modificado**; texto completo de la licencia en `licenses\LatencyFleX-LICENSE.txt`.
+- **Agua con trazado de rayos en las RX 7000** (`crates/bogdy-shader/src/emit/bitcode/opt.rs`, `fold_ped_search`): propuesto por **test** (petición 869 de VIctory Bogdy), a partir de la petición 1366 de **Triv89** en larp-amd (`git.gtahub.st/iceboerg00/larp-amd`, commit `076c3ea0c085cb44fbc3acba1ce4fc4012e880e3`), que sigue la 1026 de **LeagueRaINi**, por medio de vodka y del cambio `44b30536` de **hodenbaer** (GPL-3.0-or-later).
 
 El detalle y las fechas de cada cambio están en el historial de git del código fuente.
 
@@ -43,13 +45,13 @@ Ver [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) y la carpeta `licenses\`.
 
 ## Código fuente
 
-El código fuente completo de esta versión (rama `src/engine-v3.4.1`, commit indicado en `build-info.json`) corresponde a quien reciba este paquete, según la sección 6 de la GPL-3. Su sitio es `https://victorybogdy.xyz/git/victory-bogdy/victory-bogdy`. Si ese commit todavía no aparece ahí, pídelo a quien te dio el paquete.
+El código fuente completo de esta versión (rama `src/engine-v3.5.0`, commit indicado en `build-info.json`) corresponde a quien reciba este paquete, según la sección 6 de la GPL-3. Su sitio es `https://victorybogdy.xyz/git/victory-bogdy/victory-bogdy`. Si ese commit todavía no aparece ahí, pídelo a quien te dio el paquete.
 
 VIctory Bogdy no está afiliado ni respaldado por ningún editor de juegos, ni por AMD, Intel, Microsoft o NVIDIA.
 
 ---
 
-## Créditos del proyecto de origen (texto original, sin cambios)
+## Créditos del proyecto de origen (texto original, con lo que ha añadido cada versión)
 Darner is free software under the **GNU General Public License, version 3 or later** ([LICENSE](LICENSE)). This file is the one place where the projects Darner's code comes from are named. Elsewhere in the code and docs they are called "the original base", "an earlier fork" or "an earlier project".
 
 ### Where the code comes from
@@ -101,7 +103,7 @@ Darner is free software under the **GNU General Public License, version 3 or lat
   - **The title's own 1P/3P prompt for the first-person view** (`darner-pc` `engine/first_person.rs` of the native version, `darner_game::hooks::FirstPerson`): Vodka's native first-person prompt pull request by OZeT, after LarpCity pull request 2767 by Stygia, reqlay and ExzoTikStyle (GPL-3.0-or-later): the `view_state::Update` hook, the prompt's unlock and registration, and the suppressed camera blink.
   - **Dark and lit 8x8 blocks in the shadows of local lights** (`shaders/replace`: `002e93a6cc2aa355`, `07c93bfb77fecebb`, `0e64f14fae060d04`, `96ccb14ef981fd85`, `dbdbf36298727135`, `trace_shadow_rays.hlsli`): Vodka 0.9.1 (#1601), adapted there from hodenbaer (#2460). **The mean of nine values in their two filters** (`b1eb5db361c10621`, `c07823591d4c66c0`): Zedjones (Vodka #4057). **The specular colour in the masks of materials** (`f0c91b4d2578f5bf`): fromthemoonx (Vodka #4684). All GPL-3.0-or-later. `darner-pc` `render/renewed.rs`, which runs them without a new pack, is our own.
   - **Deformed faces on AMD cards under Proton** (native renderer: `0aa7934094794dbf` in `darner-pc` `shaders/programs`; its choice in `render/renewed.rs`): iws322112 (LarpCity #183) and lanjak (LarpCity #5459), brought on by lucasreis1 (vodka-rdna #51) and m0rsec (Vodka #1192), from Vodka's `shaders/replace` and `face_rig_supported`; GPL-3.0-or-later. Its bindings and the ends of its loops are our own.
-  - **The care AMD's cards want in the native version** (`darner_shader` `emit::set_radeon`, `emit/bitcode/opt/more.rs` `views_of_the_first_lane`, `darner_pack::is_rdna2`; `darner-pc` `render/card.rs` `Radeon`, `render/rays.rs`, `render/structures.rs`, `render/pipelines.rs` `GLASS`): from Vodka's `larp-shader` and `larp-gpu` (`vendor.rs`, `rt.rs`), GPL-3.0-or-later. A pixel program's place in a heap read of the first lane before it is bounded is by iceboerg00 (`larp-amd`); killed pixels that go on by SousaTrashBin; the one program whose places differ between lanes on RX 6000 cards by ka1qux (`clancy-larp`); structures of instances always built anew, few builds beside each other on RX 6000 cards and the glass pass left out by VGLALALA (`vodka-rdna`) and Vados2343 (#3699).
+  - **The care AMD's cards want in the native version** (`darner_shader` `emit::set_radeon`, `emit/bitcode/opt/more.rs` `views_of_the_first_lane`, `darner_pack::is_rdna2`; `darner-pc` `render/card.rs` `Radeon`, `render/rays.rs`, `render/structures.rs`, `render/pipelines.rs` `GLASS`): from Vodka's `larp-shader` and `larp-gpu` (`vendor.rs`, `rt.rs`), GPL-3.0-or-later. A pixel program's place in a heap read of the first lane before it is bounded is by iceboerg00 (`larp-amd`); killed pixels that go on by SousaTrashBin, on RX 6000 cards only with `DARNER_KILLS_GO_ON=1`; the one program whose places differ between lanes on RX 6000 cards by ka1qux (`clancy-larp`); structures of instances always built anew, few builds beside each other on RX 6000 cards and the glass pass left out by VGLALALA (`vodka-rdna`) and Vados2343 (#3699).
   - **The drill told apart from exercises** (`darner-input` `native_actions.rs` `TriggerContext`, `mnk.rs` `TriggerMode::Digital`): Vodka's `larp-hle`, GPL-3.0-or-later; the controls only the drill has were found by Strykus (larp #1084).
   - **The lit windows far away wait for their culling** (`darner-pc` `render/recorder.rs`, `waits_for_windows`): BUZZARDGTA, the wait by Obuk0 (Vodka 0.9.0, #4360), GPL-3.0-or-later.
   - **A phone's photo is read by the rows the card wrote** (`darner-pc` `render/read_back.rs`): Aintor (RDNA #118), from Vodka `apps/larp/src/copyback.rs`; GPL-3.0-or-later.
@@ -116,11 +118,11 @@ Darner is free software under the **GNU General Public License, version 3 or lat
   - **A saved draw distance kept when the world starts** (`darner-game` `hooks.rs` `lod_init`, `darner-pc` `settings/mod.rs` `restore_world_lod`): brought to the native version by StayPRO, after Vodka's fix (`95f17e2f`); the place in the engine was found by ToLIManl (VIctory-Hydra).
   - **Heaps of textures that stay under Wine** (`darner-pc` `render/files_card.rs`): by StayPRO, who found that the card was lost there after heaps had been emptied.
   - **A place that borrows a view lets its own go while nobody else makes it** (`darner-pc` `render/views.rs`, `entry`): found by StayPRO.
-  - **A list goes on where the engine only sorts its work** (`darner-pc` `render/recorder.rs`, `render/hooks.rs`): made and measured for Baphomet, given to Darner as a patch.
-  - **A tick waits by our own reckoning while we make pictures** (`darner-pc` `render/lead.rs`, `render/reflex.rs`): made and measured for Baphomet, given to Darner as a patch.
+  - **A list goes on where the engine only sorts its work** (`darner-pc` `render/recorder.rs`, `render/hooks.rs`): made and measured by Baphomet's agent, given to Darner as a patch.
+  - **A tick waits by our own reckoning while we make pictures** (`darner-pc` `render/lead.rs`, `render/reflex.rs`): made and measured by Baphomet's agent, given to Darner as a patch.
   - **Small heaps for the chunks of reserved buffers** (`darner_gpu::heaps` `RtTiles` and `GeometryTiles`, `darner_gpu::sparse` `idle_us`): the kinds, their sizes and the shorter unmap wait over the card's budget are those of Vodka's `CardTilesFixed` and `CardGeometryTiles`, the first after LarpCity pull request 5692 (`github.com/larpcity/larp`, GPL-3.0-or-later); the making ahead, the release on the worker and the rule for small cards are our own.
-  - **Raw reflections for Ray Reconstruction** ("Beer RR", `rr_raw`; `darner_shader` `emit/lower/raw_rays.rs`, `darner-pack` `build.rs`, and the native renderer's `rr/light.rs` and `rr_light.hlsl`): after larp-more-better v0.8.1 and VODKA, whose raw reflections are by Beer (GPL-3.0-or-later). Theirs are the places in the five programs, the numbers for each pixel and frame, every ray kept, the certain rays of the material pass, the cleaned picture and the spark mask, and from the same source the order of the normals' two numbers in the native guides. The pack of its own for those five programs and the change to and fro during play are our own.
-  - **The light with raw reflections** (`darner_shader` `emit/lower/raw_light.rs`, and the count of the frames the programs get for it): its random places in order, and the mean of four cones and four probes where the engine takes one. By ntsthay, first made for larp-more-better (GPL-3.0-or-later).
+  - **Raw reflections for Ray Reconstruction** ("Beer RR", `rr_raw`; `darner_shader` `emit/lower/raw_rays.rs`, `darner-pack` `build.rs`, and the native renderer's `rr/light.rs` and `rr_light.hlsl`): after larp-more-better v0.8.1 and VODKA, whose raw reflections are by Beer (GPL-3.0-or-later). Theirs are the places in the four programs, the numbers for each pixel and frame, every ray kept, the cleaned picture and the spark mask, and from the same source the order of the normals' two numbers in the native guides. The pack of its own for those four programs and the change to and fro during play are our own.
+  - **The light with raw reflections** (`darner_shader` `emit/lower/raw_light.rs`, and the count of the frames the programs get for it): its random places in order (for the two programs that choose its points and rays without the raw reflections too), and the mean of four cones and four probes where the engine takes one. By ntsthay, first made for larp-more-better (GPL-3.0-or-later).
   - **The indirect light of leaves at night** (`shaders/replace/light_nearby.hlsli`): the three steps are those larp-more-better takes there, as LooN described them on our issue 1216; the code is our own, none of theirs was read.
   - **Steady indirect light** (`steady_light`, off by default; `shaders/replace/gi_steady.hlsli`, the `BOGDY_STEADY` parts of `34fb51b8a0312e82`, and its compiled forms in `bogdy-pc` `shaders/programs`): the history floor with its trail clip, the fill and search for pixels with next to no history and the hold where the view rests are Beer's (`shaders/opt-in` of Beer's fork, GPL-3.0-or-later); the rest, and how it is bound, from Darner's pull request 1273 (GPL-3.0-or-later).
   - **The title's shadow denoiser kept on under Ray Reconstruction** (`darner_game::KnownBuild::rr_patches`) follows Vodka 0.4.1, which stopped turning it off; no code was taken.
@@ -195,7 +197,7 @@ Darner is free software under the **GNU General Public License, version 3 or lat
   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 - **Intel XeSS frame generation** (native `darner-pc`: `render/xess.rs`): the calls into Intel's library and the order they come in are from
   Vodka's `larp-gpu/src/xefg.rs` (GPL-3.0-or-later), which ported them from MrEikka's jaxe (`jaxe-gpu/src/xefg.rs`, GPL-3.0). Intel's
-  library itself is not part of this repository; `bogdy get-xess` fetches it from Intel, under Intel's licence.
+  library itself is not part of this repository; `darner get-xess` fetches it from Intel, under Intel's licence.
 - **Sunlight in pictures more than 4096 pixels wide** (`darner_shader` `emit/by_hash/code.rs`, "Lighting tiles", and the same word in
   sixteen programs of `shaders/replace`): the places in the title's programs and the wider word are kelvaroq's, by fablinoo and
   contributors (GPL-3.0-or-later), by way of Vodka (`github.com/skuza-oss/vodka` pull request 3916 by challi1337, GPL-3.0-or-later).
@@ -208,6 +210,10 @@ Darner is free software under the **GNU General Public License, version 3 or lat
   `render/views.rs`): relaymlg's patch for Darner (pull request 1331, GPL-3.0).
 - **Pixels left out by their depth on RX 7000 cards** (`render/by_depth.rs`, `emit::with_kills_by_depth`): the finding, the method and its trials
   are quiet_orbit's (issue 490) and DominickDuh's (pull request 403); that their cables stop with conservative rasterization on is from issue 181. The code is ours.
+- **Plants thrown up in a field drawn one after the other on RX 7000 cards** (`bogdy-pc` `render/in_turn.rs`): the program and the way are Coroq's (`020ea0c9`), by way
+  of OreoFR in Mandy (`git.gtahub.st/Mandy/Mandy`, `74ead144`), GPL-3.0-or-later. Written anew.
+- **No barriers in lists on a queue that only copies, on AMD's cards** (`bogdy-pc` `render/copy_barriers.rs`): the finding is mynzjerko's (`cf59e51`), by way of
+  underlight3d in Mandy (`00899e89`, `42d88167`), GPL-3.0-or-later. Written anew.
 - **The light's probes ask the eight cells around a point in a loop** (`emit/by_hash/code.rs`, 39f0e9aeb156a61c): that the game's compiler wrote out every
   order of them, and what a loop saves on AMD's cards, was found by **Avngr001** (Darner issue 1344). The code is ours.
 - **An index of 16 bits is cut again behind the first lane's read** (`views_of_the_first_lane`): the cause and the fix for the wraps of weapons on RX 9000 cards
@@ -215,6 +221,80 @@ Darner is free software under the **GNU General Public License, version 3 or lat
 - **An instance of a structure of instances is left out** (native `darner-pc`): relaymlg's patch for Darner (pull request 1323, GPL-3.0).
 - **Saves that cannot be read are told of, pads rest behind another window, compact cores in the log, and pipelines met at a game's end are kept**: by Habluer
   (our pull requests 668, 660, 659 and 661).
+- **Water's reflections traced at full size are shown** (`bogdy-pc` `render/recorder/water.rs`, `space.rs` `in_one_buffer`): VODKA Continued
+  (`git.gtahub.st/ClemEsBot1/vodka-continued`, pull request 943, `dfef7da` and `0b6fcab`), adapted there from Nerr/larp-nerr `f73e22b` by way of aqu1nex
+  (VODKA #533), GPL-3.0-or-later.
+- **Light no ray wrote is black where water looks for some** (`bogdy-shader` `emit/by_hash.rs` `RAY_CHECKED_TAPS`, `emit/lower.rs` `ray_written`): OreoFR in
+  Mandy (`git.gtahub.st/Mandy/Mandy`, `a61d288f`), GPL-3.0-or-later.
+- **A switch that leaves out the pass before car lamps' lenses on AMD's cards** (`bogdy-pc` `render/pipelines.rs` `LAMP_LENS`; off here): OreoFR in Mandy
+  (`6af88606`), GPL-3.0-or-later.
+- **The structure for rays with nothing in it holds one far triangle on AMD's cards** (`bogdy-pc` `render/rays.rs` `FAR_OFF`): gamingwithhomie in larp
+  (`git.larpcity.xyz/larpcity/larp`, `e63c541`, #1668), measured on an RX 6600 by the Flamingo port, GPL-3.0-or-later. Written anew.
+- **The exposure is added up behind what clears it** (`bogdy-pc` `render/recorder.rs` `SUMS_EXPOSURE`): larp #1707, the pair of programs found by emil-011, by
+  way of phoenixclyde/gta6-larp-mainline (`c70ffd7`), GPL-3.0-or-later.
+- **A switch for XeLL's wait on AMD's cards** (`bogdy-pc` `render/xess.rs` `sleeps`; off here): HIIkatsu/vodka-rdna2 (`1f54172`), after Tequila 3.1.1,
+  GPL-3.0-or-later.
+- **The first frames that trace rays are held back on RX 7000 cards** (`bogdy-pc` `render/rays.rs` `Hold`): port-gellhorn, measured on an RX 7600, by way of
+  phoenixclyde/gta6-larp-mainline (`49ac0a3`), GPL-3.0-or-later. Written anew, for once in a run.
+- **Our own programs that guard against broken numbers are exact on AMD's cards** (`bogdy-pack` `build.rs` `guarded`, `ours.rs`; `bogdy-pc` `render/renewed.rs`
+  `GUARDED`): MoonEyes in Mandy (`d8c11fea`), GPL-3.0-or-later, which has all of its own so. Written anew for those with such a guard alone.
+
+### Further credits of the code in this version (taken over on 30 December 2026)
+
+- **Fast Simulation** by the **PengVIn** contributors, [mirror](https://git.gtahub.st/Panzanella/PengVIn), Radicle `rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b`, commit `868b0c824a88fde6517187d9b02a0397a2e3ffbc` (0.3.3 hotfix, GPL-3.0-or-later). Native adapts `apps/pengvin/src/title/native_jobs/{entity_rates,simulation}` and the material span layout from `body/marks.rs` to the Windows loader, fixed instance list and sound clock. Includes the grouped pedestrian fix from `ebcfd966d99fe83bb1b181a848c66d8d65de8f64` and the sound start fix in the cited hotfix.
+- **The order of what pushes the water** (`native/crates/darner-pc/src/engine/water_order.rs`) by the **PengVIn** contributors, same source and commit as above (GPL-3.0-or-later): the fault, its places in the engine and the way out are from `crates/pengvin-game/src/water_order.rs`; Darner wrote it anew for its own loader.
+- **Sizes of whole 16-pixel tiles** below the full size (`darner-pc` `render/upscaler.rs` `GRID`): the rule of its `dlss.rs` `scaled_size`.
+- **The sun's shadow through coloured casters, faster** (native renderer: `ab5455fc6abb804f` in `darner-pc` `shaders/programs`; its choice in `render/renewed.rs`): recompdev's Tequila 0.7.2 (`github.com/recompdev/tequila`, `shaders/replace` and `needs_shadow_od`), GPL-3.0-or-later, on `191ecaed66eea3b1` (above). The title's own one angle at the shadow's edge, the word of a lighting tile and the bindings are Darner's.
+- **Loops that leave by their own end at the iteration limit** (`darner_shader` `emit/leave.rs`): cool_fox's larp (commit `6becc5fc2`), brought to Darner's earlier base by ggwp (PR #713) from larp pull request 247 by ambrosia-works; GPL-3.0-or-later. That the loops around it end with it is our own.
+- **Tiles of the ground and skins wait for each step they are made in** (`darner-pc` `render/recorder.rs` `waits_for_blocks`, `render/transfer.rs` `texels`): cause and places found by thelunt (issue 1337), after the idea of FrameHarbor's hustler-tattoo-fix.
+- **Queues that wait for each other's textures under Wine** (`darner-pc` `render/wine.rs`, `render/submit.rs`, `render/mapper.rs`): that the green flashes come of it was found by StayPRO, whose patch does it in another way.
+- **The frames' data always gets its part of the card's memory** (`darner-pc` `render/space.rs`): cause found, first patch made, and later the holes for what others take meanwhile (`Holes`) found, made and measured by Baphomet's agent.
+- **Memory for textures kept in RAM is made and given back on a thread of its own** (`darner-pc` `render/files.rs` `work_keeps`): found, made and measured by Baphomet's agent, given to Darner as a patch.
+- **The RAM cache of textures gets smaller by whole chunks, and not on the thread that brings textures** (`darner-pc` `render/files.rs` `clear`): found, made and measured by Baphomet's agent, given to Darner as a patch.
+- **Leftover pictures leave a full card first** (`darner-pc` `render/textures.rs`, `render/stale.rs`): found by Baphomet's agent, the second set of pictures at 4K among it.
+- **The log says when the mapping queue stands still** (`darner-pc` `render/stood.rs`): made and measured by Baphomet's agent, given to Darner as a patch.
+- **Lights keep their brightness under DLSS 5** (`darner-pc` `shaders/neural.hlsl`, `keep_lights`): the rule and its numbers are those of the Coroq contributors (`git.gtahub.st/InternalEXE/coroq`, commit `7ee90311`, GPL-3.0-or-later).
+- **The bench kit's route "areas"** (`tools/bench-kit/routes`): made by Baphomet's agent.
+- **The phone's messages with TrueKeys cost no frames** (`native/truekeys/crates/runtime/src/glyphs.rs`): cause found, patch made and tried in the game by Badjo.
+- **A keypad's buttons follow the walk keys** (`native/truekeys/crates/controls/src/lib.rs`, `KEYPAD_BY_BINDING`): patch made by Badjo.
+- **The map goes to what the arrow keys pick from its list** (`native/truekeys/crates/controls/src/worldmap.rs`, `picks_from_list`): cause found and first patch made by Badjo.
+- **I J K L are the pad's right stick everywhere** (`native/truekeys/config/truekeys.ini`, `@RS_...`): keys made by Badjo.
+- **No outline of a car on the ground it leaves** (`shaders/replace/34fb51b8a0312e82.compute.hlsl`, `light_nearby.hlsli`): the cause was found by pixzl and, on their own, by VictorGabb; both tried the fix in the game.
+- **The road's normals** (`darner_shader` `emit/bitcode/opt/more/road.rs`, with its tests): gradients made above the branches of the road material's four layers, from VODKA (GPL-3.0-or-later), after rison1337's Vodka #1566.
+- **Mirrors without pink and blue at the finest global illumination** (`darner-pc` `engine/small.rs` `cells`): that this quality's cells of light are 32 wide and the others' 16, and that 16 is right, is by larp-more-better v0.8.1 (`rtultra.rs`) and Tequila (GPL-3.0-or-later); told us by Zenka on issue 1304. The code is our own.
+- **A second input for a ray structure in the same 64 KiB is copied too** (`darner-pc` `render/space.rs` `is_copy`, `copy_for_now`): the fault and the way to mend it are from Tequila (commit 490f6709, GPL-3.0-or-later); found there for us by Jesper and Scully.
+- **Fewer frames wait for a pipeline that was not made ahead** (`darner-pc` `render/met.rs`, `render/pipelines.rs`): made by Jesper and Scully, given to Darner as a patch.
+- **A heap of file textures is only emptied when the others have room for what is in it, and heaps of 8 or 16 MiB** (`darner-pc` `render/files_card.rs` `finds_room`, `DARNER_PC_RENDER_TEXTURE_HEAP`): found, made and measured by Jesper and Scully (the first is pull request 1307).
+- **The program that evens out the shadows' tiles ends with its array** (`darner_shader` `emit/tile_balance.rs`): made by Jesper and Scully, given to Darner as a patch.
+- **The driver's own threads make way for the game, on request** (`darner-pc` `render/driver.rs` `give_way`, `system/cores.rs` `set_apart`): made and measured by Jesper and Scully, given to Darner as a patch.
+- **A subnormal constant proves nothing about a sum** (`darner_shader` `emit/bitcode/opt/lean.rs`): found by Jesper and Scully.
+- **Why a camera or a car that is put somewhere every frame costs so much** (`darner-pc` `trainer/camera.rs`): found by Jesper and Scully.
+- **Hour, weather and explosions in the bench kit, and more steps for test scenes** (`darner-pc` `bench_remote/sky.rs`, `scene/`): made by Jesper and Scully, given to Darner as patches.
+- **What nobody uses any more is given back on a thread of its own** (`darner-pc` `render/away.rs` and who hands it over): found, made and measured by Baphomet's agent, given to Darner as a patch.
+- **Heaps for textures get their memory in the background** (`darner-pc` `render/files_card.rs` `new_heap`, `comes`): found, made and measured by Baphomet's agent, given to Darner as a patch.
+- **Whoever records a job goes first, a short one too** (`darner-pc` `engine/order.rs` `raise`): found, made and measured by Baphomet's agent, given to Darner as a patch.
+- **More of the card may stay free, for tests** (`darner-pc` `render/limit.rs` `room`, `DARNER_CARD_RESERVE_MB`): made and measured by Baphomet's agent, given to Darner as a patch.
+- **Frames at even distances by the clock** (`darner-pc` `render/by_clock.rs`, `pace` = `even`): the idea and its measures are from the frame pacer of Vodka (`framepace.rs`, commit `a310a04f`), by LarpedChimera after MiB119; GPL-3.0-or-later. Written anew and smaller here.
+- **Photos from the phone** (`darner-pc` `player/photos.rs`): where the game keeps them, under which names, and that each holds a JPEG is known from Coroq's launcher (`PhonePhotos.cs`), by the Coroq contributors; GPL-3.0-or-later. Written anew here.
+- **vkd3d-proton's limit for the card's memory the processor writes to** (`darner-pc` `render/wine.rs`): the cause and the word that lifts it were found by Pepengero.
+- **Far trees and plants that went missing for a frame** (`darner_shader` `by_hash/code.rs`, six programs): found and mended by manupa14 (pull request 571 of larp-more-better), by way of Suspect 2.3.0 and Visix by six6336 (`github.com/six6336/Visix`, commit `264fcd5`, GPL-3.0-or-later).
+- **Reflections in narrow panes of glass** (`darner_shader` `by_hash/code.rs`, `34992f2b65a789a5`): brought by YourDevil54 (issue 1309) from vodka-continued 1.1.2 by ClemEsBot1, after `LARP_GLASS_STEADY` of an earlier Vodka (GPL-3.0-or-later); two of its four changes are used here.
+- **LarpSandwich Native** by MochaMishu, `git.gtahub.st/MochaMishu/LarpSandwich_Native` (GPL-3.0-or-later): strands of hair one drawn pixel wide under DLSS, as dense as before, and hair blurred only where it is drawn small (`darner_shader` `emit/strands.rs`, `darner-pc` `render/hair.rs`). The cause, the way to mend it and its numbers are from its `strands` and `hair` changes; written anew here in the console's instructions. And **hair in the sun's shadow** (`darner-pc` `engine/hair_shadow.rs`), which it has from LMB 0.8.1 (larp-more-better).
+- **Mandy**, `git.gtahub.st/Mandy/Mandy` (GPL-3.0-or-later): the list of 51 more programs whose lanes without work read past the group's memory (`darner-pack` `IDLE_SINCE`), from commit `9ed213056` by OreoFR; brought by Jesper and Scully; and which program that prepares particles is looked at for too many groups in one dispatch, and from which numbers on (`native/crates/darner-pc/src/render/groups.rs`; commit `afa6250e3` by OreoFR, itself after another GPL-3.0-or-later port; written anew here; brought by Jesper and Scully).
+- **The material masks in their usual form with raw reflections** (`darner-pack`: no raw form for them): that these masks and the test in the reflection history belong together under Ray Reconstruction is luoshengjin's (Darner pull request #1161, GPL-3.0-or-later); keeping the masks' noise with raw reflections too is LITH's roughness fix (`git.gtahub.st/LITH/vodka-reflection-fixes`, commit `820e31cb`, 2026-12-24, GPL-3.0-or-later). No code was copied: here one program keeps the form it has.
+- **Mesh draws one after another** (`darner-pc` `render/drain.rs`, `DARNER_PC_RENDER_DRAIN`): the way, and what its barrier says, after Vodka 0.9.2 (`github.com/skuza-oss/vodka`, `larp-gpu` `meshdrain.rs`, GPL-3.0-or-later).
+- **The interface's own picture at 3840x2160** (`darner-pc` `settings/mod.rs` `interface`, `engine/budget.rs`): that the interface's plane and its room in the back buffers' block have to be kept together there, and which field turns the plane off, is from lixonik's pull request 2808 for Vodka (`github.com/skuza-oss/vodka`, 2026-12-15, GPL-3.0-or-later; read-only copy at `git.gtahub.st/github/skuza-oss--vodka`). Adapted: here it is so only while Frame Warp is on at the start.
+- **What the title adds to its textures' level for an upscaler** (`darner-pc` `render/samplers.rs` `for_its_upscaler`): that word 12 of the console's sampler holds it, and its range, are from LarpCity's commit `b43e9f4e` by mythical (2026-12-09, `git.larpcity.xyz/larpcity/larp`; read-only copy at `git.gtahub.st/github/git.larpcity.xyz--larpcity--larp`), who ported it from an earlier fork, and from ilovetoscam's pull request 1099 for Vodka (`github.com/skuza-oss/vodka`; read-only copy at `git.gtahub.st/github/skuza-oss--vodka`), both GPL-3.0-or-later. That a choice of the player's takes its place is our own.
+- **Gunfire on Xbox impulse triggers** (`darner-input` `impulse::guns`): **XboxRumble-gun-triggers** by gravel-owl (GPL-3.0-or-later), a modification of **LMB-Xbox-trigger-vibration** by SkullboyNL (`github.com/SkullboyNL/LMB-Xbox-trigger-vibration`, GPL-3.0-or-later): single-shot recoil from grip rumble, weapon-aware automatic fire cadence, trigger break-point click, and audio mixer rumble sampling. Weapon memory offsets (`weapon.rs`) are adapted from **Fidelity** 1.7.2 by 808squigg (`github.com/808squigg/Fidelity`, GPL-3.0) for build b99f876b.
+- **Adaptive Speed Limiter** (native `darner-input`, `engine/ps5_speed_limiter.rs`): adapted from
+  [StuartVoid's DualSense PS5 Compatibility v1.3.0](https://git.gtahub.st/StuartVoid/dualsense-ps5-compatibility/src/tag/v1.3.0/src/limiter.rs),
+  a port of [Chris346logo's DualSense PS5 Parity 1.3](https://github.com/Chris346logo/dualsense-ps5-parity) (GPL-3.0-or-later).
+- **Intel XeSS as the upscaler** (native `darner-pc`: `render/xess_scaled.rs`): what the values of a call mean is from Vodka's
+  `larp-gpu/src/xess.rs` (GPL-3.0-or-later). The code is written anew.
+- **5.1 with loudspeakers at the back** (native `darner-sound`: `backs.rs`): that the title's side channels are to be handed over as back
+  channels, and where, is the Coroq contributors', from VIctory-Bogdy's NVIDIA engine (branch `src/engine-nvidia-v1.0.2`, commit `a23ad57`,
+  `bogdy-hle/src/modules/media/audio_endpoint.rs`, GPL-3.0-or-later). The code is written anew.
+- **Brazilian Portuguese texts** (`locales/pt-BR.json`): most of the wording is StonecatCollie's.
 
 Darner's own contributors are in the git history.
 
@@ -307,6 +387,7 @@ The name Darner was suggested by [u/Virtual_Spare_3037](https://www.reddit.com/u
 - broccolize
 - brucegrapes
 - Bruno Magalhães
+- bugycugy
 - Burak Bayraktaroglu
 - burgmarcos
 - bvtterbroot
@@ -324,6 +405,7 @@ The name Darner was suggested by [u/Virtual_Spare_3037](https://www.reddit.com/u
 - Chris James
 - Claude
 - cnuonr
+- Coalmeow
 - codec_d
 - Coder629nx
 - Codex
@@ -371,6 +453,7 @@ The name Darner was suggested by [u/Virtual_Spare_3037](https://www.reddit.com/u
 - DoubleD17
 - dsh38
 - duckey-dev
+- dude-VIctory-lmao
 - DueTonight
 - Duff
 - DuskyProjects
@@ -427,10 +510,12 @@ The name Darner was suggested by [u/Virtual_Spare_3037](https://www.reddit.com/u
 - Hermes Agent
 - heromike405-arch
 - hingeowl
+- HissingCat
 - holoslicer
 - HolyRoses
 - hophaver
 - HQasper
+- HungrySharkNet
 - hussainmussa
 - iBooM72
 - icdmkg2
@@ -603,6 +688,7 @@ The name Darner was suggested by [u/Virtual_Spare_3037](https://www.reddit.com/u
 - ShalakZ
 - sharan104
 - Shawn
+- sher1y
 - shreezzz
 - shym_v
 - simbaui4life
@@ -623,6 +709,7 @@ The name Darner was suggested by [u/Virtual_Spare_3037](https://www.reddit.com/u
 - superboynick
 - superhero-520
 - Surendher R
+- Switchboy
 - T1bolus
 - t90
 - tedin7
@@ -632,6 +719,7 @@ The name Darner was suggested by [u/Virtual_Spare_3037](https://www.reddit.com/u
 - thatb1end
 - thatblend
 - The-DarkMatter
+- TheBen420
 - Theconesfm
 - TheDarkDnKTv
 - theOleksiyHoncharov
@@ -660,6 +748,7 @@ The name Darner was suggested by [u/Virtual_Spare_3037](https://www.reddit.com/u
 - Vanthys
 - Vax
 - VI Personal
+- VictorGabb
 - vilanxVI
 - vilaris
 - viper-community
@@ -698,8 +787,11 @@ The name Darner was suggested by [u/Virtual_Spare_3037](https://www.reddit.com/u
 - Yumaste
 - Yusuf Al-Khawaldeh
 - Yve
+- ywyw2811
 - ZazaJr24
 - ZBZD-p
+- zebebeu
+- Zenka
 - zicrwang
 - 李雨峰
 - 王锐琪

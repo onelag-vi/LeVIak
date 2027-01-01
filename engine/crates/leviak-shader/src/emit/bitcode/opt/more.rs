@@ -29,10 +29,15 @@ use super::{
 };
 
 mod lanes;
+pub(crate) mod road;
 mod scan;
 #[cfg(test)]
 pub(super) mod tests;
 mod values;
+
+/// The program whose question for a buffer's size needs a place of its own on RX 9000 cards ([`Module::sizes_by_a_place_of_their_own`]).
+/// Ninety-nine other programs of compute are made alike, and the driver gets through with those: this one alone asks for waves of 64.
+pub(crate) const OWN_SIZE_PLACE: u64 = 0xc1ee_e35d_bc50_a9ef;
 
 impl Module {
     /// The passes of [`super::Module::optimise_in`]'s rounds: whether one changed anything.
@@ -273,6 +278,49 @@ impl Module {
             self.drop_dead_insts(&effects);
             self.drop_unused_functions();
         }
+    }
+
+    /// A question for a buffer's size that finds its view by the same instruction as reads of the buffer do gets one of its own, with the same value.
+    /// Where the size's view may differ between lanes and the reads' may not, AMD's compiler ends in a read of nought + 8 over [`OWN_SIZE_PLACE`]
+    /// (`amdxc64.dll+0x87ca7f`, driver 32.0.32031.5009). The lowering gives the two a view each for that reason (`lower::size_view_handle`), and the
+    /// clean-up then makes one of the equal places. So this comes last. How many there were.
+    pub(crate) fn sizes_by_a_place_of_their_own(&mut self) -> usize {
+        let place = |m: &Self, i: u32| match &m.insts[i as usize].op {
+            Op::Call(f, args) if m.funcs[*f as usize].name == "dx.op.createHandleFromHeap" => args.get(1).copied(),
+            _ => None,
+        };
+        // The view a question is asked of, behind what says of which kind it is.
+        let asked = |m: &Self, i: u32| {
+            let Op::Call(f, args) = &m.insts[i as usize].op else { return None };
+            let &V::Inst(view) = args.get(1).filter(|_| m.funcs[*f as usize].name == "dx.op.getDimensions")? else { return None };
+            let Op::Call(f, args) = &m.insts[view as usize].op else { return None };
+            match args.get(1) {
+                Some(&V::Inst(from)) if m.funcs[*f as usize].name == "dx.op.annotateHandle" => Some(from),
+                _ => Some(view),
+            }
+        };
+        let all: Vec<u32> = self.blocks.iter().flat_map(|b| b.body.iter().copied()).collect();
+        let views: Vec<(u32, V)> = all.iter().filter_map(|&i| Some((i, place(self, i)?))).collect();
+        let sizes: std::collections::HashSet<u32> = all.iter().filter_map(|&i| asked(self, i)).collect();
+        let mut n = 0;
+        for &(view, index) in &views {
+            let V::Inst(shared) = index else { continue };
+            if !sizes.contains(&view) || !views.iter().any(|&(other, i)| other != view && i == index && !sizes.contains(&other)) {
+                continue;
+            }
+            let own = self.insts.len() as u32;
+            self.insts.push(self.insts[shared as usize].clone());
+            for block in &mut self.blocks {
+                if let Some(at) = block.body.iter().position(|&i| i == view) {
+                    block.body.insert(at, own);
+                }
+            }
+            if let Op::Call(_, args) = &mut self.insts[view as usize].op {
+                args[1] = V::Inst(own);
+            }
+            n += 1;
+        }
+        n
     }
 
     /// How many times the program leaves a pixel out.

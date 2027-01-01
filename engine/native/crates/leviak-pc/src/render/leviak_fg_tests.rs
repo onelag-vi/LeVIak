@@ -1,6 +1,6 @@
 //! Leviak FG on the card: worlds of flat pieces, whose picture at any moment is known, are shown to it at two, and what it makes between is held against
 //! the picture of that moment. `LEVIAK_PC_FG_PHOTO=<file.bmp>` (32 bits) paints the pieces with a photo, `LEVIAK_PC_FG_SAVE=<folder>` keeps the pictures,
-//! (and what it takes long to paint, for the next time), `LEVIAK_PC_FG_WORLD=<name>` shows that one alone, `LEVIAK_FSR_PATH` lets AMD's make the same ones, `LEVIAK_PC_FG_SHADERS=<folder>` takes other programs.
+//! (and what it takes long to paint, for the next time), `LEVIAK_PC_FG_MADE=<folder>` only writes there what is made, for whoever compares it quicker, `LEVIAK_PC_FG_WORLD=<name>` shows that one alone, `LEVIAK_FSR_PATH` lets AMD's make the same ones, `LEVIAK_PC_FG_SHADERS=<folder>` takes other programs.
 use std::sync::Arc;
 
 use super::super::fsr;
@@ -10,8 +10,19 @@ use super::super::generate::{Copies, Said, plain, texture};
 use super::super::testgpu::{Gpu, committed};
 use super::*;
 
-const SIZE: [u32; 2] = [1280, 720];
-const DRAWN: [u32; 2] = [768, 432];
+/// How large the pictures are, and what the engine draws of them. `LEVIAK_PC_FG_HIGH=1440`: as people play, where all goes twice as many pixels.
+fn size() -> [u32; 2] {
+    static SIZE: LazyLock<[u32; 2]> = LazyLock::new(|| {
+        let high = std::env::var("LEVIAK_PC_FG_HIGH").ok().and_then(|n| n.parse().ok()).unwrap_or(720);
+        [high * 16 / 9, high]
+    });
+    *SIZE
+}
+
+fn drawn() -> [u32; 2] {
+    size().map(|v| v * 3 / 5)
+}
+
 const TAN: f32 = 0.577_350_3;
 
 type V3 = [f32; 3];
@@ -44,11 +55,15 @@ const ROAD: Piece = Piece { at: [0.0, -1.5, -40.0], sides: [[160.0, 0.0, 0.0], [
 struct World {
     name: &'static str,
     pieces: Vec<Piece>,
+    /// What goes and turns along with the eye (one's own car, what is in the hand): places and sides are to its right, above and behind it.
+    along: Vec<Piece>,
     /// Where the eye goes in a frame, and how it turns.
     walks: V3,
     turns: f32,
     /// Letters that lie still in the picture itself.
     letters: bool,
+    /// What was painted of it, by name: that takes longer than all else.
+    kept: Mutex<std::collections::HashMap<String, Vec<[u8; 4]>>>,
 }
 
 struct Paint {
@@ -80,7 +95,7 @@ impl Paint {
 
 impl World {
     fn view(&self, time: f32) -> View {
-        view_turned(add([0.0; 3], self.walks, time), self.turns * time, SIZE[0] as f32 / SIZE[1] as f32)
+        view_turned(add([0.0; 3], self.walks, time), self.turns * time, size()[0] as f32 / size()[1] as f32)
     }
 
     /// What is seen at a place of the picture (0 to 1) at a time: colour, depth, movement in pixels of the whole picture.
@@ -88,8 +103,10 @@ impl World {
         let [right, up, forward, eye] = view.axes();
         let ray = add(add(forward, right, (uv[0] * 2.0 - 1.0) * TAN * view.aspect), up, (1.0 - uv[1] * 2.0) * TAN);
         // (What is seen through is gone through from front to back.)
-        let mut hits: Vec<(f32, [f32; 3], &Piece)> = Vec::new();
-        for piece in &self.pieces {
+        let mut hits: Vec<(f32, [f32; 3], Piece)> = Vec::new();
+        let turned = |v: V3| add(add(add([0.0; 3], right, v[0]), up, v[1]), forward, -v[2]);
+        let all = self.pieces.iter().map(|&p| (p, false)).chain(self.along.iter().map(|&p| (Piece { at: add(turned(p.at), eye, 1.0), sides: p.sides.map(turned), ..p }, true)));
+        for (piece, goes_along) in all {
             let middle = add(piece.at, piece.goes, time);
             let [a, b] = piece.sides;
             let normal = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -106,7 +123,7 @@ impl World {
             let (wide, high) = (dot(a, a).sqrt(), dot(b, b).sqrt());
             let texels = piece.paint[1];
             let colour = paint.at(piece.paint[0] + x * wide * texels, 500.0 - y * high * texels).map(|c| c * piece.dark);
-            hits.push((far, colour, piece));
+            hits.push((far, colour, Piece { goes: if goes_along { [f32::NAN; 3] } else { piece.goes }, ..piece }));
         }
         hits.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (mut colour, mut left, mut depth, mut moved) = ([0.0; 3], 1.0, 0.0, [0.0; 2]);
@@ -115,16 +132,20 @@ impl World {
             left *= 1.0 - piece.solid;
             if piece.solid == 1.0 {
                 depth = (view.to_clip[3][2] / f64::from(far) - view.to_clip[2][2]) as f32;
+                // (It is where it was on the screen.)
+                if piece.goes[0].is_nan() {
+                    break;
+                }
                 let [right, up, forward, was_eye] = before.axes();
                 let was = add(add(add(eye, ray, far), piece.goes, -1.0), was_eye, -1.0);
                 let far = dot(was, forward);
                 let there = [dot(was, right) / far / (TAN * view.aspect) * 0.5 + 0.5, 0.5 - dot(was, up) / far / TAN * 0.5];
-                moved = [(there[0] - uv[0]) * SIZE[0] as f32, (there[1] - uv[1]) * SIZE[1] as f32];
+                moved = [(there[0] - uv[0]) * size()[0] as f32, (there[1] - uv[1]) * size()[1] as f32];
                 break;
             }
         }
         if self.letters {
-            let (x, y) = (uv[0] * SIZE[0] as f32, uv[1] * SIZE[1] as f32);
+            let (x, y) = (uv[0] * 1280.0, uv[1] * 720.0);
             if (100.0..400.0).contains(&x) && (500.0..540.0).contains(&y) && (x as u32 / 6 % 3 == 0 || (y as u32 / 8).is_multiple_of(4)) {
                 colour = [0.95, 0.9, 0.3];
             }
@@ -136,7 +157,7 @@ impl World {
         let mut all = vec![T::default(); (size[0] * size[1]) as usize];
         let next = std::sync::Mutex::new(all.chunks_mut(size[0] as usize).enumerate());
         std::thread::scope(|s| {
-            for _ in 0..12 {
+            for _ in 0..std::thread::available_parallelism().map_or(4, usize::from) {
                 s.spawn(|| {
                     while let Some((y, row)) = { next.lock().unwrap().next() } {
                         row.iter_mut().enumerate().for_each(|(x, v)| *v = of(x as u32, y as u32));
@@ -153,8 +174,12 @@ impl World {
     }
 
     fn kept(&self, what: &str, make: impl FnOnce() -> Vec<[u8; 4]>) -> Vec<[u8; 4]> {
+        self.kept.lock().unwrap().entry(what.to_owned()).or_insert_with(|| self.saved(what, make)).clone()
+    }
+
+    fn saved(&self, what: &str, make: impl FnOnce() -> Vec<[u8; 4]>) -> Vec<[u8; 4]> {
         let photo = std::env::var_os("LEVIAK_PC_FG_PHOTO").is_some();
-        let file = std::env::var_os("LEVIAK_PC_FG_SAVE").map(|f| std::path::Path::new(&f).join(format!("{}-{what}-{photo}.raw", self.name)));
+        let file = std::env::var_os("LEVIAK_PC_FG_SAVE").map(|f| std::path::Path::new(&f).join(format!("{}-{what}-{photo}-{}.raw", self.name.replace([' ', ':', '\''], "-"), size()[1])));
         if let Some(b) = file.as_ref().and_then(|f| std::fs::read(f).ok()) {
             return b.as_chunks::<4>().0.to_vec();
         }
@@ -167,10 +192,10 @@ impl World {
 
     fn painted(&self, paint: &Paint, time: f32) -> Vec<[u8; 4]> {
         let view = self.view(time);
-        World::rows(SIZE, |x, y| {
+        World::rows(size(), |x, y| {
             let mut sum = [0.0; 3];
             for (dx, dy) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
-                sum = add(sum, self.seen(paint, &view, &view, [(x as f32 + dx) / SIZE[0] as f32, (y as f32 + dy) / SIZE[1] as f32], time).0, 0.25);
+                sum = add(sum, self.seen(paint, &view, &view, [(x as f32 + dx) / size()[0] as f32, (y as f32 + dy) / size()[1] as f32], time).0, 0.25);
             }
             let [r, g, b] = sum.map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8);
             [r, g, b, 255]
@@ -183,21 +208,21 @@ impl World {
             let all = self.guided(paint, time);
             all.iter().map(|g| g.0.to_le_bytes()).chain(all.iter().flat_map(|g| g.1).map(f32::to_le_bytes)).collect()
         });
-        let (depth, moved) = words.as_flattened().split_at((DRAWN[0] * DRAWN[1] * 4) as usize);
+        let (depth, moved) = words.as_flattened().split_at((drawn()[0] * drawn()[1] * 4) as usize);
         [depth.to_vec(), moved.to_vec()]
     }
 
     fn guided(&self, paint: &Paint, time: f32) -> Vec<(f32, [f32; 2])> {
         let (view, before) = (self.view(time), self.view(time - 1.0));
-        World::rows(DRAWN, |x, y| {
-            let (_, depth, moved) = self.seen(paint, &view, &before, [(x as f32 + 0.5) / DRAWN[0] as f32, (y as f32 + 0.5) / DRAWN[1] as f32], time);
-            (depth, [0, 1].map(|i| moved[i] * DRAWN[i] as f32 / SIZE[i] as f32))
+        World::rows(drawn(), |x, y| {
+            let (_, depth, moved) = self.seen(paint, &view, &before, [(x as f32 + 0.5) / drawn()[0] as f32, (y as f32 + 0.5) / drawn()[1] as f32], time);
+            (depth, [0, 1].map(|i| moved[i] * drawn()[i] as f32 / size()[i] as f32))
         })
     }
 }
 
 fn worlds() -> Vec<World> {
-    let world = |name, pieces: &[Piece], walks, turns| World { name, pieces: [&[WALL, ROAD], pieces].concat(), walks, turns, letters: false };
+    let world = |name, pieces: &[Piece], walks, turns| World { name, pieces: [&[WALL, ROAD], pieces].concat(), along: Vec::new(), walks, turns, letters: false, kept: Mutex::default() };
     let car = Piece { at: [-2.0, -0.4, -7.0], sides: [[1.3, 0.0, 0.0], [0.0, 0.8, 0.0]], goes: [0.5, 0.0, 0.0], paint: [900.0, 260.0], round: true, solid: 1.0, dark: 1.2 };
     let post = Piece { at: [1.5, 0.0, -4.0], sides: [[0.12, 0.0, 0.0], [0.0, 2.0, 0.0]], goes: [0.0; 3], paint: [50.0, 300.0], round: false, solid: 1.0, dark: 0.5 };
     let shadow = Piece { at: [-2.0, -1.49, -7.0], sides: [[1.6, 0.0, 0.0], [0.0, 0.0, 1.0]], goes: [0.5, 0.0, 0.0], paint: [0.0, 1.0], round: true, solid: 0.6, dark: 0.0 };
@@ -212,11 +237,56 @@ fn worlds() -> Vec<World> {
     ]
 }
 
+/// The engine at 25 frames a second: so much does what people do move from one to the next (a run to the side, a quick look around, 126 km/h, a car at 100).
+fn worlds_at_25() -> Vec<World> {
+    let world = |name, pieces: &[Piece], walks, turns| World { name, pieces: [&[WALL, ROAD], pieces].concat(), along: Vec::new(), walks, turns, letters: false, kept: Mutex::default() };
+    let post = |x, z| Piece { at: [x, 0.0, z], sides: [[0.12, 0.0, 0.0], [0.0, 2.0, 0.0]], goes: [0.0; 3], paint: [50.0, 300.0], round: false, solid: 1.0, dark: 0.5 };
+    let thin = |x, z| Piece { sides: [[0.03, 0.0, 0.0], [0.0, 2.5, 0.0]], dark: 0.35, ..post(x, z) };
+    let car = Piece { at: [-3.9, -0.4, -7.0], sides: [[1.3, 0.0, 0.0], [0.0, 0.8, 0.0]], goes: [1.1, 0.0, 0.0], paint: [900.0, 260.0], round: true, solid: 1.0, dark: 1.2 };
+    let shadow = Piece { at: [-3.9, -1.49, -7.0], sides: [[1.6, 0.0, 0.0], [0.0, 0.0, 1.0]], paint: [0.0, 1.0], solid: 0.6, dark: 0.0, ..car };
+    let own = |at, sides, paint| Piece { at, sides, goes: [0.0; 3], paint, round: false, solid: 1.0, dark: 0.9 };
+    let hand = vec![own([0.75, -0.42, -1.1], [[0.3, 0.0, 0.0], [0.0, 0.2, 0.0]], [40.0, 260.0]), Piece { round: true, ..own([-0.5, -0.5, -4.2], [[0.45, 0.0, 0.0], [0.0, 0.9, 0.0]], [610.0, 160.0]) }];
+    let inside = vec![
+        own([0.0, -0.62, -1.0], [[1.2, 0.0, 0.0], [0.0, 0.2, 0.0]], [120.0, 200.0]),
+        own([-0.95, 0.1, -1.1], [[0.07, 0.0, 0.0], [0.0, 0.9, 0.0]], [333.0, 220.0]),
+        own([1.0, 0.1, -1.2], [[0.07, 0.0, 0.0], [0.0, 0.9, 0.0]], [444.0, 220.0]),
+    ];
+    // (Drawn without a word of its movement, as what is seen in a pane or a puddle.)
+    let unsaid = Piece { at: [-3.0, 0.4, -7.0], sides: [[0.9, 0.0, 0.0], [0.0, 0.6, 0.0]], goes: [0.85, 0.0, 0.0], solid: 0.97, round: false, ..car };
+    vec![
+        world("25: sideways", &[post(2.6, -4.0), thin(1.2, -5.0)], [0.6, 0.0, 0.0], 0.0),
+        world("25: turning", &[post(2.0, -4.6), post(-2.0, -4.6), thin(3.2, -6.0), thin(-3.2, -6.0)], [0.0; 3], 0.12),
+        world("25: driving", &[post(1.5, -10.0), post(-2.5, -12.0), thin(-1.0, -11.0)], [0.0, 0.0, -1.4], 0.01),
+        world("25: a car crosses", &[car, post(1.0, -4.0), thin(-1.0, -5.0)], [0.0; 3], -0.02),
+        world("25: a car's shadow", &[car, shadow], [0.1, 0.0, 0.0], 0.0),
+        world("25: thin posts", &[thin(0.0, -4.0), thin(1.0, -5.0), thin(2.2, -6.0), thin(3.0, -7.0), thin(4.5, -9.0), thin(-1.0, -8.0)], [0.5, 0.0, 0.0], 0.02),
+        world("25: no word of it", &[unsaid], [0.1, 0.0, 0.0], 0.0),
+        World { letters: true, ..world("25: letters stay", &[], [0.6, 0.0, 0.0], 0.0) },
+        World { along: hand, ..world("25: in the hand", &[post(2.0, -4.6), thin(-3.2, -6.0)], [0.0; 3], 0.12) },
+        World { along: inside, ..world("25: inside a car", &[post(2.5, -9.0), post(-3.0, -8.0)], [0.0, 0.0, -0.8], 0.05) },
+    ]
+}
+
+/// Decibels where it is worst: over the fiftieth of the picture's tiles that is furthest from the truth. (What catches the eye is not all of the picture.)
+fn worst(a: &[[u8; 4]], b: &[[u8; 4]]) -> f64 {
+    let (w, h, side) = (size()[0] as usize, size()[1] as usize, size()[1] as usize / 36);
+    let mut tiles: Vec<f64> = (0..h / side * (w / side))
+        .map(|i| {
+            let (x, y) = (i % (w / side) * side, i / (w / side) * side);
+            let square: i64 = (y..y + side).flat_map(|y| y * w + x..y * w + x + side).map(|at| (0..3).map(|c| (i64::from(a[at][c]) - i64::from(b[at][c])).pow(2)).sum::<i64>()).sum();
+            square as f64 / (side * side * 3) as f64
+        })
+        .collect();
+    tiles.sort_by(f64::total_cmp);
+    let last = &tiles[tiles.len() * 49 / 50..];
+    (65025.0 / (last.iter().sum::<f64>() / last.len() as f64).max(1e-3)).log10() * 10.0
+}
+
 /// How alike: decibels, and likeness of structure over windows of 8x8 of light.
 fn alike(a: &[[u8; 4]], b: &[[u8; 4]]) -> [f64; 2] {
     let square: f64 = a.iter().zip(b).map(|(a, b)| (0..3).map(|i| (f64::from(a[i]) - f64::from(b[i])).powi(2)).sum::<f64>()).sum();
     let light = |p: &[u8; 4]| 0.25 * f64::from(p[0]) + 0.5 * f64::from(p[1]) + 0.25 * f64::from(p[2]);
-    let (w, h, mut sum, mut n) = (SIZE[0] as usize, SIZE[1] as usize, 0.0, 0.0);
+    let (w, h, mut sum, mut n) = (size()[0] as usize, size()[1] as usize, 0.0, 0.0);
     for y in (0..h - 7).step_by(4) {
         for x in (0..w - 7).step_by(4) {
             let mut s = [0.0; 5];
@@ -238,7 +308,7 @@ fn save(name: &str, picture: &[[u8; 4]]) {
     let mut b = vec![0u8; 54];
     b[..2].copy_from_slice(b"BM");
     let mut put = |at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
-    for (at, v) in [(2, 54 + SIZE[0] * SIZE[1] * 4), (10, 54), (14, 40), (18, SIZE[0]), (22, (SIZE[1] as i32).wrapping_neg() as u32), (26, 1 | 32 << 16)] {
+    for (at, v) in [(2, 54 + size()[0] * size()[1] * 4), (10, 54), (14, 40), (18, size()[0]), (22, (size()[1] as i32).wrapping_neg() as u32), (26, 1 | 32 << 16)] {
         put(at, v);
     }
     b.extend(picture.iter().flat_map(|p| [p[2], p[1], p[0], 255]));
@@ -279,11 +349,11 @@ impl Stage {
 
     fn frame(&self, world: &World, paint: &Paint, time: f32) -> (Inputs, View) {
         let [depth, moved] = world.guides(paint, time);
-        self.fill(&self.copies.depth, DXGI_FORMAT_R32_FLOAT, DRAWN, &depth);
-        self.fill(&self.copies.vectors, DXGI_FORMAT_R32G32_FLOAT, DRAWN, &moved);
-        self.fill(&self.picture, FORMAT, SIZE, world.picture(paint, time).as_flattened());
+        self.fill(&self.copies.depth, DXGI_FORMAT_R32_FLOAT, drawn(), &depth);
+        self.fill(&self.copies.vectors, DXGI_FORMAT_R32G32_FLOAT, drawn(), &moved);
+        self.fill(&self.picture, FORMAT, size(), world.picture(paint, time).as_flattened());
         let view = world.view(time);
-        (self.inputs(DRAWN, view), view)
+        (self.inputs(drawn(), view), view)
     }
 
     fn inputs(&self, drawn: [u32; 2], view: View) -> Inputs {
@@ -291,10 +361,10 @@ impl Stage {
     }
 
     fn made(&self, n: usize) -> Vec<[u8; 4]> {
-        self.gpu.copy_rows(&self.into[n], &self.buffer, FORMAT, SIZE, SIZE[0] * 4, false);
+        self.gpu.copy_rows(&self.into[n], &self.buffer, FORMAT, size(), size()[0] * 4, false);
         // SAFETY: as in `fill`.
         self.gpu.run(|list| unsafe { fsrg::old(list, &[&self.into[n]], D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON) });
-        self.gpu.read_buffer(&self.buffer, 0, u64::from(SIZE[0] * SIZE[1] * 4)).chunks_exact(4).map(|c| c.try_into().unwrap()).collect()
+        self.gpu.read_buffer(&self.buffer, 0, u64::from(size()[0] * size()[1] * 4)).chunks_exact(4).map(|c| c.try_into().unwrap()).collect()
     }
 }
 
@@ -304,19 +374,35 @@ fn mixed(a: &[[u8; 4]], b: &[[u8; 4]], t: f32) -> Vec<[u8; 4]> {
 
 #[test]
 fn what_it_makes_is_what_would_have_been_seen() {
+    makes_what_would_have_been_seen(worlds, &[1, 3], [3.0, 0.0]);
+}
+
+/// The same with the engine at 25 frames a second, where all goes much further from one to the next. (Two of them, as painting takes long:
+/// `LEVIAK_PC_FG_WORLD=25` shows all.)
+#[test]
+fn what_it_makes_of_few_frames_is_what_would_have_been_seen() {
+    let some = || -> Vec<World> {
+        let all = std::env::var_os("LEVIAK_PC_FG_WORLD").is_some();
+        worlds_at_25().into_iter().filter(|w| all || ["25: turning", "25: inside a car"].contains(&w.name)).collect()
+    };
+    makes_what_would_have_been_seen(some, &[1, 2, 3], [5.0, 30.0]);
+}
+
+/// `better`: than the engine's own again or the two mixed, by so many decibels; `least`: so many in all of them.
+fn makes_what_would_have_been_seen(worlds: fn() -> Vec<World>, eaches: &[usize], [better, least_of_all]: [f64; 2]) {
     let paint = Paint::get();
-    let Some(only) = Stage::new(SIZE, DRAWN, FORMAT, 0) else { return };
+    let Some(only) = Stage::new(size(), drawn(), FORMAT, 0) else { return };
     if std::env::var_os("LEVIAK_FSR_PATH").is_some() {
         fsr::install(&only.gpu.device);
     }
     let mut worse = Vec::new();
-    for each in [1usize, 3] {
-        let stage = Stage::new(SIZE, DRAWN, FORMAT, each).unwrap();
-        let one = std::env::var("LEVIAK_PC_FG_WORLD").unwrap_or_default();
-        for world in worlds().into_iter().filter(|w| w.name.starts_with(&one)) {
-            let maker = Maker::new(&stage.gpu.device, For { size: SIZE, format: FORMAT, render: [0; 2] }).unwrap();
+    let stages: Vec<_> = eaches.iter().map(|&each| (each, Stage::new(size(), drawn(), FORMAT, each).unwrap())).collect();
+    let one = std::env::var("LEVIAK_PC_FG_WORLD").unwrap_or_default();
+    for world in worlds().into_iter().filter(|w| w.name.starts_with(&one)) {
+        for &(each, ref stage) in &stages {
+            let maker = Maker::new(&stage.gpu.device, For { size: size(), format: FORMAT, render: [0; 2] }).unwrap();
             let amds = std::env::var_os("LEVIAK_FSR_PATH").filter(|_| each == 1).and_then(|_| {
-                fsrg::Generation::new(&stage.gpu.device, For { size: SIZE, format: FORMAT, render: DRAWN }, fsrg::marks(&Said { render: DRAWN, vectors_size: DRAWN, ..SAID_LARGE }, FORMAT, false)).ok()
+                fsrg::Generation::new(&stage.gpu.device, For { size: size(), format: FORMAT, render: drawn() }, fsrg::marks(&Said { render: drawn(), vectors_size: drawn(), ..SAID_LARGE }, FORMAT, false)).ok()
             });
             let (mut before, mut theirs) = (None, Vec::new());
             for time in [2.0, 3.0, 4.0] {
@@ -332,6 +418,13 @@ fn what_it_makes_is_what_would_have_been_seen() {
                 stage.gpu.run(|list| unsafe { maker.record(&stage.gpu.device, list, &work) }.unwrap());
                 before = Some(view);
             }
+            if let Some(folder) = std::env::var_os("LEVIAK_PC_FG_MADE") {
+                for n in 0..each {
+                    let name = format!("{}-{}x-{n}.raw", world.name.replace([' ', ':', '\''], "-"), each + 1);
+                    std::fs::write(std::path::Path::new(&folder).join(name), stage.made(n).as_flattened()).unwrap();
+                }
+                continue;
+            }
             let [first, last] = [3.0, 4.0].map(|time| world.picture(&paint, time));
             for n in 0..each {
                 let t = (n + 1) as f32 / (each + 1) as f32;
@@ -341,32 +434,33 @@ fn what_it_makes_is_what_would_have_been_seen() {
                 let repeated = alike(if t < 0.5 { &first } else { &last }, &truth);
                 let mix = alike(&mixed(&first, &last, t), &truth);
                 let say = |[db, s]: [f64; 2]| format!("{db:5.2} dB {s:.4}");
-                let fsrs = if theirs.is_empty() { String::new() } else { format!(" | FSR {}", say(alike(&theirs, &truth))) };
-                println!("{:<17} {}x t={t:.2}: ours {} | repeated {} | mixed {}{fsrs}", world.name, each + 1, say(ours), say(repeated), say(mix));
-                if each == 1 {
-                    let name = world.name.replace(' ', "-");
+                let least = worst(&made, &truth);
+                let fsrs = if theirs.is_empty() { String::new() } else { format!(" | FSR {} worst {:.2}", say(alike(&theirs, &truth)), worst(&theirs, &truth)) };
+                println!("{:<18} {}x t={t:.2}: ours {} worst {least:5.2} | repeated {} | mixed {}{fsrs}", world.name, each + 1, say(ours), say(repeated), say(mix));
+                if n == 0 && each != 2 {
+                    let name = format!("{}{}", world.name.replace([' ', ':', '\''], "-"), if each == 1 { "" } else { "-4x" });
                     save(&format!("{name}-made"), &made);
                     save(&format!("{name}-true"), &truth);
                     if !theirs.is_empty() {
                         save(&format!("{name}-fsr"), &theirs);
                     }
                 }
-                if ours[0] < repeated[0].max(mix[0]) + 3.0 || ours[1] < repeated[1].max(mix[1]) {
+                if ours[0] < (repeated[0].max(mix[0]) + better).max(least_of_all) || ours[1] < repeated[1].max(mix[1]) {
                     worse.push(format!("{} t={t}", world.name));
                 }
             }
         }
-        let said = stage.gpu.complaints();
-        assert!(said.is_empty(), "{}", said.join(" | "));
     }
+    let said: Vec<_> = stages.iter().flat_map(|(_, stage)| stage.gpu.complaints()).collect();
+    assert!(said.is_empty(), "{}", said.join(" | "));
     assert!(worse.is_empty() || std::env::var_os("LEVIAK_PC_FG_OFF").is_some(), "{worse:?}");
 }
 
 #[test]
 fn another_scene_is_not_mixed_with_the_one_before() {
     let paint = Paint::get();
-    let Some(stage) = Stage::new(SIZE, DRAWN, FORMAT, 1) else { return };
-    let maker = Maker::new(&stage.gpu.device, For { size: SIZE, format: FORMAT, render: [0; 2] }).unwrap();
+    let Some(stage) = Stage::new(size(), drawn(), FORMAT, 1) else { return };
+    let maker = Maker::new(&stage.gpu.device, For { size: size(), format: FORMAT, render: [0; 2] }).unwrap();
     let mut all = worlds();
     all[1].pieces[0].paint = [777.0, 60.0];
     all[1].pieces[1].paint = [99.0, 9.0];
@@ -391,9 +485,22 @@ fn a_camera_that_jumps_leaves_nothing_between() {
 }
 
 #[test]
+fn the_camera_between_two_is_where_it_was_then() {
+    let near = |a: &View, b: &View| a.to_world.iter().flatten().zip(b.to_world.iter().flatten()).chain(a.from_world.iter().flatten().zip(b.from_world.iter().flatten())).all(|(a, b)| (a - b).abs() < 1e-5);
+    let view = |t: f32| view_turned([0.6 * t, 0.1 * t, -1.4 * t], 0.2 + 0.3 * t, 1.8);
+    for t in [0.0, 0.25, 0.5, 1.0] {
+        let then = between(&view(0.0), &view(1.0), f64::from(t));
+        assert!(near(&then, &view(t)), "{t}: {:?} for {:?}", then.to_world, view(t).to_world);
+    }
+    // (One that only goes.)
+    let straight = |t: f32| view_turned([0.0, 0.0, -1.4 * t], 0.2, 1.8);
+    assert!(near(&between(&straight(0.0), &straight(1.0), 0.5), &straight(0.5)));
+}
+
+#[test]
 fn parts_are_left_out_by_name() {
-    assert_eq!(pieces(""), (63, vec![]));
-    assert_eq!(pieces("flow, Sharp,what"), (63 & !1 & !16, vec!["what"]));
+    assert_eq!(pieces(""), (255, vec![]));
+    assert_eq!(pieces("flow, Sharp,what"), (255 & !1 & !16, vec!["what"]));
 }
 
 /// What a frame costs the card at sizes people play at: the part every frame has, and that of each picture.
@@ -410,33 +517,37 @@ fn what_it_costs() {
         let mut took = Vec::new();
         for each in [1usize, 3] {
             let Some(stage) = Stage::new(size, drawn, format, each) else { return };
-            // Noise that does not fit anywhere: the search has all there is to do; and a picture that fits: it has none.
+            // Squares of noise. In half of the picture they are others each time and fit nowhere, however far one looks: the search has as much to do as it ever
+            // has, for with more of them it is another scene and nothing is made. And a picture that fits, where it has nothing to do.
             for noise in [false, true] {
                 let maker = Maker::new(&stage.gpu.device, For { size, format, render: [0; 2] }).unwrap();
+                let other = texture(&stage.gpu.device, &plain(size, format, D3D12_RESOURCE_FLAG_NONE)).unwrap();
                 let bytes = if format == FORMAT { 4 } else { 8 };
-                let fill = |seed: u32| {
-                    let texels = (0..size[0] * size[1] * bytes / 4).map(|i| if noise { (i / 7 ^ seed).wrapping_mul(2_654_435_761) & 0x3FFF_3FFF } else { 0x3030_3030 });
+                let fill = |to: &ID3D12Resource, seed: u32| {
+                    let wide = size[0] * bytes / 4;
+                    let square = |i: u32| (i % wide / (4 * bytes) + i / wide / 16 * 1009) ^ if i / wide > size[1] / 2 { seed << 20 } else { 0 };
+                    let texels = (0..wide * size[1]).map(|i| if noise { square(i).wrapping_mul(2_654_435_761).rotate_left(13) & 0x3FFF_3FFF } else { 0x3030_3030 });
                     let rows: Vec<u8> = texels.flat_map(u32::to_le_bytes).collect();
                     let pitch = (size[0] * bytes).next_multiple_of(256) as usize;
                     let rows: Vec<u8> = rows.chunks((size[0] * bytes) as usize).flat_map(|r| r.iter().copied().chain(std::iter::repeat_n(0, pitch - r.len()))).collect();
                     let big = committed(&stage.gpu.device, D3D12_HEAP_TYPE_DEFAULT, rows.len() as u64, D3D12_RESOURCE_FLAG_NONE);
                     stage.gpu.write_buffer(&big, 0, &rows);
-                    stage.gpu.copy_rows(&stage.picture, &big, format, size, pitch as u32, true);
+                    stage.gpu.copy_rows(to, &big, format, size, pitch as u32, true);
                     // SAFETY: as in `fill`.
-                    stage.gpu.run(|list| unsafe { fsrg::old(list, &[&stage.picture], D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON) });
+                    stage.gpu.run(|list| unsafe { fsrg::old(list, &[to], D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON) });
                 };
+                fill(&stage.picture, 1);
+                fill(&other, 2);
                 let view = view_turned([0.0; 3], 0.0, 1.8);
                 let inputs = stage.inputs(drawn, view);
                 let times = Times::new(&stage.gpu);
                 let mut all = Vec::new();
-                for n in 0..40 {
-                    if n % 10 == 0 {
-                        fill(n);
-                    }
-                    let work = Work { picture: &stage.picture, into: &stage.into, inputs: &inputs, view: &view, earlier: (n > 0).then_some(&view) };
+                for _ in 0..40 {
+                    // (By turns: the one before is never the same.)
+                    let work = |picture| Work { picture, into: &stage.into, inputs: &inputs, view: &view, earlier: Some(&view) };
                     all.push(times.of(&stage.gpu, |list| {
                         // SAFETY: as above.
-                        (0..4).for_each(|_| unsafe { maker.record(&stage.gpu.device, list, &work) }.unwrap());
+                        [&stage.picture, &other, &stage.picture, &other].into_iter().for_each(|picture| unsafe { maker.record(&stage.gpu.device, list, &work(picture)) }.unwrap());
                     }) / 4.0);
                 }
                 all.drain(..10);

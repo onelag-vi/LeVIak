@@ -128,6 +128,22 @@ fn what_is_asked_for_is_what_the_card_offers_at_the_most() {
     assert_eq!(allowed(1, Generator::Dlss, 0, &neither), none("XeSS: no files; FSR: no library"));
 }
 
+/// Pictures in heaps: first the engine's work goes to the card in smaller parts, then, if that was not enough, four become three; three stay three.
+#[test]
+fn heaps_are_met_step_by_step() {
+    let steps = |asked, shares: [usize; 3]| {
+        let mut now = AS_ASKED;
+        shares.map(|share| {
+            now = eased(now, asked, share);
+            now
+        })
+    };
+    assert_eq!(steps(3, [1, 3, 9]), [AS_ASKED; 3]);
+    assert_eq!(steps(3, [16, 7, 12]), [IN_PARTS; 3]);
+    assert_eq!(steps(3, [55, 40, 2]), [IN_PARTS, FEWER, FEWER]);
+    assert_eq!(steps(2, [55, 40, 40]), [IN_PARTS; 3]);
+}
+
 #[test]
 fn whoever_can_does_it_unless_one_is_named() {
     // (What there is: DLSS, FSR, XeSS.)
@@ -167,6 +183,13 @@ fn the_menu_says_what_is_made_or_why_not() {
     {
         let stands: (u32, Generator, Result<u32, String>) = (asked, Generator::Fsr, wanted);
         assert_eq!(missing(&stands, refused), told(&stands, refused, false).starts_with("No frame generation"), "{stands:?} {refused}");
+    }
+    // Where only a new start is missing, the tag says that instead.
+    let next = || Err(format!("{}{NEXT_START}", Generator::Xess));
+    assert_eq!(said(1, Generator::Xess, next(), false), "No frame generation: XeSS's counts from the next start on");
+    for (asked, wanted, is) in [(1, next(), true), (0, next(), false), (1, Err("XeSS: no library".into()), false), (1, Err(OWN.into()), false), (1, Ok(1), false)] {
+        let stands: (u32, Generator, Result<u32, String>) = (asked, Generator::Xess, wanted);
+        assert_eq!(waits(&stands), is, "{stands:?}");
     }
 }
 

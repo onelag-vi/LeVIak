@@ -24,21 +24,28 @@ fn dxc() -> PathBuf {
     dxc_path::on_path(&name, &path, Some(ext.as_str()), Path::is_file).unwrap_or_else(|| name.into())
 }
 
-/// Of the program that says which pixels get a ray of the reflections, for its raw form (from VODKA, whose raw reflections are by Beer; GPL-3.0-or-later):
-/// how likely one is stands against a pattern that moves with the frames, and in the raw form only what is certain gets one.
-const RAW: (&str, &str, &str) = ("f0c91b4d2578f5bf.compute", "return max(t2, t1) > ign;", "return max(t2, t1) >= 1.0f;");
-
 /// The forms a source of ours is compiled in.
 struct Job<'a> {
     name: String,
     from: &'a Path,
     /// Its views at registers.
     tabled: bool,
-    raw: bool,
     /// Its rays all miss (`no_rays.hlsli`), for a card that refuses a program that traces.
     no_rays: bool,
     /// See [`in_turns`].
     turns: bool,
+    /// Without the `fast` flag on any operation (`-Gis`), for AMD's cards ([`guarded`]).
+    exact: bool,
+}
+
+/// Whether a source asks if a number is none or infinite, itself or in what it includes. The `fast` flag on its other operations lets a driver's compiler
+/// suppose that there is no such number, and take out the question; and most of these ask it of a ray, which a card may not come back from. (From
+/// Mandy, MoonEyes, `d8c11fea`, GPL-3.0-or-later, which has all of ours so.)
+fn guarded(root: &Path, from: &Path) -> bool {
+    let text = std::fs::read_to_string(from).expect("a source");
+    let asks = |text: &str| ["isnan(", "isinf(", "isfinite("].iter().any(|f| text.contains(f));
+    let included = text.lines().filter_map(|l| l.trim_start().strip_prefix("#include \"")?.split('"').next());
+    asks(&text) || included.into_iter().any(|name| std::fs::read_to_string(root.join(name)).is_ok_and(|t| asks(&t)))
 }
 
 /// Programs that only take the place of translations that are right already, to be faster on AMD's cards, lie in a folder of their own (`replace-amd`):
@@ -103,22 +110,23 @@ fn main() {
     sources.sort();
     assert!(sources.windows(2).all(|two| two[0].0 != two[1].0), "a program of ours in both folders");
     // Each as it is, and those with a `.tabled` file with their views at registers too.
-    let mut jobs: Vec<Job> = sources.iter().map(|(name, from)| Job { name: name.clone(), from, tabled: false, raw: false, no_rays: false, turns: false }).collect();
-    jobs.extend(sources.iter().filter(|(name, _)| root.join(format!("{name}.tabled")).is_file()).map(|(name, from)| Job { name: format!("{name}.tabled"), from, tabled: true, raw: false, no_rays: false, turns: false }));
+    let mut jobs: Vec<Job> = sources.iter().map(|(name, from)| Job { name: name.clone(), from, tabled: false, no_rays: false, turns: false, exact: false }).collect();
+    jobs.extend(sources.iter().filter(|(name, _)| root.join(format!("{name}.tabled")).is_file()).map(|(name, from)| Job { name: format!("{name}.tabled"), from, tabled: true, no_rays: false, turns: false, exact: false }));
     // And those that trace once more without.
     let traces = |name: &str| root.join(format!("{name}.views")).is_file();
-    jobs.extend(sources.iter().filter(|(name, _)| traces(name)).map(|(name, from)| Job { name: format!("{name}.no-rays"), from, tabled: false, raw: false, no_rays: true, turns: false }));
+    jobs.extend(sources.iter().filter(|(name, _)| traces(name)).map(|(name, from)| Job { name: format!("{name}.no-rays"), from, tabled: false, no_rays: true, turns: false, exact: false }));
     // And the sun's with one view at a time.
     let suns = |from: &Path| std::fs::read_to_string(from).expect("a source").contains(SUNS);
-    jobs.extend(sources.iter().filter(|(_, from)| suns(from)).map(|(name, from)| Job { name: format!("{name}.turns"), from, tabled: false, raw: false, no_rays: false, turns: true }));
-    let raw: Vec<Job> = jobs.iter().filter(|j| j.name.starts_with(RAW.0)).map(|j| Job { name: format!("{}.raw", j.name), raw: true, ..*j }).collect();
-    assert!(!raw.is_empty(), "{} is not there for its raw form", RAW.0);
-    jobs.extend(raw);
+    jobs.extend(sources.iter().filter(|(_, from)| suns(from)).map(|(name, from)| Job { name: format!("{name}.turns"), from, tabled: false, no_rays: false, turns: true, exact: false }));
+    // And for AMD's cards those that guard against broken numbers, exact.
+    let guards: Vec<&str> = sources.iter().filter(|(_, from)| guarded(&root, from)).map(|(name, _)| name.as_str()).collect();
+    let exact: Vec<Job> = jobs.iter().filter(|j| !j.tabled && !j.no_rays && guards.contains(&j.name.trim_end_matches(".turns"))).map(|j| Job { name: format!("{}.exact", j.name), exact: true, ..*j }).collect();
+    jobs.extend(exact);
     let (next, failed) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
     std::thread::scope(|s| {
         for _ in 0..4 {
             s.spawn(|| {
-                while let Some(Job { name, from, tabled, raw, no_rays, turns }) = jobs.get(next.fetch_add(1, Relaxed)) {
+                while let Some(Job { name, from, tabled, no_rays, turns, exact }) = jobs.get(next.fetch_add(1, Relaxed)) {
                     let profile = match name.split('.').nth(1).expect("two parts") {
                         "compute" => "cs_6_6",
                         "pixel" => "ps_6_6",
@@ -130,12 +138,6 @@ fn main() {
                     // (What Darner's ray programs count for its log: nobody binds a place for that here.)
                     let text = std::fs::read_to_string(from).expect("a source");
                     let kept: String = text.lines().filter(|l| !l.trim_start().starts_with("rt_counts.") && !l.contains("rt_counts : register(u252")).map(|l| l.to_owned() + "\n").collect();
-                    let kept = if *raw {
-                        assert_eq!(kept.matches(RAW.1).count(), 1, "{name}: the place of its raw form");
-                        kept.replace(RAW.1, RAW.2)
-                    } else {
-                        kept
-                    };
                     let kept = if *no_rays { "#include \"no_rays.hlsli\"\n".to_owned() + &kept } else { kept };
                     let kept = if *turns {
                         let kept: String = kept.lines().map(|l| if l.trim_start().starts_with("//") { l.to_owned() + "\n" } else { in_turns(name, l) + "\n" }).collect();
@@ -149,6 +151,7 @@ fn main() {
                         .args(["-nologo", "-T", profile, "-E", "main", "-HV", "2021", "-O3", "-Qstrip_reflect", "-Qstrip_debug", "-DLEVIAK_VIEW_HEAP_SIZE=1000000u"])
                         .args(tabled.then_some("-DLEVIAK_PACK_TABLES"))
                         .args(turns.then_some("-DLEVIAK_IN_TURNS"))
+                        .args(exact.then_some("-Gis"))
                         .arg("-I")
                         .arg(&root)
                         .arg("-I")
@@ -187,11 +190,6 @@ fn main() {
             let at = root.join(format!("{name}.{kind}"));
             if at.is_file() { format!("Some(include_str!({at:?}))") } else { "None".to_owned() }
         };
-        let mut raw = |form: &str| match name == RAW.0 && jobs.iter().any(|j| j.name == format!("{name}{form}")) {
-            true => format!("Some({})", put(format!("{name}{form}"))),
-            false => "None".to_owned(),
-        };
-        let raw = format!("[{}, {}]", raw(".raw"), raw(".tabled.raw"));
         let no_rays = match traces(name) {
             true => format!("Some({})", put(format!("{name}.no-rays"))),
             false => "None".to_owned(),
@@ -200,8 +198,17 @@ fn main() {
             true => format!("Some({})", put(format!("{name}.turns"))),
             false => "None".to_owned(),
         };
+        // (Where no operation has the flag anyway, as every one is `precise`, the exact form is the same code and is not kept.)
+        let mut form = |kind: &str, of: &str| {
+            let read = |name: String| std::fs::read(out.join(format!("{name}.dxil"))).expect("a compiled program");
+            match jobs.iter().any(|j| j.name == format!("{name}{kind}")) && read(format!("{name}{kind}")) != read(format!("{name}{of}")) {
+                true => format!("Some({})", put(format!("{name}{kind}"))),
+                false => "None".to_owned(),
+            }
+        };
+        let (exact, turns_exact) = (form(".exact", ""), form(".turns.exact", ".turns"));
         let code = put(name.clone());
-        list += &format!("        Ours {{ hash: 0x{hash}, stage: {stage:?}, code: {code}, views: {}, interface: {}, tabled: {tabled}, raw: {raw}, no_rays: {no_rays}, turns: {turns}, faster: {}, registers: {} }},\n", text("views"), text("interface"), from.starts_with(&faster), text("tabled"));
+        list += &format!("        Ours {{ hash: 0x{hash}, stage: {stage:?}, code: {code}, views: {}, interface: {}, tabled: {tabled}, no_rays: {no_rays}, turns: {turns}, exact: {exact}, turns_exact: {turns_exact}, faster: {}, registers: {} }},\n", text("views"), text("interface"), from.starts_with(&faster), text("tabled"));
     }
     list += "    ]\n}\n";
     let mut deflated = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());

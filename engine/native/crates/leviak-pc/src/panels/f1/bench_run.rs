@@ -180,6 +180,9 @@ fn take(s: &mut State) {
             }
             _ => (fmt("bench.results.no_result", &[&name]), tr("bench.results.why_none").to_owned()),
         };
+        // (Without it a card that is far too slow gets no hint at what to change.)
+        let on = still_on(&job);
+        let note = if job.best_measure().is_none() || on.is_empty() { note } else { format!("{note}. {}", fmt("bench.results.still_on_tip", &[&on])) };
         return nothing_saved(s, &job, note, &why);
     };
     let summary = fmt("bench.results.fps", &[&format!("{:.1}", m.fps), &format!("{:.0}", m.p99)]);
@@ -214,11 +217,27 @@ fn nothing_saved(s: &mut State, job: &Job, note: String, why: &str) {
     s.menu.note = Some(note);
 }
 
+/// What the player left on that costs the card much and that no step of the run turns off, the dearest first: only what the plan page can turn off.
+fn still_on(job: &Job) -> String {
+    let fixed = |key: &str, on: &str| job.fixed.iter().any(|(k, v)| k == key && v == on);
+    [
+        (job.dlss5() == Some(true), "bench.plan.dlss5"),
+        (fixed("+ray_reconstruction", "1"), "look.start.ray_reconstruction.label"),
+        (fixed("+ray_tracing", "hardware"), "look.start.ray_tracing.label"),
+    ]
+    .into_iter()
+    .filter_map(|(on, label)| on.then(|| tr(label)))
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
 /// `why`: in a few words, why there is no profile to load.
 fn rows_without_result(job: &Job, why: &str) -> String {
     let measured = job.best_measure().map(|m| format!("{}\t{}\n", tr("bench.results.measured"), numbers(&m)));
     let saved = fmt("bench.results.not_saved_short", &[&why]);
-    format!("{}\t{}\n{}\t{saved}\n{}", tr("bench.results.goal"), job.name(), tr("bench.results.saved_as"), measured.unwrap_or_default())
+    let on = still_on(job);
+    let on = if measured.is_none() || on.is_empty() { String::new() } else { format!("{}\t{on}\n", tr("bench.results.still_on")) };
+    format!("{}\t{}\n{}\t{saved}\n{}{on}", tr("bench.results.goal"), job.name(), tr("bench.results.saved_as"), measured.unwrap_or_default())
 }
 
 fn numbers(m: &Measure) -> String {
@@ -311,5 +330,21 @@ mod tests {
         assert_eq!(of(&job), [tr("bench.results.goal"), tr("bench.results.saved_as"), tr("bench.results.measured")]);
         let page = rows_without_result(&job, "too slow");
         assert!(page.contains("34.7") && page.contains("too slow"), "{page}");
+    }
+
+    #[test]
+    fn a_run_too_slow_names_what_it_never_turned_off() {
+        let fixed = |pairs: &[(&str, &str)]| pairs.iter().map(|&(k, v)| (k.to_owned(), v.to_owned())).collect::<Vec<_>>();
+        let job = |pairs| Job::new(0, true, "main", fixed(pairs), Vec::new(), Vec::new());
+        let mut all = job(&[("+ray_tracing", "hardware"), ("+ray_reconstruction", "1"), (DLSS5_KEY, "on")]);
+        // (As the job comes back from its file.)
+        all = Job::parse(&all.render()).unwrap();
+        let names = [tr("bench.plan.dlss5"), tr("look.start.ray_reconstruction.label"), tr("look.start.ray_tracing.label")].join(", ");
+        assert_eq!(still_on(&all), names);
+        assert!(!rows_without_result(&all, "cut").contains(&names), "nothing was measured");
+        all.done.push((Trial::Base, Outcome::Measured(Measure { fps: 21.8, p99: 89.5, worst: 97.3, frames: 0 })));
+        assert!(rows_without_result(&all, "too slow").ends_with(&format!("{}\t{names}\n", tr("bench.results.still_on"))));
+        assert_eq!(still_on(&job(&[("+ray_tracing", "off"), ("+ray_reconstruction", "0"), (DLSS5_KEY, "off")])), "");
+        assert_eq!(still_on(&job(&[])), "");
     }
 }

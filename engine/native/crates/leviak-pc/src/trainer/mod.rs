@@ -31,6 +31,7 @@ mod camera;
 mod direct;
 mod more;
 pub(crate) mod rows;
+pub(crate) mod scripted;
 mod tracker;
 pub(crate) mod vehicles;
 mod weapons;
@@ -1296,6 +1297,10 @@ const CUTSCENE_THERE: usize = 0xa9e_cae0;
 /// Whether the title's cutscene question can be asked now, on the script thread: while the world loads the title keeps nothing of the script
 /// that runs, and the question reads through nought.
 fn cutscene_can_be_asked() -> bool {
+    // (Its beginning is not the title's any more then, and it looks for itself.)
+    if crate::engine::cutscene_question::safe() {
+        return true;
+    }
     static FITS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !FITS.get_or_init(|| [SCRIPT_NUMBER, SCRIPT_OF, CUTSCENE_ASKED].iter().all(|&(rva, code)| direct::code_at(rva, code))) {
         return false;
@@ -1578,6 +1583,9 @@ pub(crate) fn interface_hidden() -> bool {
 pub(crate) fn tick() {
     if !ready() {
         return;
+    }
+    if crate::bug_bundle::wants_place() {
+        tell_where_the_player_stands();
     }
     cutscene_poll();
     // Keys bound to game actions: input, not a trainer option (Don't tempt me keeps them).
@@ -2264,7 +2272,7 @@ const WEATHER_LOOKUP_CODE: &str = "8B 05 BE 0C E7 08";
 /// Runs `f` (a weather script function, on the script thread) with the title's weather
 /// aliases left out, so a name picks its own type: "rain" rains instead of being the dry
 /// "am_rain". The count is put back at once; nothing else reads it in between.
-fn without_weather_aliases(f: impl FnOnce()) {
+pub(crate) fn without_weather_aliases(f: impl FnOnce()) {
     let at = direct::base() + WEATHER_ALIASES;
     let saved = direct::code_at(WEATHER_LOOKUP, WEATHER_LOOKUP_CODE).then(|| direct::read::<u32>(at)).flatten();
     let Some(saved) = saved else {
@@ -2399,6 +2407,17 @@ fn landing_step(t: &mut Thread, now: Instant) {
     }
 }
 
+fn tell_where_the_player_stands() {
+    let Some(p) = call(N::PlayerPedId, &[]).filter(|p| [p[0], p[1]] != [0, 0]) else { return };
+    let hours = call(N::GetClockHours, &[]).map(|r| r[0] as u32);
+    let minutes = call(N::GetClockMinutes, &[]).map(|r| r[0] as u32);
+    crate::bug_bundle::stands(crate::bug_bundle::Place {
+        at: more::coords([p[0], p[1]]),
+        clock: hours.zip(minutes),
+        weather: call(N::WeatherNow, &[]).map(|r| r[0] as u32),
+    });
+}
+
 // --- The script functions, matched against b99f876b (see `install`) ---
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2452,6 +2471,8 @@ enum N {
     HasNitrous,
     AddVehicleCustomItem,
     SetNitrousLevel,
+    GetClockHours,
+    GetClockMinutes,
     SetClockTime,
     SetWeatherType,
     SetWeatherTypeFrozen,
@@ -2575,7 +2596,7 @@ enum N {
     GetVehicleEngineHealth,
 }
 
-const COUNT: usize = 169;
+const COUNT: usize = 171;
 
 /// Each [`N`]'s RVA in b99f876b and the hash its guard names, in [`N`]'s order.
 const TABLE: [Native; COUNT] = [
@@ -2627,6 +2648,8 @@ const TABLE: [Native; COUNT] = [
     Native { rva: 0x4a88170, hash: 0xcac43a3df62352dd }, // HasNitrous
     Native { rva: 0x4a7e390, hash: 0xf8d9720ab9633c40 }, // AddVehicleCustomItem
     Native { rva: 0x4a907b0, hash: 0xf8608bd96bb7a1e7 }, // SetNitrousLevel
+    Native { rva: 0x3cd0e10, hash: 0x3d4e6e6637d30df7 },
+    Native { rva: 0x3cd0e60, hash: 0x47dc2440b1e9ddce },
     Native { rva: 0x3cd69a0, hash: 0x04d21127c5ad3a60 }, // SetClockTime
     Native { rva: 0x3e920d0, hash: 0x01f6a4a5a6e8b0e5 }, // SetWeatherType
     Native { rva: 0x3e91fc0, hash: 0x247eeb5028b53208 }, // SetWeatherTypeFrozen

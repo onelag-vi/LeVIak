@@ -233,21 +233,29 @@ fn frame_of(window: HWND) -> Option<[i32; 2]> {
     known.then(|| [size(&all)[0] - size(&inside)[0], size(&all)[1] - size(&inside)[1]])
 }
 
-/// A screen: all of it, and what the taskbar leaves of it.
-fn screen(of: HWND, otherwise: u32) -> (HMONITOR, RECT, RECT) {
+/// A screen: all of it, and what the taskbar leaves of it (`None` if Windows has none to report).
+fn screen(of: HWND, otherwise: u32) -> Option<(HMONITOR, RECT, RECT)> {
     // SAFETY: plain questions; the answer goes into a structure that says its size.
     unsafe {
         let monitor = MonitorFromWindow(of, otherwise);
+        if monitor.is_null() {
+            return None;
+        }
         let mut info: MONITORINFO = std::mem::zeroed();
         info.cbSize = size_of::<MONITORINFO>() as u32;
-        GetMonitorInfoW(monitor, &mut info);
-        (monitor, info.rcMonitor, info.rcWork)
+        (GetMonitorInfoW(monitor, &mut info) != 0).then_some((monitor, info.rcMonitor, info.rcWork))
     }
 }
 
 /// The screen it opens on, and what the taskbar leaves of that.
 fn begins_on() -> (RECT, RECT) {
-    super::screens::first().map_or_else(|| { let s = screen(std::ptr::null_mut(), MONITOR_DEFAULTTOPRIMARY); (s.1, s.2) }, |s| (s.all, s.free))
+    super::screens::first().map_or_else(
+        || {
+            screen(std::ptr::null_mut(), MONITOR_DEFAULTTOPRIMARY)
+                .map_or_else(|| { let z = RECT { left: 0, top: 0, right: 0, bottom: 0 }; (z, z) }, |s| (s.1, s.2))
+        },
+        |s| (s.all, s.free),
+    )
 }
 
 fn picture() -> [i32; 2] {
@@ -259,7 +267,8 @@ fn ordinary_place(of: HWND) -> RECT {
     let mut frame = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     // SAFETY: a plain question.
     unsafe { AdjustWindowRectEx(&mut frame, ORDINARY, 0, 0) };
-    place(picture(), &(if of.is_null() { begins_on().1 } else { screen(of, MONITOR_DEFAULTTOPRIMARY).2 }), size(&frame))
+    let free = if of.is_null() { None } else { screen(of, MONITOR_DEFAULTTOPRIMARY).map(|s| s.2) }.unwrap_or_else(|| begins_on().1);
+    place(picture(), &free, size(&frame))
 }
 
 fn move_to(window: HWND, r: &RECT, more: SET_WINDOW_POS_FLAGS) {
@@ -269,18 +278,43 @@ fn move_to(window: HWND, r: &RECT, more: SET_WINDOW_POS_FLAGS) {
 }
 
 /// The screen it is on, and where that lies.
-fn its_screen(window: HWND) -> (isize, [i32; 4]) {
-    let (monitor, r, _) = screen(window, MONITOR_DEFAULTTONEAREST);
-    (monitor as isize, [r.left, r.top, r.right, r.bottom])
+fn its_screen(window: HWND) -> Option<(isize, [i32; 4])> {
+    let (monitor, r, _) = screen(window, MONITOR_DEFAULTTONEAREST)?;
+    Some((monitor as isize, [r.left, r.top, r.right, r.bottom]))
 }
 
-/// Lets it cover the screen it is on.
+/// Lets it cover the screen it is on. Keeps the last known screen if Windows reports none.
 fn cover(window: HWND, more: SET_WINDOW_POS_FLAGS) {
-    let on = its_screen(window);
+    let Some(on) = its_screen(window) else { return };
     // (Before it moves: that brings messages which ask for it.)
     *lock(&SCREEN) = on;
     let [left, top, right, bottom] = on.1;
     move_to(window, &RECT { left, top, right, bottom }, more);
+}
+
+/// The highest rate the screen called `name` (as Windows gives it) has at `[w, h]`, 0 if it names none.
+fn most_hertz(name: &[u16; 32], [w, h]: [u32; 2]) -> u32 {
+    // SAFETY: plain questions about a name that ends in a zero, one mode after another until there is none.
+    let modes = (0..).map_while(|at| unsafe {
+        let mut mode: DEVMODEW = std::mem::zeroed();
+        mode.dmSize = size_of::<DEVMODEW>() as u16;
+        (EnumDisplaySettingsW(name.as_ptr(), at, &mut mode) != 0).then_some(mode)
+    });
+    modes.filter(|m| [m.dmPelsWidth, m.dmPelsHeight] == [w, h]).map(|m| m.dmDisplayFrequency).max().unwrap_or(0)
+}
+
+/// What the log says of a screen that runs slower than it can. (59 and 60 are one rate to Windows. A screen left at 120 Hz, and at 60 after a while, held
+/// all pictures at half of that, generated ones too; at its own 165 it was gone, and nothing in our menu had changed it.)
+fn below_its_rate(now: u32, most: u32) -> Option<String> {
+    (now > 1 && most > now + 1).then(|| format!("window: this screen runs at {now} Hz and has {most} Hz at this size: Windows' settings, System, Display, Advanced display"))
+}
+
+/// The screen the window is on, as Windows calls it; empty before there is one.
+static SCREEN_NAME: Mutex<String> = Mutex::new(String::new());
+
+/// [`SCREEN_NAME`].
+pub(crate) fn screen_name() -> String {
+    lock(&SCREEN_NAME).clone()
 }
 
 /// Says in the log which screen the window is on and how that runs, if it is not as was said last.
@@ -304,6 +338,7 @@ fn says_screen(window: HWND) {
     /// (Windows' own name for it.)
     const MAIN: u32 = 1;
     let name = String::from_utf16_lossy(&info.szDevice).trim_end_matches('\0').to_owned();
+    lock(&SCREEN_NAME).clone_from(&name);
     let ([w, h], r) = (size(&at), info.monitorInfo.rcMonitor);
     let line = format!(
         "window: {w}x{h} at {},{} on the screen {name}{}: {}x{} at {},{}, {} Hz, {} bits; screens: {screens}",
@@ -314,6 +349,9 @@ fn says_screen(window: HWND) {
     let mut said = lock(&SAID);
     if *said != line {
         tracing::info!("{line}");
+        if let Some(slow) = below_its_rate(mode.dmDisplayFrequency, most_hertz(&info.szDevice, [mode.dmPelsWidth, mode.dmPelsHeight])) {
+            tracing::warn!("{slow}");
+        }
         *said = line;
     }
 }
@@ -387,7 +425,9 @@ extern "system" fn create(
     let window = unsafe { CreateWindowExA(more, class, name().as_ptr().cast(), style, at.left, at.top, w, h, none, none, instance, std::ptr::null()) };
     if !window.is_null() {
         WHOLE.store(whole, Release);
-        *lock(&SCREEN) = its_screen(window);
+        if let Some(on) = its_screen(window) {
+            *lock(&SCREEN) = on;
+        }
         WINDOW.store(window as isize, Release);
         super::comfort::dress(window);
         super::iconed(window);
@@ -540,16 +580,18 @@ fn looked_at(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Opti
         // Somebody moved it to another screen; or it comes back, and its screen is as large as that no longer.
         WM_WINDOWPOSCHANGED if whole && !is_small(window) => {
             let before = *lock(&SCREEN);
-            if its_screen(window) != before {
+            if its_screen(window).is_some_and(|on| on != before) {
                 cover(window, SWP_NOACTIVATE);
                 says_screen(window);
             }
         }
         // (Windows' own keys move an ordinary window to another screen as well.)
         WM_WINDOWPOSCHANGED if !whole && !is_small(window) => {
-            let on = its_screen(window);
-            if std::mem::replace(&mut *lock(&SCREEN), on).0 != on.0 {
-                says_screen(window);
+            if let Some(on) = its_screen(window) {
+                let before = std::mem::replace(&mut *lock(&SCREEN), on);
+                if before.0 != on.0 {
+                    says_screen(window);
+                }
             }
         }
         WM_SIZING if !whole && lparam != 0 && !crate::render::stretches() && !picture().contains(&0) => {
@@ -609,7 +651,7 @@ pub(crate) fn in_front() -> bool {
 
 /// How large the screen is it is on.
 pub(crate) fn screens_size() -> Option<[u32; 2]> {
-    let size = size(&screen(ours()?, MONITOR_DEFAULTTONEAREST).1).map(|n| n.max(0) as u32);
+    let size = size(&screen(ours()?, MONITOR_DEFAULTTONEAREST)?.1).map(|n| n.max(0) as u32);
     (!size.contains(&0)).then_some(size)
 }
 
@@ -624,6 +666,16 @@ mod tests {
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
         RECT { left, top, right, bottom }
+    }
+
+    #[test]
+    fn a_screen_below_its_own_rate_is_named() {
+        assert!(below_its_rate(60, 165).is_some_and(|t| t.contains("runs at 60 Hz and has 165 Hz")));
+        // At its rate, 59.94 beside 60, a rate Windows does not know (0 and 1: "the hardware's own"), and a screen that names no modes.
+        for (now, most) in [(165, 165), (59, 60), (0, 165), (1, 165), (60, 0)] {
+            assert_eq!(below_its_rate(now, most), None, "{now} of {most}");
+        }
+        assert_eq!(most_hertz(&[0; 32], [1, 1]), 0, "no screen has one point");
     }
 
     #[test]
@@ -660,9 +712,14 @@ mod tests {
 
     #[test]
     fn a_place_no_screen_shows_is_none_to_go_back_to() {
-        let all = screen(std::ptr::null_mut(), MONITOR_DEFAULTTOPRIMARY).1;
+        let all = screen(std::ptr::null_mut(), MONITOR_DEFAULTTOPRIMARY).unwrap().1;
         assert!(on_a_screen(&rect(all.left + 10, all.top + 10, all.left + 700, all.top + 500)));
         assert!(!on_a_screen(&rect(-30_000, -30_000, -29_000, -29_500)));
+    }
+
+    #[test]
+    fn a_missing_screen_is_none_instead_of_zero_rects() {
+        assert!(screen(std::ptr::null_mut(), MONITOR_DEFAULTTONULL).is_none());
     }
 
     #[test]

@@ -31,7 +31,7 @@ index buffers, root tables and constants, the pipeline or the program, and the m
 only; everything else is compared with what our list has.
 
 There is one main graphics context (`+0x75DEFE8` points at it) which other code of the engine borrows, one graphics and one compute context for each
-recording thread, and more for async compute: 11 in all, 9 without async compute. A recorder belongs to a context, not to a thread.
+recording thread, and more for async compute: 11 in all, 9 without async compute (with eight recording threads 9, and 17 with `LEVIAK_PARALLEL_COMPUTE=1`). A recorder belongs to a context, not to a thread.
 
 Constants with nothing bound have a record of their own at `+0x75E7540` (views at `+0x75E7570` and `+0x75E7598`): an empty slot is named by
 these, never by nought.
@@ -90,9 +90,18 @@ asks for: that is whole refreshes of a screen of 60, and for the limit before th
 under its rate (116 for 120 Hz, 138 for 144), divided by how many pictures there are to each of the engine's frames now, and never under 30. The screen's
 rate is what Windows says of the one the window is on, asked again when that changes. Off unless the player turns it on.
 
+While the game is paused no generator makes pictures, for a menu has nothing they are made of, and the player's own limit holds as it does in the
+world: a limit of 30 is 30 on the map too. The game's clock moves on by at least one frame of that limit each time, so with more frames than it allows
+all that runs while the game is paused would run too fast.
+
 `refresh.rs` counts by the screen instead: `sync_interval` has every present wait for so many of its refreshes, and `pace` keeps each frame of the world
 for the same number of them. Its `auto` begins near 30 frames a second and goes down by a refresh every 48 frames while nearly all of them have the time
-for it; after the first one that does not hold it tries only now and then. The wait lies in the present, so the figures (F3) show it as PRESENT with a
+for it; after the first one that does not hold it tries only now and then. Where the screen has a variable rate its next refresh comes only with the
+frame that waits for it, or after 20 ms and more (a laptop stood at 21.5 frames a second that way, its card half idle): after a few such waits the
+clock says when a frame is due, and `auto` goes on as `even` does: in whole refreshes a frame that takes 4.1 of them would stay for 5 (an RTX 3080 at 144 Hz
+went to and fro between 36.4 and 29.1 a second). `even` (`by_clock.rs`, after the frame pacer in Vodka) goes by the clock alone: once the middle one of thirty frames takes 6 %
+longer than the limit, each is shown the mean of them and 3 % after the one before, so a slow frame has what a quick one left. Late ones make that time
+longer, room to spare shorter; below 20 a second nothing is held. Neither does anything while frames are generated. The wait lies in the present, so the figures (F3) show it as PRESENT with a
 card that has little to do. Menus are not paced: frames of fewer than 200 draws, if thirty in a row are, as the open map has about that many. `idle.rs`: with `pause_idle`, a game that is paused and untouched for that long makes five frames a second until somebody
 touches something. That is a longer wait in our own clock; the card's clocks and power are not touched.
 
@@ -157,6 +166,8 @@ six frames after the last one went (frames that count, see below). It is card me
   driver or Windows says tells such a PC apart, and why it is so is not known. So where the frames looked at (`clock.rs`) take the card 180 ms or more, and it is not more than a tenth over its memory, a
   note goes into `card-by-copies.txt` beside the settings, the player is asked to restart, and the next starts go by copies. If the card crawls by copies
   too, the note says so and they are not tried again. It counts for this card, driver and Windows; `LEVIAK_PC_RENDER_GPU_UPLOAD` goes before it.
+  A card that went well for minutes first (30 looks) is a full one, and nothing is written down. NVIDIA's cards under Wine never go by copies for a note's
+  sake: the frames' data would be ordinary memory, and one PC lost the card at both starts that did so.
 * **Under Wine** Direct3D 12 is somebody else's, and tiles of a reserved buffer go another way through the driver than buffers of their own. Whether the
   card reads there what the processor wrote is looked at (`alike.rs`): once as the first frame is over, with memory that nobody else has, by each of a
   tile's 16 pages, through a window and as a buffer of its own ("at the start the card ..."); and later now and then in the memory in use. The log
@@ -183,7 +194,7 @@ six frames after the last one went (frames that count, see below). It is card me
 * Until 12-23 the whole piece stayed shown for good: after a few changes of the lighting's settings its work buffers lay behind the bus, or partly nowhere,
   and the picture was blurred, dark, and took up to five times as long. The log's `space:` line counts what is named and which buffers lie with
   others; `LEVIAK_PC_RENDER_SPACE=1` writes down each (`vtest\named_memory.py` reads that).
-* **Memory goes back.** Granules are dealt out of 1 MiB heaps, the first heaps first. Up to 48 MiB of empty heaps stay for reuse. The rest
+* **Memory goes back.** Granules are dealt out of 1 MiB heaps (4 MiB under Wine and on cards that are not NVIDIA's), the first heaps first. Up to 48 MiB of empty heaps stay for reuse. The rest
   go back to the card after 300 empty frames or five seconds, or at once when the card's memory is short. Places in the windows still show a
   heap's tiles after their buffers went, so before a heap goes those are pointed at
   nothing: they read as noughts, and no stray read finds memory that is somebody else's or nobody's. The field that structures for rays lie in
@@ -258,6 +269,24 @@ for constants of a frame, the number in its code that said 16 says 256 (`on256.r
 `Space::stamp`). Whatever is left is copied for the list that uses it and counted (`beside`). Copies of constants that the card itself writes would go
 stale; no such constants are copied since they lie on 256 from the start.
 
+### One bottle's material
+
+Beside its solid colour a surface has the colour that light from behind has once it is through (0.158 of the programs that light it, one of the pictures
+the surfaces are drawn into). The program of glass works it out from what the material takes from light and how thick it is, `exp(-taken * thickness)`.
+One model of a beer bottle has nought for both: its glass is brown (50, 20, 0 of 255) and lets all light through, where another model of the same bottle,
+which has these numbers, lets next to none through. So `cfa481f13ee33032` puts the light behind it over the brown without a colour, and the bottle is
+grey. It flickers too: that light is taken from one probe around the point by chance, and only probes that stand on such a thing have any.
+
+With the row on (`glass.rs`, F1 > Lighting > Brown beer bottles, `LEVIAK_GLASS_COLOR`) a draw of that material gets a copy with what the other model says of
+the light. The material is known by a BLAKE3 of all its 336 bytes, not by the two that are nought: other glass, leaves or paper may well have nought there
+and be meant so. It is looked for where one of four programs draws (`a781046295be83b0`, `15af7ff048633380`, `2cc62cb6a1719300`, `c6e6d280e4dffde1`: all have
+the material at entry 0 of table 2 and work this out alike), and once a list. The solid colour is not in the material but in a texture, so another thing may
+have the very same one. In the copy the glass's own colour therefore counts, four times, and for red, green and blue each by itself: where that colour has a
+quarter or more of one (linear; 137 of 255 as pictures count), all of that one comes through from any side. White and light grey stay clear. A light colour
+that has little of one is tinted: (240, 240, 128) would let (255, 255, 38) through at 60 degrees. The title's own numbers, its programs and the pack stay as
+they are. If an update of the title changes the material, the bottle is grey again and nothing else happens. The light still comes from one probe by chance:
+other thin things flicker as before. Off by default; then no material is read.
+
 ### Sizes
 
 The engine has fixed sizes for what it keeps constants in, measured with 16 bytes from one to the next. With 256 they fill up faster, and nothing
@@ -313,6 +342,12 @@ One of them, `0aa7934094794dbf` (animation graphs, worked out in rounds), does s
 `ROUNDS_ON_RADV`; `card.rs` says which card it is). It is in no pack: a pack knows the card, but not Wine.
 `renewed/rounds.rs` runs it on this PC's card and on WARP against the same sums done by the processor.
 
+Another, `ab5455fc6abb804f` (the sun's shadow in the tiles that have casters which let light through in a colour), does so on NVIDIA's cards on Windows
+alone (`SUN_ON_NVIDIA`). It does what the translated program does in a third of the card's time: 0.18 ms where that took 0.56, on an RTX 3060 Ti in a frame
+of the title's at 1704x960 with 1,731 such tiles. NVIDIA's drivers 616 to 620 are said to make it wrong for Blackwell cards (by Tequila, where the program is
+from): `sun_holds` leaves the pack's there. Packs for other cards bind their views otherwise, and keep theirs too. `renewed/sun.rs` runs it on this PC's card
+with a made-up shadow map, and, given a player's pack, beside the title's own program: 16 random pictures come out the same.
+
 The sun's ray traced shadows (`RTShadowTrace32*`, twenty programs of `shaders/replace`) cut leaves out of their cards: `sun_uv_alpha.hlsli` tests the
 leaf's texture at a hit, as the lamps' pass does. They come with the pack, not from here: the lists of lighting tiles they read have another word since
 then, and a copy with the old one would undo that. `renewed/leaves.rs` runs the test itself on this PC's card.
@@ -330,14 +365,18 @@ Ours (`shaders/replace/light_nearby.hlsli`; after a description of what another 
 * where none of the four fits, leaves take the light of the frame before from a texel or two further on, by the same tests, counting for 8 frames at most (4 where the point
   mirrors: its reflections go by the same number and have no light from nearby). For leaves a direction up to a right angle off will do;
 * all else, and leaves for which that finds nothing either, take the mean of this frame's light round the point, of its kind and at its depth.
+  What is not leaves does so while its light is of six frames or fewer, less and less in the last two, and takes only what lies in its plane and faces
+  as it does: twenty-five points in the first two frames, then nine. A road a moving car uncovers showed the grain of this frame's few rays
+  beside the car for that long (issue 1270). An unsteady light that never gets older than that is evened out all the time.
 
 In v2026.12.26.01 the second was for every point. Ground that comes out from behind a wheel finds light within two texels only along the wheel's edge as
 it was, so a thin ring stood there. pixzl found the same cause, and saw in the game that
 the ring is gone with the light from nearby for leaves alone and the mean for all else.
 
-`renewed/nearby.rs` runs it on this PC's card with a made-up picture, and, given a player's pack, beside the title's own program: where a light is found and it is not
+`renewed/nearby.rs` runs it on this PC's card with a made-up picture, and, given a player's pack, beside the title's own program: where a light is of more than six frames and it is not
 on leaves, all eleven things written are the same. At 2560x1440 a run took 0.77 ms where the translated program took 0.85; with a fifth of the points without a
-light 1.16, with none at all 1.21, against 0.85 for both. NVIDIA's cards had the translated program in their pack until version 5; it has a form with its views
+light 1.16, with none at all 1.21, against 0.85 for both. Evening out young light that is not on leaves came later: on a 4070 SUPER a fast turn, a sixth of
+the picture new each frame, takes 1.7 ms where it took 1.1, and a picture that is all new 2.0 where it took 1.2 (`what_new_light_takes_of_the_card`). NVIDIA's cards had the translated program in their pack until version 5; it has a form with its views
 at registers now (`.compute.tabled`). Nobody has yet looked at leaves with it in the game.
 
 ### Steady indirect light
@@ -359,15 +398,37 @@ Baphomet's agent, six short starts; at 3840x2160 the three starts that had it we
 
 What is surely over with counts least for Windows (`SetResidencyPriority`), so it leaves a full card before the files' textures do; a picture of the frame's
 size after 1,200 frames, others after 3,600. (Sizes are compared rounded up to 32: the second set is 3840x2176 beside a frame of 3840x2160.) It counts as before as soon as something is done with it. With room on the card nothing changes. On an
-RTX 3060 Ti (measured by the author of the next paragraph) it made no difference: Windows leaves what lies on the card there, whatever it counts, and what is
-made last lies outside.
+RTX 3060 Ti it made no difference that could be measured: Windows leaves what lies on the card there, whatever it counts, and what is made last lies outside.
 
-So a full card gets its room another way (`Recorder::move_pictures`; relaymlg's). Every 30 frames, when less than 256 MiB is left of what Windows gives us, the
-largest textures nobody wrote for 3,600 frames are copied into the PC's own memory, 32 MiB at a time, and the card's is given up. The engine's object, its views
-and their slots show the new one from then on, so whoever still reads it finds the same picture, only more slowly. Once something is written into it, or copied
-out of it, it lies on the card again at that frame's end, and it stays there twice as long each time. The log's line of the textures says how many lie beside
-the card, how many went and came back, and how many were written too late: by a list that still had the one before, whose bytes are lost. That should stay at 0.
-`LEVIAK_PC_RENDER_IDLE_BESIDE=0` turns it off. On a Radeon it has only been tested, not measured in the game.
+So a full card gets its room another way (`Recorder::move_pictures`). Every 30 frames, when less than 256 MiB is left of what Windows gives us, the largest
+textures nobody wrote for 3,600 frames are copied into the PC's own memory, 32 MiB at a time, and the card's is given up. The engine's object, its views and
+their slots show the new one from then on, so whoever still reads it finds the same picture, only more slowly. Once something is written into it, or copied out
+of it, it lies on the card again at that frame's end, and it stays there twice as long each time. The log's line of the textures says how many lie beside the
+card, how many went and came back, and how many were written too late: by a list that still had the one before, whose bytes are lost. That was never seen.
+
+That is done only while everything runs on the graphics queue (`engine::threads::one_queue`), so with the added recording threads and async compute off. Where async compute
+runs on a queue of its own, with the title's own five threads (`LEVIAK_SUBRENDER_WORKERS=5`) or with `LEVIAK_PARALLEL_COMPUTE=1`, no picture is moved: a list of the graphics queue
+fills the new place, the views show it at once, and what runs on a compute queue would not wait for it. What leaves a full card is Windows' choice alone there.
+
+### Steady indirect light
+
+One of the renewed programs the player can turn on: `steady_light` (F1 > Lighting, "Steady indirect light", off by default, at the next start; on NVIDIA's cards under Windows alone). It is the temporal
+resolve of the indirect light (`34fb51b8a0312e82`) with the rules of `shaders/replace/gi_steady.hlsli`, after Beer: at least eight frames of history
+where the reprojection holds, a fill from like neighbours where there is next to none, and where the view rests a long memory of 96 frames that is
+given up when the light changes. While the view moves over a surface at rest, the matte light alone keeps up to 64 frames. A change
+counts only if the like pixels up to 48 away share it, and the history is then brought to the new brightness, not started again: beside a lamp single patches change by chance.
+A pixel without a whole history in a moving view starts from a light within 1.3 times that of the like pixels further off. Where the like
+pixels of a 5 x 5 differ much, their mean is taken for the pixel's own light, but on leaves: beside a lamp each
+pixel's is chance. Leaves have the rules of "Leaves at night" here too; what is not leaves does not take light from nearby, for a road just uncovered by a car
+would take the shade beside it. Off, the pack's own program runs. Two forms of it are kept, as of the others: with its views at registers for NVIDIA's cards, and
+from the lists alone. Ground with something near it that moves by itself keeps three frames, and begins again once that has gone:
+a car's shade is less than what counts as a change, and stayed on the road as a dark trail (found by Lustris).
+The history's four bits of length now also hold the hold's run of
+failing frames; within `shaders/replace` only the resolve itself reads them.
+The glossy light of rough surfaces has rules of its own there: the title takes it for each pixel from one probe by chance and keeps few frames of it, which
+left dots on far ceilings beside lit windows and made them change as a whole while the view moved. The mean of like neighbours stands in where they
+differ, and a whole history is blended over 32 frames, at rest or not, whatever the new light does: beside a lamp a jump is chance. For the same reason the
+matte light of a surface too small to ask 48 pixels away does not start over. The price: a real change takes about a second there.
 
 LeVIak: only what is surely over with goes, and it goes before the kept textures of the files have to make room (`LEVIAK_PC_RENDER_OVER_BESIDE=0`: it stays). It
 goes after 1,200 frames, and what came back stays twice as long at the most. In a player's evening of 2 h 41 min 1,882 pictures went and 1,806 came back; as
@@ -433,21 +494,29 @@ fits its working set does not copy cold evictions caused only by the reserve. Ca
 bounded in bytes; failed copies never publish a texture or enter the cache. F1 > Memory > `host_cache` picks `auto` (default, a quarter of the PC's memory at the most, from free RAM and
 commit headroom up to 16 GiB), off or a fixed size; F3 shows `RAM CACHE`, `CACHE SAVED` and `CACHE KEPT`.
 
-Memory comes in heaps of 64 MiB, dealt out in steps of 64 KiB; textures whose finest level has at most 64 KiB come from heaps of 4 MiB in steps of 4 KiB. The
+Memory comes in heaps of 32 MiB, dealt out in steps of 64 KiB; textures whose finest level has at most 64 KiB come from heaps of 4 MiB in steps of 4 KiB. The
 first heap with room is taken, so that the last ones run empty and go. When the card is short of memory, and when many heaps have holes, the textures that are
 left in the emptiest move together: each is copied into a new place, its slots change over, and the old one goes when the last list that read it
 is done. (A trip into the rain went 824 MB over the card's memory before, 52 MB with it.)
 
-A heap is only chosen for that when the others have a stretch for each of its textures, and what moves together never gets a heap made for it. (That much
+On a full card one heap that became empty stays for five seconds, for the next texture that needs one: given back at once it had to be made again a
+moment later. A heap is only chosen for that when the others have a stretch for each of its textures, and what moves together never gets a heap made for it. (That much
 is free in all of them together was enough before. Where one texture of 5 MiB lay alone in a heap and the others had holes of one or two, it went into a
 new heap, which was the emptiest then and the next to go: in the log of a PC with 8 GB up to four times a second, 22,961 heaps and 137 GiB of copies in
 one session.) A heap that has to stay is looked at again after 20 seconds. The line of the files' textures counts those ("left as they are for want of room
 elsewhere"), and has how many heaps were made and how long that took.
 
-That alone did not end it: an empty heap went back at once while the card was short, and the next texture had a new one made for it. In measurements by others
-on a full card with 8 GB the change alone even cost frames. So while the card is short but not over what it may have (128 MiB before that), an empty heap stays
-for two seconds, and heaps are chosen no more often than that. `LEVIAK_PC_RENDER_GATHER=old` does all of it as before, `=0` never moves textures together.
-Whether it gives frames is not measured here.
+Windows looks for one piece of the card's memory for each heap. Where it finds none that is long enough, the heap lies in the PC's memory, though hundreds
+of MiB may be free in all, and the card reads its textures over the bus in every frame. On an RTX 2070 Super (8 GB) that began at 6,272 to 6,432 MiB with
+heaps of 32 MiB, at 6,720 with 16 and at 6,952 with 8 (`what_a_full_card_puts_away_and_what_comes_back`). `LEVIAK_PC_RENDER_TEXTURE_HEAP=8` makes them that
+small; as many as make up 32 MiB become empty at a time then. A larger texture has a heap of its own. In the game
+small ones were worse: on that card, full, with heaps of 8 MiB in turns with 32, two flights each, 23.7 and 23.4 frames a second against 24.5 and 24.0, and
+172 and 303 frames over 50 ms against 55 and 80 (Jesper and Scully). So they stay at 32.
+
+A new heap has no memory at first (`D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT`): Windows is asked for it with `EnqueueMakeResident` and a fence, and the files'
+queue waits for that fence before the first list that writes into the heap. On a card that is nearly full Windows puts something away first, and
+`CreateHeap` took up to 90 ms for that, with the lock on the heaps held. Now nobody holds that lock meanwhile, and who finds no room either waits for the
+heap that is being made. A heap does not go back before its memory was there. Where Windows will not do that, a heap is made as before.
 
 **Nobody hands a slot what it is to show.** A slot hears "look again" and looks itself, under its own lock (`Shows::arrived`, `awaited`: they get a
 function to ask, not an answer). Two threads that each carry an answer of their own time to a slot may arrive in the wrong order: the older one stood
@@ -498,17 +567,46 @@ To see it in a short time: `margin::tests::fills_the_card`, run beside the game,
 
 ### Bringing it back
 
-Windows does not say what it took. So when 192 MiB or more are outside, and there has been room for them and 1 GiB more for ten seconds, all textures of the
+Windows brings it back by itself once there is more room. In another session of that player (v2026.12.27.01) 64 to 380 MiB were outside for a quarter of an
+hour with 10.3 of 11.2 GB in use, up to 2.2 GB of that by textures nobody showed just then; each time the card had 9.5 to 10 GB in use it was gone. So while
+64 MiB or more are outside and three quarters of the card are in use, textures nobody shows leave 256 MiB more free every twelve seconds, 1 GiB more at most
+(an eighth of a smaller card), and take one such step back after ten minutes without any. The log says so each time. Textures that are shown stay as they
+are. `LEVIAK_MAKE_ROOM=0` turns it off. Seen in logs only so far, not measured in the game.
+
+Which memory is outside counts for more than how much. A player's card of 4 GB was some 430 MiB over what Windows gives in fast runs and in slow ones. A card of
+16 GB ran at a steady 30 frames a second for 23 minutes with up to 2.1 GB outside; in the next session 320 to 608 MiB outside took it from 36 to 23 for 12 minutes, until
+the player went to another place. In both players' slow times the same kinds of programs took five times as long and more: the clouds' (`a64f464c`: 0.3 ms, then 1.2 to 2.3), some that gather light
+(`776d835d`: 0.3 ms, then 3.5 to 10.3), and with the larger card also draws into a depth buffer alone (0.4 ms, then 2.3 to 6.8), which read little but the buffers.
+
+Windows ranks what is drawn into by its size, so small pictures are the first of them to go. `LEVIAK_KEEP_ON_CARD=1` puts those of up to 16 MiB before all the rest, `2` those of up to 64 MiB
+and the memory of the engine's buffers, which then gets its rank before it gets its place: heaps of 1 MiB are given back and made anew by the thousand, and one made while the
+card is full may land beside it. On trial, not measured in the game. That the buffers were outside is likely: two players' cards of 16 GB, slow with 256 MiB and more outside, took 2 to 5
+times as long for draws and 2 to 6 times for those into a depth buffer alone, while Ray Reconstruction and the programs that only read pictures hardly changed, and the card
+used a third less power at 98 % busy. The line of the engine's memory says how many heaps were made with the card all but full.
+
+Graphics inside a processor has no memory but the PC's, and all of it would pass for moved out: nothing of this runs there.
+
+Windows does not say what it took. With `LEVIAK_FETCH_BACK=1`, when 192 MiB or more are outside, and 384 MiB of what Windows gives us have been free for ten seconds (whatever
+limit the player set: what is outside counts as the card's all along), all textures of the
 files move into new heaps, one heap of each kind at a time (`Card::fetch_back`). What is outside after that is something else, and only more than that
-starts it again. (Until 3.3 384 MiB of room were enough.) While the card is short of memory no further heap is begun. `LEVIAK_PC_RENDER_FETCH_BACK=0` turns it off. The log says when it begins and what is left; the line of the files' textures and those
+starts it again, five minutes later at the soonest and after the card was nearly full once more (less than 384 MiB left). The first time takes such a moment too: while a player's game started, 400
+to 656 MiB counted as outside with a quarter of the card in use, and hardly any of it came back. The log says when it begins and what is left; the line of the files' textures and those
 about the card's memory say how much is outside now, and the F3 panel shows it as MOVED OUT from 64 MiB on. Not under Wine, which has no
-such counter. That new heaps bring it back is not yet measured in the game.
+such counter.
+
+It is off by itself. The logs of 12 players with v2026.12.27.01, which did it always, have 37 such moves that came to an end. About a third of those in play brought most
+of it back, but the frames afterwards were no shorter (many of those players had a limit of 30 fps, where a gain would not show), and some moves came with a pause of half a second or more. One
+player's frames went from 33 to 65 to 75 ms within a second of a move's beginning, and stayed long for 45 seconds. Four of 62 runs lost an NVIDIA card, two of them in the middle of a move,
+which is about 6 % of the time played. That is no proof that the moves did it, and no fault in them was found.
 
 ## A limit for the card's memory
 
-By itself the renderer goes by what Windows gives the game of the card's memory, and keeps a part of that free (`SHORT`, `RESERVE`). `limit.rs` takes
+By itself the renderer goes by what Windows gives the game of the card's memory, and keeps a part of that free (`SHORT` in `limit.rs`, `RESERVE` in `files.rs`; `LEVIAK_CARD_RESERVE_MB` moves both). `limit.rs` takes
 less than that as the whole: `LEVIAK_CARD_BUDGET_MB`, or the menu's "Video memory limit" while the game runs. Everything that asks how much there is goes
 by it: whether a card counts as a small one (at the start only), when textures of the files are taken away, the figures, the log.
+
+Windows usually gives nine tenths of the card. Where it is under six tenths, other programs hold the rest (one that ran a language model kept 9 of a
+12 GB card), and the game is slow whatever its settings are: `others.rs` says so once, in the log and over the picture.
 
 `LEVIAK_RRB=1` (the menu's "Reverse ReBAR") is for a card that is too small for the textures of the files: when there is no more room, further heaps for
 them are made in the PC's memory, where the card reads them over the bus, instead of taking textures away. Only these textures go there: the card
@@ -516,7 +614,12 @@ only samples them, and they are far more than anything else. As soon as there is
 gives its textures back and they come again into the card. 2 GiB of the PC's memory stay free. The log's line of the files' textures ends with
 "N MiB of heaps beside the card".
 
-It can cost more than it saves: in the one measurement there is (by a contributor, on a card with 8 GB) a drive through the city lost about a quarter of its frames with it. It has not been measured on a Radeon.
+It can cost more than it saves. On an RTX 3060 Ti (8 GB, 7.1 of them for the game; 32 GB in the PC; 2560x1440, DLSS Quality, frame generation 2x) a car drove itself
+through the city for 14 minutes, four times, off, on, on, off: 24.4 and 24.9 frames a second without it, 18.3 and 18.1 with it, and 12 and 14 frames of 100 ms or more
+against 55 and 66. With it 1.1 to 1.4 GiB of the textures lay in the PC's memory and the card was never over what Windows gives; without it, about a fifth of the time.
+
+A player's log from an RTX 3050 Laptop (4 GB, 3.3 of them for the game) shows the same: within a minute all 812 MiB of heaps on the card went outside, and 30 frames a
+second became 23. Turned off while the game runs, it brings nothing back by force: the textures come as there is room, which on a full card is never. To compare, start anew.
 
 F3 names what nobody shows any more and only stays while there is room "KEPT FOR LATER", beside the files' textures. It fills a card up to 1 GiB below what
 Windows gives (one of 24 GB up to 3.3 GiB below), and goes first when anything needs the room; so it does not count where F3 decides whether to write the card's memory in red.
@@ -576,13 +679,20 @@ sides such a change costs the card 2.6 us, with the use named 0.5 us, whatever e
 
 **Where targets and depth rest.** AMD's cards keep them packed, and unpack the whole of one on its way to `COMMON`, which is a layout for every queue.
 On an RX 6600, a target of 2560x1440 that is drawn into and goes home costs 47 us that way, and depth 51 us; by way of `DIRECT_QUEUE_COMMON`, which allows
-the same on the graphics queue alone, 1 to 4 us each. So where all the title does runs on the graphics queue, that is home for targets and depth (`Tex::near`).
-It does with the added recording threads, which switch async compute off (`engine::threads::one_queue`); with the title's own five threads
+the same on the graphics queue alone, 1 to 4 us each. So with AMD's cards, where all the title does runs on the graphics queue, that is home for targets and depth (`Tex::near`). (On an NVIDIA card
+`barriers_cost.rs` shows no difference, so there it is not done by itself.)
+It does with the added recording threads, which switch async compute off (`engine::threads::one_queue`) unless `LEVIAK_PARALLEL_COMPUTE=1` keeps it, with NVIDIA's cards alone; with the title's own five threads
 (`LEVIAK_SUBRENDER_WORKERS=5`) home is `COMMON` for all. What only shaders write, the twins of depth and the files' textures rest in `COMMON` always. Lists
 of ours that say their own barriers (`Recorder::aside`: the upscalers, Ray Reconstruction, the filters of fog and water) get their textures in
 `COMMON`, the one layout the older barriers of AMD's and NVIDIA's libraries can begin with, and give them back in it. Neural rendering and Frame Warp
 are given the title's finished picture in the window's list, which has no tracker: `layouts::lay_open` does it there. Streamline and XeSS are given copies of
-ours, which rest in `COMMON`. `LEVIAK_PC_RENDER_NEAR=0` leaves everything in `COMMON`, to compare the two on a card.
+ours, which rest in `COMMON`. `LEVIAK_PC_RENDER_NEAR=0` leaves everything in `COMMON`, `=1` does it with any maker's card, to compare the two.
+
+**Depth beside a second queue.** `COMMON` allows no test against depth, so the graphics queue takes depth away and back for each run of draws that only test against it. The engine only
+reads there, and lets a program of its compute queue read the same depth meanwhile, without a wait. A texture must not change its layout under a reader, and
+an AMD card unpacks depth in blocks of 8x8 on that way. `LEVIAK_PC_RENDER_NEAR=2` lets depth rest in `DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE` instead (`Rest::Both`), where
+the one tests and both read it: then it only moves when it is written. It is there for the dots in lit water on RX 6000 cards with five recording threads. That
+this is their cause is a guess: nobody has tried it yet on such a card, so it is off. The log warns once if a compute queue writes such depth, for which this layout is no good.
 
 ## The recorder
 
@@ -641,17 +751,21 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
   | started again without Windows' folder | 27.3 s | 158 s |
   | started again without blobs | 118.5 s | 1.3 s |
 * **`ahead.rs`: what was drawn with** is written down in `drawn.bin` when a draw first wants it, and every two minutes which of them were drawn with
-  since. The next start makes them, three quarters of what may stay (below), behind what draws wait for: what was drawn with last first, because that is
+  since. The next start makes them, three quarters of what may stay (below), 15 of 16 on a PC with 32 GB or more, behind what draws wait for: what was drawn with last first, because that is
   where the player goes on.
   (The lists of the last minutes begin so that a version that does not know them passes over them. When there is too much of them, a start writes the
   file anew in the order they say.)
+  What is drawn with for the first time where a player comes into a shop stands together in that list, too. So a draw that has to wait for one of its
+  pipelines has the 64 or 128 beside it made as well (`Beside`, at most once a minute for each piece of the list, and only what is on disk). A draw asks
+  for its pipeline when it needs it, so without this they come one behind the other: 64 of them from disk took 76 ms in the middle of twelve groups and
+  134 at the longest, asked for together 23 and 48 (12-28, the test `what_draws_wait_for_pipelines_that_are_wanted_together`).
 * **`usual.rs`: what runs usually draw with.** What a run draws with for the first time comes from disk in the middle of play, and may stand at the lock
   of Windows' file: up to 976 ms for one in a run of 12-24. But other runs were there before. So a build can carry the names of what those drew with whose
   lists were there (`LEVIAK_NATIVE_USUAL`, sixteen bytes each; the test `the_names_for_a_build` makes the file, what most runs have first), and a
   start makes these, too, behind what this PC drew with and within the same room, as far as they are on disk. Of the last 700 that run met, the
   lists of eight others had 656. To find 5,047 names in the lists takes 0.2 s.
 * **Not all stay.** The driver has 0.3 to 0.5 MB of ordinary memory for a state, none of the card's. The engine's 84,000 are out of the question, and all
-  that was ever drawn with grows with every hour of play. So 4,096 stay at the most, 8,192 on a PC with 32 GB and 16,384 on one with more
+  that was ever drawn with grows with every hour of play. So 4,096 stay at the most, 8,192 on a PC with 32 GB or with 16 GB of which 10 are free as the game starts, and 16,384 on one with more
   (`LEVIAK_PC_RENDER_PIPELINES=<n>`): once a second
   (`Pipelines::turn`, the thread `pc-pipelines`) those nobody wanted for longest go, but none that a draw wanted within the last minute. When a
   draw wants one again it is made from disk, in two thousandths of a second. The driver does not give the memory back to Windows, but takes it for the
@@ -683,6 +797,7 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
     Some older NVIDIA drivers refuse the 32 forms of one program at once, on RTX 30 and 40 cards, at every start: the pass that gathers the light of lamps. The pack
     has those in a second, plain form (MAKING_THE_PACK.md, form 3). When the driver refuses the usual form, that one goes on the list and the plain one is made in
     its place, in the same start; whoever has a driver that takes the usual form never sees the other.
+    For the two isolated grass mesh/pixel pairs, the pack also stores `PACKED` forms (`form = 4`) generated on the player's PC by packing `TEXCOORD1`+`TEXCOORD2` (eight unpacked `f16` halves) into one `i32` constant row and unpacking them in the pixel shader via `attributeAtVertex.i32` + `SV_Barycentrics`. On NVIDIA cards with `BarycentricsSupported` (`LEVIAK_PACKED_GRASS=0`/`1` overrides), lasting pipelines prefer both `PACKED` halves when both are present and match, and fall back to both `USUAL` halves together if the driver refuses or crashes on the packed pipeline (`broken.txt`).
     So that no PC stands still over such a program even once, the process looks at its own memory ten times a second (`filling.rs`). With 16 GB, or with
     half of the PC's while less than an eighth of that is free (or Windows has less than 2 GB left to give), it ends itself with Windows' error for no memory.
     That counts as a crash: what was in hand is made alone, and what takes as much again alone goes on the list. (4,000 pipelines on 14 threads: 1.2 GB at
@@ -701,7 +816,8 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
     some three and a half minutes. In a first session up to the world (12-23) they were 85 % of what was drawn with. What draws has a state besides its
     programs, which only the engine says: that is still compiled when it is first drawn with. Such a step never says that nothing is missing.
   * With less than a minute of one thread's work missing there is no window, unless it takes longer than six seconds. What this PC's own list has (below)
-    is compiled beside the game, a few after each run.
+    is compiled beside the game, a few after each run. What no list had when the engine creates it is made at once, behind what draws wait for, the first 256 of
+    a run (`met.rs`): in a session one of those held a frame up for 442 ms, compiled only when it was drawn with.
   * The window stays until the game's own is in front: otherwise Windows gives the foreground to another program, and the game begins behind that one.
   * `LEVIAK_PC_RENDER_COMPILE=<threads>` (1: all of the processor's but two) starts a process that only does this and ends, by hand as well.
     `LEVIAK_PC_RENDER_PREPARE=0`: the start does not look. `later: <why>` is leviak.exe's: it looked just before, so this start and those the menu
@@ -796,6 +912,23 @@ functions of both kinds of contexts), `shaders/rays.hlsl`.
 * **The engine's arena.** Structures that change each frame lie in one stretch the engine deals out itself; it gets a stretch of the same buffer.
 * **Structures of the game's files** are in the console's format. What we build comes from the geometry the file's record names, at the time the
   engine asks for the copy.
+* **They end up as small as they get.** The builder asks for more than twice what such a structure needs in the end, and says so only when it is built. So the
+  address the engine gets for one is a name: 512 bytes at the beginning of the buffer, with no memory. The structure is built at its full size at the
+  front of the buffer; six frames later its smaller size is known, it is copied to the other end, where those that stay lie together, and six frames after
+  that the list of places says so (the entry behind the name's own). The build of a structure of instances, which goes through that list anyway, puts
+  the place in for the name. One of instances that was built before still names the old place, and the engine goes on reading some that it
+  no longer builds: for hundreds of frames while a world loads, and for the rays of shadows in play. So an old place is kept until each of instances that is
+  in use was built again; one of more than 64 instances that was neither built nor read for 600 frames does not count. One of at most 64
+  instances that was not built for 60 frames is built again by us once something has moved, out of its descriptions, which are kept: into memory of
+  its own, and programs get it when the card is through with it. Else a town that goes by would wait for it. That is so whether it is read or not: after a
+  long pause, in which nothing is built, the first frame reads it at once. If more than 256 MiB wait, the oldest go anyway, and what is older than
+  that shows nothing until it is built again. The log says how many MiB waited at most, and how many did not. Structures that are brought up to date stay as they are.
+  A size, a copy and a new structure of instances count only once their list was handed over (`handed.rs`): of a list that never runs nothing is there,
+  so it is asked for or copied again. Frames count only when the card is through with the lists from before (`ends.rs`). Where there is no memory for the
+  copy the structure stays as it is, rays hit it there, and it is tried again 60 frames later. That is so on AMD's cards, where it was measured; `LEVIAK_PC_RENDER_SMALL_FILES=1` does it on others too, `=0` on none.
+* **What builds work in** (unpacked triangles, the builder's notes) is one buffer of 64 MiB for all recorders of the graphics queue: their lists run one after
+  the other, and each batch of builds waits for all before it. (Until 12-30 each had its own: six, with 192 MiB.) A recorder for a compute queue has its own.
+  If a build needs more, a larger one takes its place, and the old one stays until every list that was given it was sent or thrown away (`handed.rs`).
 * **Packed geometry.** Triangles packed by the console's tool and positions of 8 bytes are unpacked on the card before the build
   (`triangles`, `corners` of `rays.hlsl`).
 * **Corners.** One program (reflections) also looks up where the corners of the triangle lie that a ray hit. Each structure of triangles has them
@@ -805,7 +938,7 @@ functions of both kinds of contexts), `shaders/rays.hlsl`.
   neither carries the flag for this nor asks for a size: the driver may hang.
 * **AMD's cards** (`Rays::may_be_updated`, `at_once`): a structure of instances is always built anew, never brought up to date, and so is one whose
   flag for a smaller copy is another than at its build; both can stop the card for good. On RX 6000 cards at most four builds run beside each other, and
-  nothing of ours beside them.
+  nothing of ours beside them; nor more than four of the copies that bring structures of files to where they stay.
 * **What cannot be built** becomes an empty structure and is counted, so that rays come through.
 * **An entry's address says nothing about which structure it is.** The engine keeps its entries (one a structure) in two pairs of hash tables and
   carries those in use over from one half to the other each frame, so the place an entry stood in belongs to somebody else soon after. What was not
@@ -818,6 +951,11 @@ functions of both kinds of contexts), `shaders/rays.hlsl`.
   (with the other's hardly ever, and then for seconds), while something behind glass came and went from frame to frame. That this list was the
   reason is likely, not proven. One function says how many fit (the tables are made by it as well); it says 16384 for both now. The log's line on
   structures tells how full the lists were (`State::how_full`).
+* **As much room for structures as on the larger console.** The engine also counts how much memory the structures of a frame take, and leaves out what goes
+  past 250 MiB with the smaller console's settings. In an apartment with a view it asked for about 252: two large structures of files took turns, one
+  given back and one built anew nearly every frame, for as long as the player stood there. That took 1.5 ms of the card's time, and 50 MiB more memory
+  than with room for both. Now it is 500 MiB, the engine's own number for the larger console. That is a limit, not memory: only what is dealt
+  out has some. (On the way to the same room up to 327 MiB were asked for.)
 * **Lists of instances are cleaned** all the same, as a guard: a card's builder may never come back from an instance whose address is no structure.
   The build takes a copy of the list, in which `instances` of `rays.hlsl` has struck out (address 0) every instance whose structure is not a
   built one of ours or that lies nowhere. The list of places tells: `all ones` is "no structure here", one less is "a structure without
@@ -878,8 +1016,13 @@ of it is looked at anew from its new place, or the road seen from below would st
 something, as behind the wall beside a door, does not end there but gets the light of the room it goes into. Reflections find in the same directions what is
 where they go. The camera for this is in the constants of the engine's programs.
 
-Where that program did not run, or something it reads is not what we know, the light is put over the picture instead, as before. `probe_light` (on) at off
-does that everywhere, to compare the two.
+Where that program did not run for 60 frames, or something it reads is not what we know, the light is put over the picture instead, as before. `probe_light`
+(on) at off does that everywhere, to compare the two. A frame or a few without answers change nothing: the lists are recorded by several threads, so the one
+that resolves the light may come first, and what no lamp lights went dark at night for as long as that was so. The line of counts says how often it was.
+
+The gathering is the dear part: each of the 160x90 points goes through all cells, and so do up to three other surfaces beside each. Those three
+(`gather_more`) are for the light over the picture alone, so they are only gathered in front of it. The points' own surfaces are always gathered: the air,
+what one sees through, reflections and mirrors read them.
 
 The settings count from the next frame on; their variables are `LEVIAK_AMBIENT`, `LEVIAK_PROBE_NEUTRAL`, `LEVIAK_AMBIENT_AIR`, `LEVIAK_AMBIENT_SPECULAR` and
 `LEVIAK_MIRROR_AMBIENT`, with any number. Water keeps the sky it reflects. The log says once for each program
@@ -891,14 +1034,21 @@ of the line of counts and the engine's light stays.
 
 `smooth.rs`, after PengVIn's filters. Two of the engine's steps make a picture of a few rays a frame and lean on the frames before for the rest. Ours run
 right behind them, over what they wrote, in a list by itself (`Recorder::aside`). Whatever is not as it has to be (a texture that is not found, another
-size or format, a camera that is none) leaves the engine's picture as it is, and the log says once why. Both are off until the player asks (F1) and count
-at once.
+size or format, a camera that is none) leaves the engine's picture as it is, and the log says once why. Fog and smoke is on by default (F1 or
+`LEVIAK_FOG_FILTER=0` turns it off); what water mirrors is off until the player asks (F1). Both count at once.
 
 * **Fog and smoke** (`smooth/fog.rs`, `fog_even.hlsl`). The engine traces one point in four of them in a frame. Where the light in them moves, new points
   and old ones differ in a pattern that comes again every four points. Five points in a row with the shares 1, 2, 2, 2, 1 of 8 have it no more, along rows
-  and then along columns; points far before or behind count for nothing. Only the picture the engine goes on with is changed, not the one it keeps for the
-  next frame. The program is found by its hash: `db967f7b25eba39a` and `e1a4af1d3785a7ab` for the whole picture, `982f3cccd5c04294` for tiles, which runs
-  behind `d9978c76c746d809` (the tiles where something hides part of the fog). For tiles all textures are one entry further in the table.
+  and then along columns; a neighbour whose depth is more than two hundredths of a point's apart counts for nothing, and less than that for less the
+  farther it is, so edges of what stands in the fog (or what hides part of a beam) stay and a beam does not spill onto a person in front of it. Two
+  rounds run: the second evens out what the first leaves in the beams of local lights, which one round left as blocks. Only the picture the engine goes
+  on with is changed, not the one it keeps for the next frame. The program is found by its hash: `db967f7b25eba39a` and `e1a4af1d3785a7ab` for the
+  whole picture, `982f3cccd5c04294` for tiles, which runs behind `d9978c76c746d809` (the tiles where something hides part of the fog). For tiles all
+  textures are one entry further in the table.
+  On cards of the RX 9000 series one point of each block of 8 by 4 that the engine traces comes out too bright and blue: a grid of dots over the fog,
+  the same place of the block on every such card seen. The cause is not known. There the first run holds each point to the least and the most of the
+  sixteen around it half the way to the next dots (8 across, 4 down; one is up to 7.5 by about 4, also while the camera stands), which takes the dots out and leaves beams. It hides the fault,
+  it does not mend it (`LEVIAK_PC_RENDER_FOG_DOTS`).
 * **What water mirrors** (`smooth/water.rs`, `water_gather.hlsl`). The engine sends one ray for each four points of water and blends the frames before over
   them (`9a33a94e28209a2f`). Ours takes for each point the rays around it that fit the slope of its own wave, and its own light of the frames before from
   where that wave was, held to what the rays around it say. The camera of the frame before stands in the engine's constants (at 0x1a0). Two pictures of 8
@@ -906,7 +1056,37 @@ at once.
   (`441c0b3940ddfa2d`); that one is left alone.
 
 What they take of the card at 2560x1440 (`what_the_filters_cost`, a measurement to run by name): 0.04 ms for fog, 0.05 ms for a picture without water, 1.1 ms
-where all of it is water. Neither has been looked at in the game yet.
+where all of it is water. Fog and smoke has been looked at in the game; what water mirrors has not yet.
+
+## Path tracing (experimental)
+
+`path_tracing` (F1, F10 and the launcher; `LEVIAK_PATH_TRACING`), off by itself; `smooth/paths.rs`, `shaders/paths.hlsl`. The matte light surfaces get from
+others, no more: reflections, shadows, lamps and fog stay the engine's.
+
+The engine traces that light from a probe for each 16 by 16 points of the picture and spreads it between them. With `on` one of four points, with `max` every
+point sends a path of its own into the engine's structure for rays in every frame. It ends where the light a surface sends out is known: from the picture of
+the frame before, or from cells of the world that keep what was seen in the last seconds (2^19 of them, 15 cm large nearby). All light is in both, that of
+earlier paths too, so each frame adds a bounce. A cell nobody has seen for 1800 to 5400 frames is not believed any more (the sun goes on, lamps go out). Where neither knows it the path goes on from there, up to four pieces in all. Nobody tells us the material of such a surface: it
+gives half of its light on, and what it lacks is worked out of the engine's own light of the tile. What a path that meets nothing sees is the sky; how bright
+that is, and by how much our light is to be taken, is solved for in each frame out of the engine's own light (least squares over the tiles). So a tile is as bright as the engine has it where
+much is unknown. Then the light is gathered over up to 48 frames and evened out over neighbours of the same surface, and takes the place of the engine's.
+
+The engine has two structures: the near things as they are, and rough shapes of all there is, near things too. Its probes look into the second only from where a
+ray leaves a sphere round the eye (`reach`, a number at byte 1992 of the view's constants), and so do the paths; without that number they leave the second alone. (Traced
+from the surface on, the rough shape of a house stands before the house and takes the sky away.)
+
+It hangs on three programs of the engine's: a trace of its probes (eight forms; it says which structure is this frame's), `34fb51b8a0312e82` (its light is ready: ours
+follows) and `e6d8226a6870f577` (it keeps what the lit surfaces send out). Leaves keep the engine's light, and triangles that are cut out by a texture let half of the rays through.
+
+The engine's light stays, and the menu's row says why, where ray tracing is off or the card has none, where less memory is free than it takes and 384 MiB besides (asked again every ten
+seconds), where a program can't be made (until the next start), where the engine traced no light of its own, and where it has its light ready by another program than that one. It also
+stays, tile by tile, where the engine wrote none at all. A second, smaller picture in the same frame (a phone's, a mirror's) keeps the engine's light too. While RX 7000 cards hold rays back at
+the start (`LEVIAK_PC_RAYS_HOLD_FRAMES`), the engine's probes trace nothing, and so neither do the paths. If the card is lost with it on, the next start has it off, and neural rendering
+with it if that was on.
+
+`paths_tests.rs` has a made-up street whose true light is worked out by brute force, and measures how long the card takes (`what_paths_cost`). For tests in the game:
+`LEVIAK_PC_PATHS_SPLIT=1` leaves the left half of the picture to the engine, `LEVIAK_PC_PATHS_SEGMENTS=1..8` says how many pieces a path has, `LEVIAK_PC_PATHS_STRENGTH=0..1`
+how much of our light there is; `LEVIAK_PC_RENDER_TIMES` has its parts by name. Not looked at in the game yet.
 
 ## Copies
 
@@ -977,14 +1157,55 @@ before, by a lead that follows how early the lists were and how much that varies
 ticks are kept as far apart as the card works on a frame. A frame the card is through with before it is handed over counts as well: left out, the next
 tick waited for one frame too many, and the card stood, again and again. At 2560x1440 (RTX 5070, DLAA, 2x) over the city: 74.0 to 45.7 ms from the tick until the card is
 through, for 38.2 to 36.5 frames of the engine's a second. While Streamline makes the pictures its own sleep is asked. On a card that is not NVIDIA's
-there is no wait, as before.
+there is no wait, as before, unless the player chooses one (below).
+
+With `LEVIAK_PARALLEL_COMPUTE=1` the reckoning is ours always: while Streamline makes the pictures, and while nobody does. Streamline still has the mode on, because
+it generates nothing without it, and its sleep is still called; but the driver behind it is told to hold nobody, so that sleep ends at once. If the
+driver refuses that, the wait stays Streamline's. `boost` rests as long as the wait is ours. At 2560x1440 (RTX 5070, DLSS quality, NVIDIA's 2x) in the city, from the tick until the
+card is through: 36.9 ms without either, 40.5 with parallel compute alone, 38.9 with our wait alone, 34.9 with both; a frame: 23.9, 21.5, 22.2 and 21.0 ms.
+
+### Low latency on AMD's cards
+
+`low_latency` (`LEVIAK_LOW_LATENCY`; off by itself, counts at once) has a tick of the game held back before it reads the pads, at the place where Reflex does it
+on an NVIDIA card (`render/reflex.rs`, `render/low_latency.rs`). One of two sees to how long, never both:
+
+* `antilag2`: **AMD Radeon Anti-Lag 2** (`render/antilag.rs`). The driver itself does it: `AmdExtD3DCreateInterface` of its `amdxc64.dll`, which is already loaded, gives
+  the interface, which is told the mode and then called once before each tick. It needs an RX 5000 or newer and Adrenalin 24.7.1 or newer; without it the row in the menu says so and
+  nothing else happens.
+* `latencyflex`: **LatencyFleX 2** by Tatsuyuki Ishi (`render/latencyflex.rs`, Apache 2.0, changed; an alpha of January 2024). It is told of four stages of a frame: the tick, the
+  thread that draws, the thread that feeds the card, and the card. The slowest of them says how far apart ticks are, and what a frame waited before each stage says by how much
+  the next tick is later or sooner, so that about 2 ms of a queue are left. How long the card worked and how early its lists were is taken from `lead.rs`, not from time stamps around the lists as
+  in the original. No tick is held for longer than 50 ms.
+
+What happens beside them:
+
+| | Anti-Lag 2 | LatencyFleX 2 |
+|---|---|---|
+| Pictures of ours, 2x to 4x (FSR, Leviak FG) | rests: the window shows them at times of ours. On the engine before this one the driver, told which are generated, held each tick for 188 ms (RX 9070 XT). `LEVIAK_ANTILAG_WITH_FG=1` has it run there, with the two calls AMD asks for, to measure it | runs: it sees the engine's own frames only |
+| XeSS makes pictures | rests, for XeLL holds the ticks; with `LEVIAK_PC_XELL_SLEEP=0` as well | rests; with `LEVIAK_PC_XELL_SLEEP=0` it runs, for XeLL holds nobody then |
+| Reflex is on (NVIDIA) | rests | rests |
+| A limit of frames | the driver's own affair | ticks are as far apart as the limit says, and a frame is built 5 to 10 ms before its turn |
+| VSync | AMD says nothing of it | no gain: what waits for the screen is not in its reckoning |
+| A menu, a load, another window in front | the driver's own affair | after half a second without a tick it begins anew, and holds nobody until it knows something |
+| The card is lost | it is not called any more | nobody is held any more |
+| It goes wrong | five waits in a row over 60 ms (or over two frames at the limit), or 60 refused calls, and it is left alone until it is chosen anew; the menu and the log say so | more than 16 frames on their way: it begins anew |
+
+Its author says of LatencyFleX that the card is used a little less (about 95 %) and that small stutters may come. The log has a line "low latency: ..." beside Reflex's: how long it
+takes from a tick's beginning until the card is through with its frame, by how much that is less or more than before, how long ticks were held, and how long the card stood. "Before" is measured: when one is chosen
+from `off`, nobody holds the first 120 ticks. (It is of that moment and that place; at a start with the option on, of the first frames of the game. To compare, choose `off` and then one again, in play.) None of this was seen in the game yet. On a hidden window (RX 9060 XT, some 11 ms of the
+card's work a frame, 1,500 frames each time, other programs on the card now and then), half the frames took less than 35 to 40 ms from the tick until the card was through with neither, 18 to 20 with Anti-Lag 2 and
+25 to 27 with LatencyFleX 2; how many frames came differed more between two rounds with neither than between one and the other. Anti-Lag 2 needs a while when it is first switched on: in one run of 360 frames it took longer than with neither. The test `latencyflex_makes_the_way_from_the_pad_shorter_and_costs_few_frames` plays it through without a card;
+`low_latency_on_this_card` (by name) does with one.
 
 What the player wants of the finished picture stands in `laid.rs`, and the same draw does it. `exposure` multiplies the light of the engine's picture, on a
 screen in HDR in nits, on another one with a gamma of 2.2; the interface and the panels stay as they are. `color_temperature` multiplies
 red and blue of the same light, one up and one down, so that grey stays as bright as it was. `hud_scale` and `hud_placement` are for the radar: the
 lower left corner of the interface's picture (a fifth of its width, a quarter of its height) is laid down larger, smaller or further left than the rest.
 A menu may have something in that corner, so this is done only while the engine draws into the texture its radar has for itself. On a picture wider than
-the interface, that lies in the middle in its own shape. At 3840x2160 the interface has no picture of its own, and neither option does anything.
+the interface, that lies in the middle in its own shape. At 3840x2160 the interface has no picture of its own, and neither option does anything, unless Frame Warp
+or frame generation was on at the start: then it gets one there too, for 64 MiB of the card's memory (`settings::load`), and neither Frame Warp nor the generated pictures move it. Only those two decide that. With both off, everything
+else that wants the interface apart from the scene still gets both in one picture at this size: DLSS 5, and `LEVIAK_HDR_PAPER_WHITE`,
+which then does not reach the interface.
 
 On an output wider than 16:9 the interface's picture is as wide as the output (`engine/budget.rs`: 7680x2160 for 5120x1440, 64 MiB more on the card), and
 `engine/wide_interface.rs` has the engine use all of it. Until then what stands beside something in the world was too close to the middle: the engine works
@@ -1013,6 +1234,8 @@ programs of 5 ms each, or of `HUSTLER_DLSSG_LONG`. On an NVIDIA card at 6x with 
 | 10 ms | 0.0 to 17.6 ms, a third | 4.7 to 10.0 ms, one in twelve |
 
 The log says it every ten seconds (`even.rs`), and for how many pictures the card was not through when their time came.
+Whether what is seen moves evenly from each picture to the next is another matter: some rows of them are compared now and then (`steps.rs`), and the
+log says how much of the change comes with each. 33, 33, 34 is even at 3x; 50, 1, 49 are two made pictures that are nearly alike.
 
 ### Frame generation through Streamline
 
@@ -1027,6 +1250,9 @@ start on. It is settled once, before the card is opened, because Streamline has 
 * `streamline`: tried on any NVIDIA card. `darner`: ours, and nothing of Streamline is loaded.
 * An RTX 20 or 30 has it only with the row "MFG Unlocker" on and that mod's own file (`mods.rs`), which is loaded before Streamline.
 * Turned on in F1 after a start without it, frame generation is ours until the next start.
+
+When the engine makes its pictures anew (another resolution or quality of the upscaler, and many other settings, in the same size too), it goes off with all it
+has and comes when the world has been calm for three seconds, as at the start: NVIDIA wants it off meanwhile, and with it on some players lost the card then.
 
 The queue for graphics is then the one behind Streamline's, and the window has four buffers, made by its factory. Before each present it is told the frame's
 constants (camera, jitter, scale of the movements) and given depth, movements and the picture without interface and panels, if there are any over it. Reflex and its
@@ -1059,18 +1285,19 @@ the program has in it and writes beside itself. `LEVIAK_DLSS5_DIRECT=0` leaves t
 
 ### Panels
 
-`src/panels/`: how the game runs, in a corner of the picture (F9: how fast, all of it, off), what limits it and what helps (F2), and the player's settings (F1, or F10). Nothing of a panel is
-`src/panels/`: how the game runs, in a corner of the picture (F3: all of it or nothing; F9: one line, all of it, off), and the player's settings (F1, or F10). Nothing of a panel is
+`src/panels/`: how the game runs, in a corner of the picture (F9: how fast, what one looks at most, all of it, off), what limits it and what helps (F2), and the player's settings (F1, or F10). Nothing of a panel is
+`src/panels/`: how the game runs, in a corner of the picture (F3: all of it or nothing; F9: one line, what one looks at most, all of it, off), and the player's settings (F1, or F10). Nothing of a panel is
 drawn by the card but the panel itself: a thread of ours works out what it says (`page.rs`), Windows' own drawing makes a picture of it in ordinary
 memory (`paint.rs`), and the present lays that over the frame, texel for texel, from memory the card reads directly. A panel is painted anew when
 something on it changes, the figures twice a second at most. While none is open, that is a look at one number a frame, and the thread sleeps.
 
-The figures look as Darner's do (`panels/overlay/`). They come from the frames' times, from `render/figures.rs` (what the renderer counts, the card's
-memory by what it is for, what the picture is made with) and from Windows. The bar "HELD UP" is what `render/slow.rs` notes, for each frame and all threads
+Every size of the figures, and the frame rate at the top (F4), is drawn with the canvas, letters and colours of the menu (`panels/overlay/draw.rs` on
+`f1/overlay/dfont.rs`), on a ground one sees through. They come from the frames' times, from `render/figures.rs` (what the renderer counts, the card's
+memory by what it is for, what the picture is made with) and from Windows. The bar "Held up" is what `render/slow.rs` notes, for each frame and all threads
 together, so it is no part of the frame's time as Darner's bar of phases is. Not shown, since nothing here knows it: the milliseconds the card was busy,
-what a frame copied, the card's temperature. `LEVIAK_PANEL_CORNER` (`top-left`, `top-right`, `bottom-left`, `bottom-right`; else `panel_side`),
-`LEVIAK_PANEL_OPACITY` and `LEVIAK_PANEL_COLOR` (the one line's shade), `LEVIAK_PANEL_SMALL_DETAIL=0` (only how fast), `LEVIAK_PANEL_SEE` (percent one sees through
-the whole one's ground), `LEVIAK_UI_PCT` (its scale), and `LEVIAK_PANEL_<part>=0` for `FPS`, `GAME`, `PICTURE`, `GPU`, `MEMORY`, `CPU`, `SPECS`, `GRAPHS`
+what a frame copied, the card's temperature. `LEVIAK_PANEL_CORNER` (`top-left`, `top-center`, `top-right`, `bottom-left`, `bottom-center`, `bottom-right`; else `panel_side`),
+`LEVIAK_PANEL_OPACITY` and `LEVIAK_PANEL_COLOR` (the ground), `LEVIAK_PANEL_SMALL_DETAIL=0` (only how fast), `LEVIAK_PANEL_SEE` (percent one sees through
+the whole one's ground, if not as much as through the others), `LEVIAK_UI_PCT` (its scale), and `LEVIAK_PANEL_<part>=0` for `FPS`, `GAME`, `PICTURE`, `GPU`, `MEMORY`, `CPU`, `SPECS`, `GRAPHS`
 (`COST=1`: what the panel costs) are Darner's options; `overlay::set` changes them while the game runs, by the names in Darner's menu.
 
 The keys come from the window (`panels::message`, before the input side sees them), pads are read by the thread while the menu is open, and the game
@@ -1083,7 +1310,7 @@ memory given by its address alone has no length the card could hold them to: the
 
 A frame has two to three thousand dispatches. In a few places, most of all where many people stand together, it has ten to seventeen thousand, and then the
 card takes a third longer. After a frame with 6,000 and more the next one is looked at (`many.rs`), at most once in 1,800 frames and 40 times in a run: "very
-many dispatches: 16715 in a frame, of 212 programs: 8210x cs=<program> (4 groups each), ..." with the eight programs that have the most.
+many dispatches: 16715 in a frame, of 212 programs: 8210x cs=<program> (4 groups each), ..." with the forty programs that have the most.
 
 ## Long frames
 
@@ -1095,10 +1322,11 @@ was of each kind. All threads count together, so it can be more than the frame t
 
 A frame of the world over 50 ms has a line at once, `long frame <n>`: the longest wait of each kind and how many there were, what is left unexplained
 when the usual time and the longest of all are taken away, the card's memory against its budget, and how much the driver's own threads work (they compile
-again what it learnt: `LEVIAK_PC_RENDER_LEARN=0`). Then what the PC did meanwhile: the longest of the engine's last ticks and how much of it its thread was
+again what it learnt). Then what the PC did meanwhile: the longest of the engine's last ticks and how much of it its thread was
 at work (`tick.rs`), and (`meanwhile.rs`) how many processors this program and all others had, the pages Windows put in place for it and what it read. Many
 pages at once mean memory that was taken away or is new; a tick mostly not at work waited for somebody. `compiling programs`: a pipeline that was not on disk; `programs from disk that stood still`: Windows'
-lock; `lines for the log`: the many lines every 300 frames.
+lock; `lines for the log`: the many lines every 300 frames; `waiting for the textures' books`: a thread had to wait for another one that had them, for
+example while textures nobody shows were let go (`files.rs`, `trim`).
 
 If next to nothing is there, the engine itself was slow. `LEVIAK_PC_RENDER_LOOKS=1` shows with what (`render/looks.rs`): a thread waits for the next picture,
 and when that is late it looks at the stacks of all threads, every eight milliseconds until the picture is there. Each is stopped for some microseconds
@@ -1112,7 +1340,22 @@ compiled behind our back while the game ran.)
 Nothing slow happens under a lock that every draw needs: textures of the engine's are made outside the book's lock and only entered under it (two threads
 may make the same one at once; the first in stays), and each of the engine's shared tables has a lock of its own while it is written (`engine/tables.rs`).
 
+### Too many groups
+
+Direct3D promises 65,535 groups an axis for one dispatch. The program that prepares the particles of a view (`186de5778eb555c8`) has numbers nobody read a bound for, and
+in another port two cards were lost in it during explosions; whether the numbers were at fault there is a guess. The seven that trace the sorted rays of reflections
+can come to more at large sizes. With `LEVIAK_PC_RENDER_GROUPS=1` the numbers of all their dispatches are read back (`groups.rs`). One of more than 65,535 groups on an
+axis, or of more than 2^20 together, is a line of its own, "too many groups", with the three numbers (the first 64 of a program), and the regular lines say how
+many there were and which was the largest. The picture and the numbers stay as they are. The card copies the numbers in front of the dispatch, and what it wrote is read too when it
+was lost, so the log can still name them then.
+
 ## Looking at it
+
+* A bug bundle (Ctrl+F12, `bundle.rs`) takes one frame without waiting for the card. The next call of DLSS or FSR copies colour, depth and motion vectors before
+  it and the output behind it, into memory the processor reads, in the same list. The first present after that list has gone to the card copies the engine's
+  picture before the panels are drawn on it (with generated pictures: the picture the generator is given). After 8 presents it goes without the upscaler. The
+  bundle's thread polls the fences, then maps and converts. A list that never goes to the card, or a lost device, is a note in the bundle. With nothing asked
+  for, a present and a submission each read one flag.
 
 * Every `LEVIAK_PC_RENDER_EVERY` frames (300) each part writes a line of counts. What was refused, and why, is in the first and the last line.
 * F2, F9 and the menu say how busy the card is: the driver's word, or how much of a usual frame the graphics queue worked on our lists (`work.rs`),
@@ -1123,6 +1366,7 @@ may make the same one at once; the first in stays), and each of the engine's sha
   3,600th never came.
   `=0`: never.
 * "the card worked 28.3 ms for a frame" in the regular lines (`work.rs`): with a limit of the frame rate, a card that needs longer and longer shows in nothing else.
+* "between lists it stood 5.1 ms (38.2 at once) ..." behind that: how long the graphics queue stood for a frame, and the longest at once. "with no list there": it was given its work late. "behind a word of the engine's", "behind memory": it had to wait for the processor's word, or for memory and what was written there. "with a list there and nothing of ours to wait for": something else had the card (generated pictures, the driver, Windows, other programs).
 * `shot` also writes `<shot>-list.txt`: each draw and dispatch with its programs and what was bound, the order the lists ran in (`RAN`) and what was
   left out (`LEFT OUT`). `t2.5=` is entry 5 of the table in slot 2; `n2.5=` one a program takes by its number alone.
 * `LEVIAK_PC_RENDER_LOOK=<hash>+<hash>` with a `shot`: `<shot>-look.txt` says from where in the engine such a program was called (`called from`), and has
@@ -1135,7 +1379,8 @@ may make the same one at once; the first in stays), and each of the engine's sha
 * `LEVIAK_D3D12_DRED=1` (by itself in the one start after a lost card, where a frame takes the card about a fifth longer, without the slow look at ray lists, not under Wine, where the record stays empty and each draw takes four times as long; `0`: never): when the card is lost, the host's failure line says which command of which of our lists it was at, by name (an indirect one with the size the card read for it), and what other list (the window's, Streamline's) it stopped in (`crash.rs`:
   a marker in front of every draw, dispatch and build), and the address it could not read, if it kept one, with what lies there and what went
   lately. (Windows' system log has the driver's own record beside it, source `nvlddmkm`: the same `ESR` address in two losses is the same
-  instruction.) With it the lists of instances are also gone through on the processor, slowly, and the first bad instance of each kind is
+  instruction. Each start writes what is there of the last three days into the log, "Windows' list of events: ...", so the start after a lost card
+  has it. The times are UTC.) With it the lists of instances are also gone through on the processor, slowly, and the first bad instance of each kind is
   written down.
 * The scene runner's `shot` also asks for a contact sheet (`sheet.rs`): `<shot>-targets1.bmp` and on, every texture we draw into in a tile of 320 x
   180 with its number, and `<shot>-targets.txt` with size, format, least, greatest and mean value and texels that are no numbers. The first
@@ -1143,7 +1388,9 @@ may make the same one at once; the first in stays), and each of the engine's sha
 
 * Scenes (`docs/scenes/test-spot.txt`): `camera X Y Z PITCH HEADING` takes the picture from a camera of the scene's own, so that two builds or
   this renderer and the old path can be compared texel by texel; `ready S` waits until every pipeline asked for is made. The title's idle camera is
-  kept away while a scene runs (the player takes a step too small to see now and then), and time is not stopped while the title saves.
+  kept away while a scene runs (the player takes a step too small to see now and then), and time is not stopped while the title saves. Without a
+  scene the same step runs for whoever asks for it with `LEVIAK_IDLE_CAMERA=1` (off by default: the idle camera is the title's own behaviour for an
+  idle player). The keeper holds back while the player is in a menu, a cutscene, without a ped, or while a scene runs.
 * **Pads, keys and mouse always reach the title, in a test too.** Whoever sits there can take over: from the first touch to ten seconds after the
   last the scene lets go of its camera, of time and of the player, and the title does not end before a minute without a touch. The log has `the
   player takes the controls` and `has left the controls`; what is measured or pictured in between is not compared.
@@ -1156,11 +1403,11 @@ may make the same one at once; the first in stays), and each of the engine's sha
 |---|---|
 | `LEVIAK_PC_RENDER_PACK=<file>` | the finished programs, with the list of the engine's pipelines beside them (`.pipelines`); without it `render.pack` beside the program |
 | `LEVIAK_PC_RENDER_COMPILE=<threads>` | compiles every pipeline that is not kept yet, and ends; the title does not run |
+| `LEVIAK_PC_RENDER_START_MOST=0` | a start makes three quarters of the pipelines that may stay on a PC with 32 GB or more too, not 15 of 16 |
+| `LEVIAK_PC_RENDER_MET_AHEAD=0` | a pipeline that no list has is compiled when a draw wants it, not when the engine creates it |
 | `LEVIAK_PC_RENDER_PREPARE=0` | the start does not look whether pipelines are missing, and compiles none before play |
 | `LEVIAK_PC_RENDER_KEEP=0` | compiled pipelines are neither kept nor used from disk |
 | `LEVIAK_PC_RENDER_PIPELINES=<n>` | so many pipeline states stay at the most, whatever memory the PC has (few of them: a test of taking away and making again) |
-| `LEVIAK_CARD_BUDGET_MB=<n>` | the game takes no more of the card's memory than this (4096, 6144, 8192, 10240, 12288) |
-| `LEVIAK_PC_RENDER_GATHER=old` | textures of the files move together as until version 3.3; `0`: never |
 | `LEVIAK_PC_RENDER_IDLE_BESIDE=0` | pictures nobody writes stay on a full card |
 | `LEVIAK_PC_RENDER_OVER_BESIDE=0` | pictures that are surely over with stay on a full card |
 | `LEVIAK_PC_RENDER_ONE_BENCH=0` | each of the eight that record builds of ray structures has a buffer of its own for them to work in |
@@ -1169,36 +1416,60 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `LEVIAK_PC_RENDER_KEPT_LEAST=0` | they may have to go altogether, and give way for longer, as until LeVIak 0.2.2 |
 | `LEVIAK_PC_FILES_AGAIN=0` | every texture of the files is made anew; without this one that nobody has any more is the next of its shape for three seconds (`files_spares.rs`; the log's line about the files counts them) |
 | `LEVIAK_PC_FILES_SIZES=0` | the driver is asked for the bytes of a texture each time one is made, not once for each shape |
-| `LEVIAK_PC_RENDER_FETCH_BACK=0` | what Windows moved out is not brought back |
 | `LEVIAK_PC_RENDER_KEPT_MINUTES=<n>` | so long textures nobody shows stay on a card that is more than half full (15); `0`: as long as there is room, as until 3.3 |
 | `LEVIAK_PC_RENDER_RANKS=0` | the engine's buffers and the files' textures count as until 3.3 when Windows moves memory out |
+| `LEVIAK_CARD_RESERVE_MB=<n>` | so much of what Windows gives the game of the card stays free before its memory counts as short (768 to 4096; without it 768), and textures nobody shows leave as much more |
+| `LEVIAK_CARD_BUDGET_MB=<n>` | the game takes no more of the card's memory than this (4096 to 22528; F1 has a step about 1 GB below what a card of 6, 8, 10, 12, 16, 20 or 24 GB has) |
 | `LEVIAK_RRB=1` | textures of the files that the card has no room for lie in the PC's memory |
 | `LEVIAK_PIPELINE_RELEASE=0` | no pipeline state is taken away while the game runs, however many there are |
-| `LEVIAK_FOG_FILTER=1` | the pattern in fog and smoke is evened out (`smooth/fog.rs`) |
+| `LEVIAK_FOG_FILTER=0` | the pattern in fog and smoke is left as the engine makes it (`smooth/fog.rs`; on by default) |
 | `LEVIAK_WATER_FILTER=1` | what water mirrors is gathered from its rays (`smooth/water.rs`) |
+| `LEVIAK_GLASS_COLOR=1` | the beer bottles whose material lacks what its glass takes from light get those numbers and are brown (`glass.rs`) |
 | `LEVIAK_WHAT_LIMITS_FPS=1` | the panel that says what limits the frames (F2) is there from the start |
-| `LEVIAK_PC_RENDER_LEARN=0` | tells the driver every second that what it learnt about the programs is of no use any more, so that it compiles none again beside the game (`driver.rs`) |
+| `LEVIAK_PC_RENDER_DRAIN=<programs>[:n]` | mesh draws of these programs (16 digits each, commas between them, or `all`) go one after another, or `n` at once: for a card that hangs in a long run of them (`drain.rs`) |
+| `LEVIAK_PC_RENDER_FOG_DOTS=1`, `=0` | with the fog and smoke filter on: lone dots in the fog are taken out on every card, or on none. Without it: on cards of the RX 9000 series only |
+| `LEVIAK_PC_RENDER_RAW_KEEPS=screen,earlier,bright,glass` | with Ray Reconstruction: which of these stay as the engine has them, one or more, to find where a fault comes from: rays of screen space, earlier frames, samples as they are, without our work on how bright they are, and how many rays glass gets (`rr/filters.rs`, `rr/energy.rs`) |
+| `LEVIAK_SUN_SHADOWS_FAR=1` | the sun's shadows from the shadow maps reach about 160 metres with ray tracing on, too, and not 40. Without ray tracing they always do |
+| `LEVIAK_PC_RENDER_LEARN=0` | tells the driver every second that what it learnt about the programs is of no use any more. It does not stop the driver's own threads: on an RTX 2070 Super they worked as much as before (`driver.rs`) |
+| `LEVIAK_PC_RENDER_BEHIND=2` | in play the driver's own background threads get a rank just below the game's and are kept to a few processors; `1`: only the processors. Without it they are left alone (being measured: `driver.rs`) |
 | `LEVIAK_PC_SCALE=<0.2 to 1>` | how much of the output's width and height the title draws itself under its own upscaler (`scale.rs`). Its own is two thirds: 1706x960 for 2560x1440. 1 draws every pixel |
+| `LEVIAK_PC_RENDER_GROUPS=1` | the log says how many groups the particles and the sorted rays of reflections ask for ("Too many groups") |
 | `LEVIAK_PC_RENDER_GPU_UPLOAD=0` | Windows is taken not to have heaps of the card's that the processor writes, to try those of NVIDIA's driver (`LEVIAK_CVV=1`), or copies in their place |
+| `LEVIAK_PC_RENDER_GPU_UPLOAD=buffers` | only buffers are written into the card's memory in place, the frames' data lies beside it: tells which of the two a wrong picture comes from |
 | `LEVIAK_VSYNC=1` | every present waits for the screen's refresh (as `sync_interval`) |
 | `LEVIAK_NO_TEARING=1` | presents are left to the desktop, which shows them with the refresh; pictures of Streamline's frame generation wait for the refresh, where it says that they can |
 | `LEVIAK_PERF_OVERLAY=simple`, `=full` | the figures (F3, F9) are there from the start |
-| `LEVIAK_ANISO=<0 to 16>`, `LEVIAK_ANISO_ALL=0` | samples for surfaces seen at a slant (16); only where the engine's sampler asks for several itself |
+| `LEVIAK_ANISO=<0 to 16>`, `LEVIAK_ANISO_ALL=0` | samples for surfaces seen at a slant (16); only where the engine's sampler asks for several itself. The paint of cars with a pattern never takes more than the engine asks for (`samplers.rs`, `DESCRIBED`) |
 | `LEVIAK_PC_RENDER_WAIT=0` | a draw whose pipeline is not made yet is left out instead of waiting up to 5 s |
 | `LEVIAK_PC_RENDER_RAYS=0` | no structures for rays are built: all are empty |
-| `LEVIAK_PC_RENDER_NEAR=0` | targets and depth rest in `COMMON` with every number of recording threads ("Where targets and depth rest"), to compare |
+| `LEVIAK_PC_RENDER_HAIR=softer`, `=game` | F1's row "Hair": strands a pixel and a half wide at least with DLSS, or two pixels wide and blurred, as the title has them. Without it (`fine`): one pixel where DLSS makes the picture, and no blur close by (`render/hair.rs`) |
+| `LEVIAK_PC_RENDER_SMALL_FILES=1`, `=0` | structures for rays of the game's files are copied to a place of their real size also on cards that are not AMD's, or on none. Without it: on AMD's |
+| `LEVIAK_PC_RENDER_NEAR=0`, `=1` | targets and depth rest in `COMMON` also with AMD's cards, or in the graphics queue's own layout with any card ("Where targets and depth rest"), to compare; `=2`: beside a second queue, depth rests where both queues read it ("Depth beside a second queue") |
 | `LEVIAK_PC_RENDER_TIMES=1`, `=2`, `=0` | the card's clock for all frames, or for none (else a few of every 3,600) |
 | `LEVIAK_PC_RENDER_TIMES_NAMED=<n>` | how many kinds of work it names (36, and 14 kinds of draws) |
 | `LEVIAK_ROWS_BESIDE=0` | the graphics queue itself takes what the title's processor reads over the bus, not a queue beside it |
 | `LEVIAK_PC_RENDER_TOP_BUILD=1` | a trial: structures of instances are built as the engine asks (fast to build), not to be traced fast |
+| `LEVIAK_PC_RENDER_RAYS_ANEW=1` | a trial: structures of geometry are built anew where the engine has them brought up to date, but for those made smaller. An update brings back no triangle that had no place when its structure was built; costs time on the card |
 | `LEVIAK_CACHED_LASTING_WATCH=0` | the lasting data is copied whole every frame instead of sending only the 4 KiB pages Windows' `MEM_WRITE_WATCH` saw written |
 | `LEVIAK_CACHED_LASTING_DIFF=1` | the lasting data is sent to the card only where it changed, not whole every frame (to compare) |
 | `LEVIAK_PC_RENDER_CACHED_CHECK=1` | looks for what the engine wrote into memory it shares with the card and never said it is done with (slow) |
 | `LEVIAK_PC_RENDER_LOOK=<hash>+<hash>+rays` | with a `shot`: what these programs were given, word by word, what they wrote, and all that rays can hit |
 | `LEVIAK_D3D12_DEBUG=1` | the debug layer of Direct3D (very slow) |
-| `LEVIAK_PC_KILL_BY_DEPTH=1` | RX 7000 cards: pixel programs leave pixels out by their depth, not by `discard` (off since 3.4.1: black skin) |
+| `LEVIAK_PC_KILL_BY_DEPTH` | RX 7000 cards: 20 pixel programs that stopped such cards, or are like those, leave pixels out by their depth, not by `discard`. `0`: none; hashes with commas between them: those as well; `all`: every program, as in 3.4 (black skin, to compare) (`by_depth.rs`) |
+| `LEVIAK_PC_PLANTS_IN_TURN` | the plants a car throws up in a field (mesh program `b09233175cb86373`) are drawn one after the other: by itself on RX 7000 cards; `0` never, `1` on any card (`in_turn.rs`) |
+| `LEVIAK_PC_WATER_FULL_RECORD` | `0`: water's reflections traced at full size are put together by the record of the half size, as before, which has no group then (`recorder/water.rs`) |
+| `LEVIAK_SHADER_WATER_RAY_CHECK` | `0` where the pack is made: ten reads of what water mirrors take light no ray wrote, as in the title (`leviak-shader` `emit/by_hash.rs`, `RAY_CHECKED_TAPS`) |
+| `LEVIAK_PC_LENS_PREPASS` | `0`: on AMD's cards the pass before car lamps' lenses (3f1c61d954b46f31) is left out, to see whether lamps stop to glitter; drawn by itself (`pipelines.rs`) |
+| `LEVIAK_PC_RAYS_EMPTY_HOLDS_ONE` | `0`: the structure for rays with nothing in it is empty on AMD's cards too, `1`: on every card it holds one triangle far off the map; by itself on AMD's (`rays.rs`) |
+| `LEVIAK_PC_EXPOSURE_WAIT` | `0`: what adds up the exposure's histograms does not wait for what clears them, as in the title (`recorder.rs`) |
+| `LEVIAK_LOW_LATENCY` | `off`, `antilag2`, `latencyflex`: what holds ticks back on AMD's cards, in place of the row `low_latency` ("Low latency on AMD's cards") |
+| `LEVIAK_ANTILAG_WITH_FG` | `1`: Anti-Lag 2 runs beside pictures of ours too, and is told which are generated (`antilag.rs`). To measure it; else it rests there |
+| `LEVIAK_PC_XELL_SLEEP` | `0`: on AMD's cards no tick waits for XeLL while XeSS makes frames; its mode and markers stay (`xess.rs`). To measure hitches |
+| `LEVIAK_PC_RAYS_HOLD_FRAMES` | how many frames nothing traces rays from the first one that would on, once in a run: 60 by itself on RX 7000 cards, 0 on others (`rays.rs`, `Hold`) |
+| `LEVIAK_EXACT_REPLACEMENTS` | `0`, where the pack is made and where the game runs: on AMD's cards our own programs that ask whether a number is none are compiled with the `fast` flag, as for the others; by itself without it (`-Gis`), so that AMD's compiler cannot take the question out (`crates/leviak-pack/build.rs`, `guarded`; `renewed.rs`, `GUARDED`) |
+| `LEVIAK_PC_COPY_BARRIERS` | `0`: lists on queues that only copy have no barriers and end instead, `1`: they have; by itself none in those of the files' textures on AMD's cards (`copy_barriers.rs`) |
 | `LEVIAK_PC_CABLES_WIDE=1` | RX 7000 cards: the overhead cables are drawn with conservative rasterization again |
-| `LEVIAK_PC_EMPTY_DRAWS=0` | a draw of the title's whose pass has no pipeline ends the game again |
+| `LEVIAK_PC_EMPTY_DRAWS=0` | a draw of the title's whose pass has no pipeline ends the game again, and so does a body whose height is worked out without the object a number is taken from (`+0x2021665`) |
 | `LEVIAK_PC_TITLE_FAULTS=0` | the title's known faults (`title_faults.rs`: an object another thread took away between the question and the use, a set that is full) end the game again; names with commas between them (`kind,ground`) leave those alone |
 | `LEVIAK_PC_BATCH_FILL=0` | the lists of batches are filled through a mask again, some forty steps of an AMD processor for eight numbers (`in_place.rs`, as the five below) |
 | `LEVIAK_PC_SOUND_FLAGS=0` | two flags of a sound are read with `insertq` again, which Intel's processors lack |
@@ -1218,6 +1489,11 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `LEVIAK_PC_RENDER_LATE_FILES=<ms>` | every texture of the files comes so much later (to find work that does not wait for one) |
 | `LEVIAK_PC_RENDER_LATE_FRAMES=<ms>` | the data of every frame is copied so much later (to find work that does not wait for it) |
 | `LEVIAK_PC_RENDER_LOOKS=1` | while a long frame goes on, the log gets the stacks of all threads ("Long frames") |
+| `LEVIAK_PC_RENDER_KEEP_HEAPS=0` (or `1`) | heaps of the files' textures are emptied and given back under Wine too, as in Windows (`1`: they stay in Windows as well). For a full card on Linux; a card was lost there after it once, so it is for tests |
+| `LEVIAK_PC_RENDER_BUFFER_HEAP=4` (or `1`) | the buffers' memory comes in heaps of that many MiB, not 1 (4 under Wine and on cards that are not NVIDIA's). For a card that is slow with many small ones |
+| `LEVIAK_PC_RENDER_WINE_LIMIT=1` | under Wine, vkd3d-proton keeps its limit for the card's memory the processor writes to (a sixteenth of all); without it Darner adds `no_upload_hvv` to `VKD3D_CONFIG` before the first device (`wine.rs`) |
+| `LEVIAK_PC_RENDER_WINE_SYNC=0` | under Wine, the card's queues do not wait for texture copies that are done, as Vulkan asks for (`wine.rs`, `queues_in_step`), and a texture is seen at once, also by lists that are under way, in the place of only when lists go out (`views.rs`, `later`); `1`: on Windows too |
+| `LEVIAK_PC_RENDER_TEXTURE_HEAP=8` (or `16`) | the files' larger textures lie in heaps of that many MiB, not 32 ("The files' textures") |
 | `LEVIAK_PC_RENDER_WATCH=<width>x<height>x<format>` | logs every call, in every frame, that writes a texture of this size and format of the card's |
 
 ## Its neighbours
@@ -1235,7 +1511,7 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `pictures.rs` | pictures of the window for whoever asks |
 | `libraries.rs` | what the game asks of the console's graphics libraries: the device, sizes of structures, the few that have a meaning here |
 | `driver_profile.rs` | NVIDIA's profile for the program: room for all of its shaders; how busy the card is |
-| `driver_room.rs` | the start's question for that room, as only an administrator may change it: once (`nv-heap-declined` in Darner's folder; again if nobody answered), and the game begins again after a yes; `LEVIAK_NV_HEAP_OFFER=0`: never |
+| `driver_room.rs` | the start's question for that room, as only an administrator may change it: once (`nv-heap-declined` in Darner's folder; again if nobody answered), and the game begins again after a yes; `LEVIAK_NV_HEAP_OFFER=0`: never. A smaller size the player chose in F1 (`nv-heap-chosen`) is left alone |
 | `src/panels/` | what of ours lies over a picture |
 
 ## Upscalers
@@ -1245,11 +1521,11 @@ list of ours where they stand.
 
 | Setting | Environment | What it does |
 |---|---|---|
-| `upscaler` | `LEVIAK_UPSCALER` | `dlss`, `fsr`, or `off` for the engine's own (then `LEVIAK_PC_SCALE` says how large it draws). Not set: DLSS where the card has it, else FSR where its library is there, else the engine's own. `LEVIAK_UPSCALER=off` loads nothing of NVIDIA's or AMD's at all |
-| `upscaler_mode` | `LEVIAK_UPSCALER_SCALE` | how much of the output's width and height is drawn: `quality` (two thirds) if not set |
+| `upscaler` | `LEVIAK_UPSCALER` | `dlss`, `fsr`, `xess`, or `off` for the engine's own (then `LEVIAK_PC_SCALE` says how large it draws). Not set: DLSS where the card has it, else FSR where its library is there, else the engine's own. `LEVIAK_UPSCALER=off` loads nothing of NVIDIA's, AMD's or Intel's at all |
+| `upscaler_mode` | `LEVIAK_UPSCALER_SCALE` | how much of the output's width and height is drawn: if not set `native` (all of it, DLAA) with DLSS and `quality` (two thirds) with FSR and XeSS |
 | `ray_reconstruction` | `LEVIAK_RR` | DLSS takes the noise out of traced light too (`rr.rs`): `off` if not set |
 | `rr_preset` | `LEVIAK_RR_PRESET` | the model for that, a letter: the library's own choice if not set |
-| `rr_raw` | `LEVIAK_RR_RAW` | from the next start, with that: the five programs behind the reflections in their raw forms (`render.raw.pack`: random numbers of its own for every pixel and frame, no ray left out), and the picture cleaned for the library (`rr/light.rs`): `off` if not set |
+| `rr_raw` | `LEVIAK_RR_RAW` | from the next start, with that: the four programs behind the reflections in their raw forms (`render.raw.pack`: random numbers of its own for every pixel and frame, no ray left out), and the picture cleaned for the library (`rr/light.rs`): `off` if not set |
 | `dlss_preset` | `LEVIAK_DLSS_PRESET` | DLSS's model, a letter: M if not set, and K at the full size |
 | `fsr4_int8` | `LEVIAK_FSR4_INT8` | from the next start: FSR with the player's `amd_fidelityfx_upscaler_dx12.dll` in `fsr4-int8` in the Darner folder (`LEVIAK_HOME`, else `%LOCALAPPDATA%\darner`), in a copy of AMD's folder, whichever of those below that is |
 | `upscaler_sharpening` | `LEVIAK_SHARPENING` | how much the picture is sharpened after it (`sharpen.rs`), 0 to 1: 0.2 if not set. Nothing with the engine's own |
@@ -1262,6 +1538,12 @@ targets anew; the log says `upscaler: from now on ...` when it did. `LEVIAK_DLSS
 the folders it passed by, or, where there is none, all it looked in. AMD's library records with the older kind of barriers, so what it reads leaves home for
 `SHADER_RESOURCE` and what it writes for `UNORDERED_ACCESS`, and all of it is at home again behind it. (With `LEVIAK_FSR_PATH` and `HUSTLER_D3D_DEBUG=1` a test has AMD's library do that
 under Direct3D's debug layer: no complaint on an NVIDIA card. FSR 4, which wants a card of AMD's, was not tested so.) FSR sharpens by itself, with the same strength.
+
+`upscaler = xess` (`xess_scaled.rs`) has Intel's `libxess.dll` do it, from the first folder with it: the one `LEVIAK_XESS_PATH` names, `xess` beside the program or
+`leviak.exe`, and the one `darner get-xess` fills. It is never taken unasked, and not loaded before it is chosen. A context is made at the first picture for its size and for
+what the engine gives (exposure, a mask); the setting is that whose range holds the size and lies nearest. XeSS takes nothing under a third of the output, so for it sizes are
+rounded up to whole tiles of 16 pixels (for the others to the nearest; all of the output is all of it). Is it refused, DLSS or the engine's own does it until the next start. With `LEVIAK_XESS_PATH` tests have Intel's library take every size F1
+offers and make a picture larger: on an NVIDIA card a square lies where it was, and is softer with the jitter turned round.
 
 Ray Reconstruction wants `nvngx_dlssd.dll` beside `nvngx_dlss.dll`. Older fetches of `darner get-dlss` lack it; the driver may have models of its own instead. If the
 library has none and no folder has the file, the log and F1 say that it is missing. It needs the surfaces' colours, normals and roughness, how far mirrored light
@@ -1289,7 +1571,16 @@ What the model gets besides, each found by a program of the engine's and each by
   model sees it. Right behind them each point with a ray gets its own sample. Only with the engine's filters off. The log: `glass and water mirror by each
   point's own ray`, or `stays blurred` and why.
 * **Glass** (`rr/glass.rs`, `rr_glass.hlsl`): where the engine lays glass over the picture, the guides say how the glass mirrors, how it is turned, how rough it
-  is and how far its mirrored light went, in place of what lies behind it. The log: `knows of glass`.
+  is and how far its mirrored light went, in place of what lies behind it. The log: `knows of glass`. `LEVIAK_RR_GLASS_GUIDES=0` leaves them out.
+  Open: ribbed glass flickers at the edges of its ribs with Ray Reconstruction. In a player's clip with the camera still 2.3 % of a door's panes change by more
+  than two steps of 255 a picture, against 0.02 % without it; raw reflections make no difference. That these guides do it, as the way ribs face changes from
+  point to point, is a guess: the switch is there to find out.
+* **All rays of glass** (`rr/filters.rs`): the engine's step that leaves rays out (`03e3e26783a5799b`) keeps between one and four of each four rays of glass, by the
+  angle it is seen at, the fewest straight on, and others in each frame. Its own filters fill in the rest; without them a pane holds together only
+  while it stands still in the picture. In a player's clip up to a third of the points of a door's pane were dark while the camera turned, and none with raw
+  reflections, which keep every ray of everything. The numbers it goes by for glass are read from memory of ours, so that it keeps all of those; surfaces and
+  water stay as they were. The log: `no ray of glass is left out`. `LEVIAK_PC_RENDER_RAW_KEEPS=glass` leaves it to the engine. More rays where there is much
+  glass: what that costs is not measured, and nobody has yet seen the game run with it.
 * **How far mirrored light went** (`guides.hlsl`): with a ray for each pixel, one that left the scene counts as far away, and a point the engine left out for its
   budget takes the distance of a neighbour on the same surface. Without that both would move as the mirror itself does, and be smeared as the camera turns.
 * **How mirrored light moves** (`rr/motion.rs`, `rr_motion.hlsl`): where the mirrored thing was in the picture before, from how far the light went and both
@@ -1300,10 +1591,11 @@ What the model gets besides, each found by a program of the engine's and each by
 * **Light under skin** (`rr/skin.rs`, `rr_skin.hlsl`): the engine lays its scattering over the lit picture in draws of their own. How bright the picture is
   is measured before the first and behind the last of them, and the difference goes to DLSS. `LEVIAK_RR_SSS_GUIDE=0` leaves it out. The log: `knows of skin`.
   Nobody has yet seen the game run with it.
-* **Raw reflections** (`rr_raw`, "Beer RR", off by default; from larp-more-better and VODKA). Five programs run in another form while the engine's filters are off
+  With a mirror in view its picture gets the same draws in every frame. Each picture has its own guide, which goes once it was not written for five seconds.
+* **Raw reflections** (`rr_raw`, "Beer RR", off by default; from larp-more-better and VODKA). Four programs run in another form while the engine's filters are off
   (`rr::raw`): the three that begin rays take their two random numbers from a hash of the pixel and the frame in place of a table of 128 by 128 that repeats
-  (`leviak-shader`, `emit/lower/raw_rays.rs`), the one that leaves rays out for the budget keeps all of them, and the one that says which points get a ray takes
-  those that are certain in place of a moving pattern (`leviak-pack`, `build.rs`). They bind what the usual ones bind. `leviak.exe` makes them into
+  (`leviak-shader`, `emit/lower/raw_rays.rs`), and the one that leaves rays out for the budget keeps all of them. The one that says which points take the light probes in place of a ray (`f0c91b4d2578f5bf`)
+  stays as it is: its moving pattern keeps worn wood, leather and metal from breaking into flakes with a hard edge. The four bind what the usual ones bind. `leviak.exe` makes them into
   `render.raw.pack` at the first start with both rows on, within seconds; `render.pack` stays. With them go twenty-one programs of the light
   (`emit/lower/raw_light.rs`). The engine's filters average its random places over many frames; without them the darkest corners and small shadows move by themselves,
   because a pixel draws from the same few places again and again. In the raw form the light's probes look at the 64 places of their tile one after another, sixteen
@@ -1326,6 +1618,21 @@ those programs a place to write to, which is nought now, and hand it to DLSS.
 `frame_generation` (`LEVIAK_FRAME_GENERATION`) says how many there are to each of the engine's frames, `frame_generator` (`LEVIAK_FRAME_GENERATOR`) who makes
 them. Both count while the game runs.
 
+In F10 and F1 it is one row: off, 2x, 3x, 4x. 3x and 4x are Leviak FG's alone, so choosing them puts it in `frame_generator`; who made the 2x until then is noted
+in `frame_generator_2x` and comes back with 2x or off. That row, "Who makes 2x", is in the view with everything, and stands still at 3x and 4x. The launcher writes
+the same three lines by the same rules (`leviak-game`'s `generation.rs`; `generation_table.txt` beside it was printed by the launcher's own function, and tests hold the
+engine against it):
+
+| The player chooses | `frame_generation` | `frame_generator` | `frame_generator_2x` |
+|---|---|---|---|
+| off or 2x | that | what the note says if it is `leviak` and there is one; else it stays | `none` if there was a note |
+| 3x or 4x, and it was not `leviak` | that | `leviak` | what it was: `fsr`, `xess` or `default` |
+| 3x or 4x, and it was `leviak` with 2x or off | that | `leviak` | `leviak` |
+| 3x to 4x, or back | that | `leviak` | stays |
+
+Without a note `leviak` is the player's own choice (a file of 3.4.1 with it, say) and stays at 2x. A note beside another generator is an old one and counts for nothing. A
+file with 3x or 4x and another generator makes 2x, and the row says so.
+
 | | `dlss` | `fsr` | `xess` | `leviak` |
 |---|---|---|---|---|
 | Made by | `nvngx_dlssg.dll`, looked for where DLSS's libraries are (`dlssg.rs`) | `amd_fidelityfx_framegeneration_dx12.dll` beside AMD's other two, in the folder those are taken from (`fsr_generated.rs`) | `libxess_fg.dll` with `libxell.dll`: `LEVIAK_XESS_PATH`, `xess` beside the program or `leviak.exe`, or what `darner get-xess` fetches (`xess.rs`) | Leviak FG, programs of our own: no files (`leviak_fg.rs`, `shaders/leviak_fg.hlsl`) |
@@ -1337,7 +1644,8 @@ the reason in the log; the other goes on only if none was named. A size a librar
 
 * Depth, movements and camera are gathered where the engine calls DLSS or FSR to make its picture as large as the screen; it does not matter which of the two. With
   `upscaler = off` the engine calls neither, so there is nothing to make pictures of: none are made, and the menu says why.
-* The interface is laid over each picture afterwards and does not go through a generator. At 3840x2160 the engine draws it into the picture: there it does.
+* The interface is laid over each picture afterwards and does not go through a generator. At 3840x2160 the engine draws it into the picture unless frame generation (or Frame Warp) was on at the
+  start; turned on while the game runs, it takes the interface along until the next start, and its row in F1 says that a restart is due.
 * The window shows them at even steps by a thread of ours, for both alike, unless Streamline makes DLSS's (`streamline.rs`). AMD's own swap chain and its pacing are not used.
 * With `frame_generator = fsr` at the start Streamline is not begun: the window would be its own. Changed to that while Streamline runs, it counts from the next start.
 * On a screen in HDR FSR is told that the picture is in PQ, up to 10000 nits.
@@ -1363,14 +1671,21 @@ first after a pause, with black beside it too, that it can be chosen and left, a
 
 ### Leviak FG
 
-`frame_generator = leviak`, only by name. Once a frame: the picture's light at half its size and at an eighth, each place's movement and distance (the nearest of
+`frame_generator = leviak`, by name or with 3x and 4x. Once a frame: the picture's light at half its size and at an eighth, each place's movement and distance (the nearest of
 nine), movements looked for by blocks of 16 pixels where the engine's do not fit, and for each place the one that fits. Once a picture, at any part of the way:
 every place goes to where it is by then and the nearest wins; what nobody comes to is what is behind, found by the camera and the distances of the picture
 before; each of the two pictures counts only where it shows the place; the colours are taken by Catmull-Rom. A mark that lies still in the picture (letters, a
 sight) stays. A camera that jumps, turns by more than half of what it sees or zooms leaves nothing between, nor do two pictures most of whose blocks are nowhere
 in the other. It rests while another window is in front. If it fails eight times in a row it is left alone until the next start, and the game goes on without.
 
-`LEVIAK_PC_FG_OFF=<names>` leaves parts out: `flow`, `occlusion`, `fill`, `still`, `sharp`, `cuts`. `shaders/leviak_fg.sh` compiles the programs. The tests
+With few frames things go far from one to the next, and not in straight lines at an even pace: a camera that turns or goes ahead has every place where the
+camera of that moment sees it (`curve`; what goes along with the camera, as one's own car does, stays where it is on the screen), blocks are looked for up
+to a tenth of the picture away, and a shadow on the ground changes at once where the car above it has come to, not a little everywhere (`shade`). An AMD
+card lets the window's queue in only between the engine's calls. If one in ten of the pictures comes right behind the one before with 3x or 4x, the engine's
+lists go to the card three at a time (`generate::lists_at_once`), which costs a little; if it is a quarter of them even then, 4x goes on as 3x
+(`generate::crowded`). The log says both.
+
+`LEVIAK_PC_FG_OFF=<names>` leaves parts out: `flow`, `occlusion`, `fill`, `still`, `sharp`, `cuts`, `curve`, `shade`. `shaders/leviak_fg.sh` compiles the programs. The tests
 (`leviak_fg_tests.rs`) hold what it makes against the picture of that moment, beside AMD's where `LEVIAK_FSR_PATH` names its folder; `what_it_costs` says the
 milliseconds, `HUSTLER_DLSSG=leviak` tries it with a window.
 
@@ -1388,17 +1703,19 @@ then. The player's own `nvngx_latewarp.dll`, version 310, does it; it is looked 
 * `frame_warp_reach` (`LEVIAK_FRAME_WARP_MAX_DEG`) is the most a picture is turned, 1.9 degrees if not set: from 2 on NVIDIA's library works another way, which can
   leave holes.
 * `warp_edges.hlsl` lays 96 mirrored pixels around the picture, so that the strip a turn brings into view shows something.
-* The interface and the panels are laid over it afterwards and stay where they are. At 3840x2160 the engine draws its interface into the picture: there it turns too.
+* The interface and the panels are laid over it afterwards and stay where they are. At 3840x2160 the engine draws its interface into the picture, unless Frame Warp or frame generation was on at the
+  start; turned on while the game runs, it turns the interface too until the next start, and its row in F1 says that a restart is due.
 * With DLSS frame generation the engine's picture is turned before the others are made from it, only about the eye, and `warp_field.hlsl` writes for DLSS where
   everything went. If DLSS refuses that, pictures of that size are not turned any more. Streamline is told the same. With FSR's nothing is turned.
+  On an RTX 20 or 30 an add-on makes DLSS's pictures: it is not told (with one of them the pictures were full of squares), and with Streamline nothing is turned there.
 
-`LEVIAK_FRAME_WARP_...`, for trying: `WITH_FG=0` (not with generated pictures), `FG_FIELD=0` (DLSS is not told), `EDGE_PAD=<0 to 256>`, `ORBIT` and `PITCH` (the
+`LEVIAK_FRAME_WARP_...`, for trying: `WITH_FG=0` (not with generated pictures), `FG_FIELD=0` (DLSS is not told; `1`: on an RTX 20 or 30 too), `EDGE_PAD=<0 to 256>`, `ORBIT` and `PITCH` (the
 camera behind a person moves as it turns), `INPUT_DELAY_MS`, `TRACE=1` (every turn in the log). The log says `Frame Warp: turns the pictures now` at the
 first one, and with the figures how many there were and how it stands. Nobody has yet seen the game run with it.
 
 ## Not done yet
 
-* XeSS as the upscaler. Its frame generation is there; in the game it has been tried on one NVIDIA card (2x, no HDR), and on none of AMD's or Intel's.
+* XeSS: neither the upscaler nor frame generation on a card of AMD's or Intel's. The upscaler was not tried in the game. Its frame generation: in the game it has been tried on one NVIDIA card (2x, no HDR), and on none of AMD's or Intel's.
 * Frame generation through Streamline has not been seen in the game yet.
 * HDR and Reflex are there, but only their parts are tested: nobody has yet seen the game run with them.
 * What Darner tells Ray Reconstruction besides: smudges of glass, colours before what is seen through.

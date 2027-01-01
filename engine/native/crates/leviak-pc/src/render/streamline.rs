@@ -460,9 +460,15 @@ unsafe extern "C" fn says(kind: u32, text: *const c_char) {
     }
     // (Unhappy, it says the same with every frame.)
     let n = SAID.fetch_add(1, Relaxed);
-    if n < 200 || n.is_multiple_of(1000) {
+    if is_told(n, &text) {
         tracing::warn!(target: "streamline", "{text}");
     }
+}
+
+/// Whether the log has its complaint `n` too. (That it waited half a second always: else a feature that fails with every frame uses up the room, and nothing tells
+/// what the freezes later on were.)
+fn is_told(n: u64, text: &str) -> bool {
+    n < 200 || n.is_multiple_of(1000) || text.contains(GAVE_UP_WAITING)
 }
 
 /// Loads it and asks whether it can on the card with this number.
@@ -766,6 +772,26 @@ impl Calm {
     }
 }
 
+/// The width, height and format of a frame's depth and movements ([`Copies::of`]).
+type Of = [(u64, u32, i32); 2];
+
+/// What the engine's pictures were at the last present: how often it had begun with its upscaler ([`super::dlss::begun`]), and the sizes of the
+/// textures pictures are made of. (Not of the part that is drawn: that may change with each frame.)
+#[derive(Default)]
+struct Pictures {
+    begun: Option<usize>,
+    of: Option<Of>,
+}
+
+impl Pictures {
+    /// Whether they are others now. Many settings have them made anew in the same size. `of`: none for a frame without any.
+    fn change(&mut self, begun: usize, of: Option<Of>) -> bool {
+        let anew = self.begun.replace(begun).is_some_and(|before| before != begun);
+        let other = of.is_some_and(|of| self.of.replace(of).is_some_and(|before| before != of));
+        anew || other
+    }
+}
+
 /// (A test's window has no load before it.)
 fn at_once() -> bool {
     #[cfg(test)]
@@ -774,7 +800,8 @@ fn at_once() -> bool {
     false
 }
 
-fn in_foreground() -> bool {
+/// The window in front is the game's.
+pub(super) fn in_foreground() -> bool {
     #[cfg(test)]
     if tests::IN_FRONT.load(Relaxed) {
         return true;
@@ -863,6 +890,7 @@ impl Fewer {
 
 struct State {
     focus: Focus,
+    pictures: Pictures,
     calm: Calm,
     on: bool,
     generated: u32,
@@ -893,6 +921,7 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State {
     focus: Focus { held: false, returns: false },
+    pictures: Pictures { begun: None, of: None },
     calm: Calm { first: None, last: None, since: None, over: false },
     on: false,
     generated: 0,
@@ -1006,6 +1035,11 @@ pub(super) fn before_present(shows: &Shows) {
     if s.presents == u64::from(ENOUGH) {
         tries(|t| t.starts = 0);
     }
+    // (NVIDIA wants it off while the resolution changes. Left on, it had a frame of up to two seconds and the upscaler's new start in the middle of its
+    // work, and after some of those the card did not come back.)
+    if s.pictures.change(super::dlss::begun(), shows.inputs.map(|i| i.copies.of)) && !at_once() {
+        s.begin_anew(f, shows.size);
+    }
     let rests = wanted > 0 && s.focus.holds(in_foreground());
     let earlier = s.earlier.take();
     // (A menu, a film, a load: there is nothing to make pictures of, and nothing is wrong.)
@@ -1095,6 +1129,17 @@ impl State {
         (self.troubles >= enough).then(|| format!("{enough} frames one after the other without its pictures, the last: {}", held(&TROUBLE)))
     }
 
+    /// The engine makes its pictures anew: it goes off with all it has for the old ones, and comes when the world has been calm for a while, as at
+    /// the start. (What was tagged for the last presents stays kept: they may still be at it.)
+    fn begin_anew(&mut self, f: &Functions, size: [u32; 2]) {
+        if self.on || self.retained {
+            let code = self.set(f, 0, false, size);
+            tracing::info!("Streamline: frame generation off, the engine makes its pictures anew ({})", abi::result_name(code));
+        }
+        (self.on, self.generated, self.retained, self.earlier) = (false, 0, false, None);
+        self.calm = Calm::default();
+    }
+
     fn set(&mut self, f: &Functions, count: u32, retain: bool, size: [u32; 2]) -> i32 {
         let mut options = abi::DlssgOptions::new(if count > 0 { abi::DLSSG_ON } else { abi::DLSSG_OFF });
         options.num_frames_to_generate = count.max(1);
@@ -1117,7 +1162,7 @@ impl State {
             self.most.number = if code == abi::RESULT_OK { said.num_frames_to_generate_max.clamp(1, generate::MOST) } else { 1 };
             MOST.store(self.most.number, Relaxed);
             self.can_wait = code == abi::RESULT_OK && said.is_vsync_support_available == abi::TRUE;
-            tracing::info!("Streamline: it makes up to {} pictures to a frame here, which {} wait for the screen's refresh ({})", self.most.number, if self.can_wait { "can" } else { "cannot" }, abi::result_name(code));
+            tracing::info!("Streamline: it makes up to {} pictures for each of the engine's here, which {} wait for the screen's refresh ({})", self.most.number, if self.can_wait { "can" } else { "cannot" }, abi::result_name(code));
             if first {
                 tries(|t| t.pictures += 1);
             }

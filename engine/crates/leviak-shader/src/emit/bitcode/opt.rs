@@ -148,7 +148,7 @@ pub const DEFAULT: u32 = ALL & !MORE & !LICM & !GUARDS;
 
 mod guards;
 mod lean;
-mod more;
+pub(crate) mod more;
 
 /// `LEVIAK_LICM_CBUF`: which loop-invariant reads leave loops from blocks that run
 /// conditionally ([`Module::can_hoist`]): 1 (the default) constant buffer rows at constant
@@ -739,6 +739,10 @@ impl Module {
     /// side of a branch on `xor i1 c, true`, with [`FOLD`] every branch is on the plain
     /// condition, before the passes and again after them (a merge can leave a new negation).
     pub(crate) fn optimise_for(&mut self, passes: u32, wave32: bool, amd: bool) {
+        self.pending_ped_search = amd
+            && passes & (FACTS | FOLD) == (FACTS | FOLD)
+            && crate::emit::by_hash::current_hash() == crate::emit::PED_VELOCITY
+            && crate::emit::for_rdna3();
         let plain = amd && passes & FOLD != 0;
         if plain {
             self.branch_on_plain_conditions();
@@ -746,6 +750,21 @@ impl Module {
         self.optimise_in(passes, wave32);
         if plain && self.branch_on_plain_conditions() && passes & DEAD != 0 {
             self.optimise_in(DEAD, wave32);
+        }
+    }
+
+    /// The pack's own clean-up ([`lean`]) behind [`Self::optimise_for`]; `narrow` with what it does to addresses and wrapped sums, `skips` as in
+    /// [`Self::optimise_lean`]. It leaves new negations on branches, so on AMD's (`amd`) every branch is put on the plain condition once more.
+    pub(crate) fn clean_up_for(&mut self, skips: bool, narrow: bool, amd: bool) {
+        self.optimise_lean(u32::MAX, skips);
+        self.lean_divide();
+        if narrow {
+            self.drop_idle_wraps();
+            self.share_address_bounds();
+            self.lean_wraps_as_max();
+        }
+        if amd && self.branch_on_plain_conditions() {
+            self.optimise_in(DEAD, false);
         }
     }
 
@@ -1726,8 +1745,112 @@ impl Module {
     }
 
     /// [`FOLD`], [`REUSE`], [`FACTS`], [`LOADS`] and [`FIXED`]: one walk over the
-    /// dominator tree. Returns whether anything changed.
+    /// dominator tree. Returns whether anything changed. In one program for RX 7000 cards,
+    /// [`Self::fold_ped_search`] behind it, before the branches on constants are taken out.
     fn merge(&mut self, passes: u32, effects: &[Effect]) -> bool {
+        let changed = self.merge_values(passes, effects);
+        if self.pending_ped_search && self.fold_ped_search() {
+            self.pending_ped_search = false;
+            return true;
+        }
+        changed
+    }
+
+    /// From larp-amd's PR 1366 by Triv89, commit 076c3ea0 (GPL-3.0-or-later; LeagueRaINi's
+    /// PR 1026, by way of vodka and hodenbaer's 44b30536), brought to LeVIak by `test`
+    /// (pull request 869).
+    ///
+    /// The console's program asks `count == 0` before each of its two searches for a record.
+    /// The translation joins the first search's "none" (-1) on the way around it with what it
+    /// found, asks whether the join is -1, and on the "found" side asks `count == 0` again.
+    /// There AMD's compiler for RX 7000 cards takes the wrong side (RX 7900 XTX, driver
+    /// 32.0.32029.2010, and Radeon GPU Analyzer, by LeagueRaINi): every lane leaves, no vertex
+    /// is written, and the rays meet broken shapes.
+    ///
+    /// A record that is not -1 came out of the first search, so the count was not 0: the
+    /// repeated question gets that answer. Nothing else changes. The way around the search
+    /// stays an edge of the join: without it [`REUSE`] could hand code behind the search a
+    /// handle made inside its loop, which some lanes have left by then.
+    fn fold_ped_search(&mut self) -> bool {
+        if self.blocks.is_empty() {
+            return false;
+        }
+        let tree = self.dominator_tree();
+        // `value == k` or `value != k`: the value, and whether it is the first.
+        let compare = |test: V, k: u32| {
+            let V::Inst(i) = test else { return None };
+            let Op::Cmp(op, a, b) = self.insts[i as usize].op else { return None };
+            if !matches!(op, pred::EQ | pred::NE) {
+                return None;
+            }
+            let constant = Some((32, u64::from(k)));
+            if self.int_k(a) == constant {
+                Some((b, op == pred::EQ))
+            } else if self.int_k(b) == constant {
+                Some((a, op == pred::EQ))
+            } else {
+                None
+            }
+        };
+        let missing = |v: V| self.int_k(v) == Some((32, u64::from(u32::MAX)));
+        for &join in &tree.order {
+            // The question whether the join is "none", and the side where it is not.
+            let Some(Term::CondBr(test, yes, no)) = self.blocks[join].term else { continue };
+            let Some((V::Inst(phi), equal)) = compare(test, u32::MAX) else { continue };
+            let found = if equal { no } else { yes };
+            if yes == no || found == 0 || tree.preds[found][..] != [join] || !self.blocks[join].phis.contains(&phi) {
+                continue;
+            }
+            // One value for each edge into the join, "none" among them.
+            let Op::Phi(incoming) = &self.insts[phi as usize].op else { continue };
+            let preds = &tree.preds[join];
+            if !incoming.iter().any(|&(v, _)| missing(v))
+                || incoming.len() != preds.len()
+                || incoming.iter().any(|&(_, from)| !preds.contains(&from))
+                || preds.iter().any(|p| !incoming.iter().any(|(_, from)| from == p))
+            {
+                continue;
+            }
+            // The lowest block above every edge that can bring a record. (All are reached, as said above.)
+            let Some(mut arm) = incoming.iter().filter(|&&(v, _)| !missing(v)).map(|&(_, from)| from).reduce(|mut a, mut b| {
+                while a != b {
+                    if tree.depth[a] >= tree.depth[b] {
+                        a = tree.idom[a];
+                    } else {
+                        b = tree.idom[b];
+                    }
+                }
+                a
+            }) else {
+                continue;
+            };
+            // It, or one above it, is the side of `count == 0` where the count is not 0; and
+            // behind the "found" side the same condition is asked again.
+            while arm != 0 {
+                if let [first] = tree.preds[arm][..]
+                    && dominates(&tree.idom, first, join)
+                    && !dominates(&tree.idom, arm, join)
+                    && let Some(Term::CondBr(c, t, f)) = self.blocks[first].term
+                    && t != f
+                    && let Some((V::Inst(_), empty)) = compare(c, 0)
+                    && arm == (if empty { f } else { t })
+                    && let Some((again, t, f)) = tree.order.iter().find_map(|&b| match self.blocks[b].term {
+                        Some(Term::CondBr(test, t, f)) if test == c && t != f && dominates(&tree.idom, found, b) => Some((b, t, f)),
+                        _ => None,
+                    })
+                {
+                    let known = self.bool(!empty);
+                    self.blocks[again].term = Some(Term::CondBr(known, t, f));
+                    return true;
+                }
+                arm = tree.idom[arm];
+            }
+        }
+        false
+    }
+
+    /// [`Self::merge`] of every program.
+    fn merge_values(&mut self, passes: u32, effects: &[Effect]) -> bool {
         if self.blocks.is_empty() {
             return false;
         }
@@ -3954,6 +4077,34 @@ mod tests {
         }
     }
 
+    /// The clean-up shortens `select c, false, true` to a negation, behind the pass that takes those off the branches. In the title's
+    /// `CS_ShadowTileClassify` (`9991e29feaa26e3e`) an RX 6600's driver then took the wrong side: no sunlight anywhere.
+    #[test]
+    fn amd_branches_are_on_the_plain_condition_behind_the_clean_up_too() {
+        let branch = |amd: bool| {
+            let mut s = crate::emit::shader::Shader::new(false);
+            let (b, i32t, void) = (s.entry, s.t.i32, s.t.void);
+            let uav = s.root_uav_handle(0);
+            let zero = s.m.i32(0);
+            let x = s.op(b, "threadId.i32", Attr::ReadNone, i32t, 93, &[zero]);
+            let cond = s.m.cmp(b, pred::NE, x, zero);
+            let (yes, no) = (s.m.bool(true), s.m.bool(false));
+            let not = s.m.select(b, cond, no, yes);
+            let [held, other] = [(); 2].map(|_| s.m.new_block());
+            s.m.terminate(b, Term::CondBr(not, other, held));
+            for (block, value) in [(held, 7), (other, 9)] {
+                let (at, v, u, mask, align) = (s.m.i32(0), s.m.i32(value), s.m.undef(i32t), s.m.i8(1), s.m.i32(4));
+                s.op(block, "rawBufferStore.i32", Attr::NoUnwind, void, 140, &[uav, at, u, v, u, u, u, mask, align]);
+                s.m.terminate(block, Term::Ret);
+            }
+            s.m.clean_up_for(true, true, amd);
+            let Some(Term::CondBr(c, t, f)) = s.m.blocks[b].term else { panic!("no branch") };
+            (s.m.negated(c).is_some(), (t, f) == (held, other), (t, f) == (other, held))
+        };
+        assert_eq!(branch(false), (true, false, true), "another host's keeps the negation");
+        assert_eq!(branch(true), (false, true, false));
+    }
+
     #[test]
     fn optimise_is_idempotent_with_cfg_simplification() {
         // The default passes: the extra ones ([`MORE`]) run once after the rounds, and what
@@ -4809,5 +4960,123 @@ mod tests {
             );
             k.m.write();
         }
+    }
+}
+
+/// [`Module::fold_ped_search`]. The cut down program is from larp-amd's PR 1366 (GPL-3.0-or-later), by way of pull request 869.
+#[cfg(test)]
+mod ped_search_tests {
+    use super::more::tests::{Kit, kit, run};
+    use super::*;
+    use crate::emit::by_hash::enter_hash;
+    use crate::emit::{PED_VELOCITY, Radeon, TEST_RADEON};
+
+    /// `dd24ff46af3ae6ee`'s two searches, cut down. `count == 0` goes around the first with
+    /// "none" (-1); the join is asked whether it is -1; the "found" side asks `count == 0`
+    /// again (or, without `same`, something else) and does its work where it is not. Returns
+    /// the module and its blocks: around the search, "found", the work.
+    fn searches(same: bool) -> (Module, [usize; 3]) {
+        let Kit { mut m, b: entry, writes, .. } = kit();
+        let i32t = m.int(32);
+        let input_ty = m.func_ty(i32t, vec![i32t, i32t]);
+        let input = m.function("dx.op.loadInput.i32", input_ty, Some(Attr::ReadNone), false);
+        let [around, search, join, body, around_second, work, exit] = [(); 7].map(|_| m.new_block());
+        let [zero, one, seven, none] = [0, 1, 7, u32::MAX].map(|k| m.i32(k));
+        let count = m.call(entry, input, vec![zero, zero]);
+        let empty = m.cmp(entry, pred::EQ, count, zero);
+        m.terminate(entry, Term::CondBr(empty, around, search));
+        m.terminate(around, Term::Br(join));
+        let hit = m.bin(search, Bin::Add, count, one);
+        m.terminate(search, Term::Br(join));
+        let record = m.phi(join, i32t);
+        m.set_phi(record, vec![(none, around), (hit, search)]);
+        let some = m.cmp(join, pred::NE, none, record);
+        m.terminate(join, Term::CondBr(some, body, exit));
+        let again = if same { empty } else { m.cmp(body, pred::EQ, count, seven) };
+        m.call(body, writes, vec![one, record]);
+        m.terminate(body, Term::CondBr(again, around_second, work));
+        m.call(around_second, writes, vec![seven, seven]);
+        m.terminate(around_second, Term::Br(exit));
+        m.call(work, writes, vec![zero, count]);
+        m.terminate(work, Term::Br(exit));
+        m.terminate(exit, Term::Ret);
+        (m, [around, body, work])
+    }
+
+    /// The counts worth trying: none, some, one whose record is 0, one whose record is -1.
+    const COUNTS: [u32; 6] = [0, 1, 6, 7, u32::MAX, u32::MAX - 1];
+
+    /// The branches of `m` that are reached.
+    fn branches(m: &Module) -> usize {
+        let reached = m.reached();
+        (0..m.blocks.len()).filter(|&b| reached[b] && matches!(m.blocks[b].term, Some(Term::CondBr(..)))).count()
+    }
+
+    #[test]
+    fn the_repeated_question_alone_gets_its_answer_and_the_right_one() {
+        let (mut m, [around, body, work]) = searches(true);
+        let before: Vec<_> = m.blocks.iter().map(|b| format!("{:?}", b.term.map(|t| successors(Some(t)).to_vec()))).collect();
+        let Some(Term::CondBr(_, _, right)) = m.blocks[body].term else { panic!("no question") };
+        assert_eq!(right, work);
+        assert!(m.fold_ped_search());
+        let Some(Term::CondBr(known, _, to)) = m.blocks[body].term else { panic!("no question") };
+        assert_eq!((m.int_k(known), to), (Some((1, 0)), work), "the count is not 0: the work");
+        assert!(matches!(m.blocks[around].term, Some(Term::Br(_))), "the way around the first search stays");
+        let after: Vec<_> = m.blocks.iter().map(|b| format!("{:?}", b.term.map(|t| successors(Some(t)).to_vec()))).collect();
+        assert_eq!(before, after, "no edge changes");
+        for count in COUNTS {
+            assert_eq!(run(&m, &[count]), run(&searches(true).0, &[count]), "{count}");
+        }
+        assert!(!m.fold_ped_search(), "once");
+    }
+
+    #[test]
+    fn what_is_not_proven_stays() {
+        assert!(!searches(false).0.fold_ped_search(), "another question");
+        // The way around the search brings a record too: the count may be 0 behind "found".
+        let (mut m, [around, ..]) = searches(true);
+        let Some(Term::Br(join)) = m.blocks[around].term else { panic!("no join") };
+        let (phi, one) = (m.blocks[join].phis[0], m.i32(1));
+        let Op::Phi(incoming) = &mut m.insts[phi as usize].op else { panic!("no join") };
+        incoming[0].0 = one;
+        assert!(!m.fold_ped_search());
+    }
+
+    /// As the writer calls it: that program on an RX 7000, and no other program and no other card.
+    #[test]
+    fn it_is_for_one_program_on_rx_7000_cards() {
+        struct Card(Option<Radeon>);
+        impl Drop for Card {
+            fn drop(&mut self) {
+                TEST_RADEON.set(self.0);
+            }
+        }
+        let made = |hash: u64, card: Option<Radeon>, amd: bool, passes: u32| {
+            let _card = Card(TEST_RADEON.replace(card));
+            let _hash = enter_hash(hash);
+            let mut m = searches(true).0;
+            m.optimise_for(passes, false, amd);
+            for count in COUNTS {
+                assert_eq!(run(&m, &[count]), run(&searches(true).0, &[count]), "{hash:016x} {card:?} {count}");
+            }
+            (branches(&m), m.write())
+        };
+        for passes in [DEFAULT, DEFAULT | (MORE & !DIAMONDS)] {
+            // (What no card and no program is told apart in: as it was before there was this.)
+            let plain = made(0, None, true, passes);
+            assert_eq!(plain.0, 3, "the count, the record, the count again");
+            let rdna3 = made(PED_VELOCITY, Some(Radeon::Rdna3), true, passes);
+            assert_eq!(rdna3.0, 2, "the count and the record");
+            assert_ne!(rdna3.1, plain.1);
+            for hash in [0, 1, PED_VELOCITY ^ 1, PED_VELOCITY.swap_bytes(), more::OWN_SIZE_PLACE, more::road::ROAD] {
+                assert_eq!(made(hash, Some(Radeon::Rdna3), true, passes), plain, "{hash:016x}");
+            }
+            // RX 6000 (both forms), RX 9000, the other renderer; NVIDIA's and the others.
+            for (card, amd) in [(Some(Radeon::Rdna2), true), (Some(Radeon::Rdna2GoingOn), true), (Some(Radeon::Later), true), (None, true), (None, false)] {
+                assert_eq!(made(PED_VELOCITY, card, amd, passes), plain, "{card:?} {amd}");
+            }
+        }
+        // Without the passes it leans on it does nothing.
+        assert_eq!(made(PED_VELOCITY, Some(Radeon::Rdna3), true, DEAD | FOLD), made(0, None, true, DEAD | FOLD));
     }
 }

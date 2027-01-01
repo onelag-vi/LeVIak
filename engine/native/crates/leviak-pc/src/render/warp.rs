@@ -5,7 +5,8 @@
 //! copy, in a folder DLSS's is looked for in) takes the picture, its depth and both cameras, and turns it. A turn brings a strip into view that was not
 //! drawn: it shows the picture's edge mirrored, which `shaders/warp_edges.hlsl` lays around it before.
 //!
-//! The interface is no part of the picture and stays where it is, except where the engine draws it into the picture (3840x2160).
+//! The interface is no part of the picture and stays where it is. At 3840x2160 the engine draws it into the picture, unless this was on at the start
+//! (`settings::load`).
 //!
 //! A frame's depth and camera come from [`generate`], as those for generated pictures do. With DLSS making those, the engine's picture is turned before
 //! they are made, about the eye alone, and DLSS is told of the turn by a field of where everything went. From Darner's `dlss/framewarp.rs`
@@ -21,6 +22,7 @@ use windows::core::Interface;
 
 use super::dlss::{self, Map, NGX, ONE, Params, held, well};
 use super::generate::{self, Inputs, Lie, View, turn};
+use super::mfg::{Arch, arch};
 use super::passes::{self, Pass};
 
 mod foretell;
@@ -30,7 +32,7 @@ use foretell::{CameraTuning, now_ns, orbit_view, pose};
 
 /// NGX's number for it.
 const FEATURE: i32 = 15;
-const LIBRARY: &str = "nvngx_latewarp.dll";
+const LIBRARY: &str = super::nvidia_files::WARP;
 /// The library's version whose names for things are known.
 const KNOWN: u16 = 310;
 /// As far as it turns a picture if nothing is said, in degrees. From 2 on the library works another way, which leaves holes.
@@ -66,9 +68,10 @@ pub(crate) fn ask_reach(degrees: Option<f64>) {
 /// What the environment says beyond the settings (`LEVIAK_FRAME_WARP_...`), once.
 struct Tuning {
     camera: CameraTuning,
-    /// With generated pictures too (`WITH_FG`), told of the turn (`FG_FIELD`).
+    /// With generated pictures too (`WITH_FG`).
     generated: bool,
-    field: bool,
+    /// DLSS is told of the turn, if somebody said so or not ([`tells`], `FG_FIELD`).
+    field: Option<bool>,
     /// How much of the picture is mirrored on each side (`EDGE_PAD`).
     edge: u32,
     /// So late does what was read count (`INPUT_DELAY_MS`), to see what it does.
@@ -77,12 +80,22 @@ struct Tuning {
     trace: bool,
 }
 
-fn yes(value: Option<&str>, usual: bool) -> bool {
+fn yes_or_no(value: Option<&str>) -> Option<bool> {
     match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
-        Some("0" | "off" | "false" | "no") => false,
-        Some("1" | "on" | "true" | "yes") => true,
-        _ => usual,
+        Some("0" | "off" | "false" | "no") => Some(false),
+        Some("1" | "on" | "true" | "yes") => Some(true),
+        _ => None,
     }
+}
+
+fn yes(value: Option<&str>, usual: bool) -> bool {
+    yes_or_no(value).unwrap_or(usual)
+}
+
+/// Whether DLSS is told of a turn before it makes pictures of a turned one. On an RTX 20 or 30 NVIDIA has no frame generation, and whoever has it there has
+/// an add-on that makes the pictures. With one of those (RTX 3070) they were full of small squares when it was told, and clean when it was not.
+fn tells(said: Option<bool>, arch: Arch) -> bool {
+    said.unwrap_or(arch != Arch::AmpereTuring)
 }
 
 /// 96 pixels unless a number is given, in steps of a group of the program's.
@@ -98,7 +111,7 @@ fn tuning() -> &'static Tuning {
         Tuning {
             camera: CameraTuning::parse(said("ORBIT").as_deref(), said("PITCH").as_deref()),
             generated: yes(said("WITH_FG").as_deref(), true),
-            field: yes(said("FG_FIELD").as_deref(), true),
+            field: yes_or_no(said("FG_FIELD").as_deref()),
             edge: edge(said("EDGE_PAD").as_deref()),
             late_ns: (late.clamp(0.0, 50.0) * 1e6) as u64,
             trace: yes(said("TRACE").as_deref(), false),
@@ -128,7 +141,7 @@ fn known(version: Option<[u16; 4]>) -> Result<(), String> {
 }
 
 /// Whether the player wants it and its library is there, as far as is known before there is a card.
-pub(super) fn meant() -> bool {
+pub(crate) fn meant() -> bool {
     ASKED.load(Relaxed) && library().is_ok()
 }
 
@@ -139,7 +152,7 @@ fn library() -> Result<(), String> {
         .get_or_init(|| {
             let folders = super::nvidia_files::folders();
             let file = folders.iter().map(|f| f.join(LIBRARY)).find(|f| f.is_file());
-            let file = file.ok_or_else(|| format!("{LIBRARY} is not in the folder dlss beside the program"))?;
+            let file = file.ok_or_else(|| format!("{LIBRARY} is neither beside leviak.exe nor in the folder dlss there"))?;
             let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
             known(version(&bytes))?;
             tracing::info!("Frame Warp: {} is version {:?}", file.display(), version(&bytes).unwrap_or_default());
@@ -153,9 +166,14 @@ pub(crate) fn offered() -> bool {
     dlss::there()
 }
 
+/// Whether it can be switched on and do something: such a card, and the library.
+pub(crate) fn there() -> bool {
+    offered() && library().is_ok()
+}
+
 /// Whether frames are to be gathered for it.
 pub(super) fn wanted() -> bool {
-    ASKED.load(Relaxed) && !GAVE_UP.load(Relaxed) && offered() && library().is_ok()
+    ASKED.load(Relaxed) && !GAVE_UP.load(Relaxed) && there()
 }
 
 // ---- How it stands -----------------------------------------------------------------------------------------------------------------------
@@ -547,7 +565,7 @@ impl Warp {
         window: [u32; 2],
         keeps: &mut Keeps,
     ) -> Option<(ID3D12Resource, Field)> {
-        if !wanted() || !tuning().generated || !tuning().field || picture.size != window {
+        if !wanted() || !tuning().generated || !tells(tuning().field, arch()) || picture.size != window {
             self.aside();
             return None;
         }
@@ -592,12 +610,15 @@ impl Warp {
             note(Now::Aside);
             return None;
         }
-        if t.field && self.refused == Some(picture.size) {
+        let tells = tells(t.field, arch());
+        if tells && self.refused == Some(picture.size) {
             note(Now::FieldRefused);
             return None;
         }
-        let to = foretold(view, inputs.consumed, reset, t.field);
-        if !t.field {
+        let to = foretold(view, inputs.consumed, reset, tells);
+        if !tells {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| tracing::info!("Frame Warp: DLSS frame generation is not told of the turns (on an RTX 20 or 30 an add-on makes its pictures; LEVIAK_FRAME_WARP_FG_FIELD=1 tells it)"));
             if let Some(to) = to {
                 self.turned(device, list, picture, inputs, view, &to, picture.texture, keeps);
             }

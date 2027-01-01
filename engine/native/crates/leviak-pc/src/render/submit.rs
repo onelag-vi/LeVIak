@@ -33,6 +33,7 @@ use super::mapper::Mapper;
 use super::objects;
 use super::recorder::{Lists, Open};
 use super::slow::{self, On};
+use super::views::Views;
 use crate::d3d::err;
 
 /// The engine's queues: the one for graphics, four for dispatches alone.
@@ -163,6 +164,8 @@ struct Going {
     signalled: u64,
     /// As [`Landing::rows`].
     rows: u64,
+    /// What the queue has to wait for before the next call's lists ([`super::work`]).
+    behind: u8,
 }
 
 /// What happens when a queue has come to signal `n`.
@@ -182,6 +185,8 @@ struct Card {
     queue: ID3D12CommandQueue,
     kind: usize,
     done: ID3D12Fence,
+    /// How far it has waited for the other queue's copies ([`Submission::behind`]).
+    copies_seen: AtomicU64,
     going: Mutex<Going>,
     landing: Mutex<VecDeque<Landing>>,
 }
@@ -211,6 +216,10 @@ pub(crate) struct Submission {
     device: ID3D12Device1,
     /// Who puts memory behind addresses our lists use: the queues wait for it.
     mapper: Arc<Mapper>,
+    /// The fence of a queue whose copies our lists read.
+    copies: Option<ID3D12Fence>,
+    /// Shows textures that came with the lists that go out ([`Views::due`]).
+    views: Option<Arc<Views>>,
     pairs: Mutex<Vec<Pair>>,
     /// Pairs nobody uses, by kind: as the card left them, and begun anew.
     free: [Mutex<Vec<usize>>; 2],
@@ -229,7 +238,7 @@ impl Submission {
         let card = |queue: ID3D12CommandQueue, kind| -> Result<Card, String> {
             // SAFETY: a plain creation.
             let done = unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.map_err(err("a fence for our lists"))?;
-            Ok(Card { queue, kind, done, going: Mutex::default(), landing: Mutex::default() })
+            Ok(Card { queue, kind, done, copies_seen: AtomicU64::new(0), going: Mutex::default(), landing: Mutex::default() })
         };
         let compute = || {
             let desc = D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_COMPUTE, ..Default::default() };
@@ -240,6 +249,8 @@ impl Submission {
             cards: [card(graphics, 0)?, compute()?, compute()?, compute()?, compute()?],
             device: device.cast().map_err(err("a device that waits for several fences"))?,
             mapper,
+            copies: None,
+            views: None,
             pairs: Mutex::default(),
             free: Default::default(),
             ready: Default::default(),
@@ -248,6 +259,34 @@ impl Submission {
             beside: if beside::wanted() { Some(Beside::new(device)?) } else { None },
             counts: Counts::default(),
         })
+    }
+
+    /// Lists find what another queue wrote, whose fence this is, once the processor knows it done: a queue waits for the value that is there already, so
+    /// it does not stand still. ([`super::wine::queues_in_step`])
+    pub(crate) fn behind(self, copies: ID3D12Fence) -> Self {
+        Self { copies: Some(copies), ..self }
+    }
+
+    /// Textures that came are shown by whoever sends lists.
+    pub(crate) fn showing(self, views: Arc<Views>) -> Self {
+        views.shown_with_lists();
+        Self { views: Some(views), ..self }
+    }
+
+    /// `true`: the queue was told to wait for copies that are done.
+    fn sees_copies(&self, card: &Card) -> bool {
+        let Some(copies) = &self.copies else { return false };
+        // SAFETY: a plain query.
+        let done = unsafe { copies.GetCompletedValue() };
+        // (All ones: the device is gone.)
+        if done == u64::MAX || done <= card.copies_seen.load(Relaxed) {
+            return false;
+        }
+        // SAFETY: a fence of the same device, which has the value. (If it fails the device is gone, and the next call says it.)
+        let _ = unsafe { card.queue.Wait(copies, done) };
+        super::stood::WAITS.on(super::stood::COPIES, copies, done);
+        card.copies_seen.store(done, Relaxed);
+        true
     }
 
     /// The card's queue for one of the engine's.
@@ -275,8 +314,10 @@ impl Submission {
                                 b.before(&card.queue);
                             }
                             super::listing::ran(open.name, which);
+                            super::handed::over(open.name);
                             super::neural::ran(open.name);
                             super::generate::ran(open.name);
+                            super::bundle::HERE.ran(open.name);
                             labels::went("run", which, open.name, 0);
                             g.group.push(Some(list));
                             g.ran.push((open.number, open.marks));
@@ -292,7 +333,9 @@ impl Submission {
                 Order::Wait { address, value } => {
                     self.flush(which, &mut g);
                     labels::went("waits", which, address, value);
-                    self.signals.wait(&card.queue, address, value);
+                    if self.signals.wait(&card.queue, address, value) {
+                        g.behind |= super::work::WORD;
+                    }
                 }
                 Order::Write { address, value } => {
                     self.flush(which, &mut g);
@@ -316,15 +359,31 @@ impl Submission {
         let queue = &self.cards[which].queue;
         let began = Instant::now();
         // (If that fails the device is gone, and the next call says it.)
-        let _ = self.mapper.before(queue);
+        if self.mapper.before(queue).unwrap_or(false) {
+            g.behind |= super::work::MEMORY;
+        }
+        // (First which textures are to be shown, then the wait: their copies are done, so it is for those too.)
+        // SAFETY: a plain query.
+        let due = self.views.as_ref().map(|v| v.due((which == 0).then(|| unsafe { self.cards[0].done.GetCompletedValue() })));
+        self.sees_copies(&self.cards[which]);
+        if let (Some(views), Some(due)) = (&self.views, due) {
+            views.show_due(due);
+            if which == 0 {
+                views.went_with(g.signalled + 1);
+            }
+        }
+        let behind = std::mem::take(&mut g.behind);
         if which == 0 {
             super::lead::sent(g.signalled + 1);
+            super::work::given(g.ran[g.ran.len().saturating_sub(g.group.len())..].iter().map(|(number, _)| *number), behind);
         }
+        // (Direct3D has all of a call be done and seen before the next begins: more calls are never too few of those.)
+        let parts = g.group.chunks(if which == 0 { super::generate::lists_at_once() } else { usize::MAX });
+        self.counts.calls[which].fetch_add(parts.len() as u64, Relaxed);
         // SAFETY: closed lists of the queue's kind, which nobody records into before the card is through with them.
-        unsafe { queue.ExecuteCommandLists(&g.group) };
+        parts.for_each(|part| unsafe { queue.ExecuteCommandLists(part) });
         labels::went("called", which, began.elapsed().as_micros() as u64, g.group.len() as u64);
         g.group.clear();
-        self.counts.calls[which].fetch_add(1, Relaxed);
         self.counts.microseconds.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
         slow::spent(On::Lists, began.elapsed());
     }
@@ -365,6 +424,34 @@ impl Submission {
         // SAFETY: a plain query.
         let there = unsafe { self.device.GetDeviceRemovedReason() }.map_or_else(|why| format!("is gone: {why}"), |()| "is there".into());
         format!("the card {there}, and its queues have come to signal {}", far.join("; "))
+    }
+
+    /// Whether the card is not through with what it was given, or somebody does not come back from handing it work. (For a game that stands still.)
+    fn stands(&self) -> bool {
+        // SAFETY: a plain query.
+        self.cards.iter().any(|card| card.going.try_lock().map_or(true, |g| unsafe { card.done.GetCompletedValue() } < g.signalled))
+    }
+
+    /// The game stood still for half a minute and ends itself. If that is the card, the next start writes down what it is at, as after one that was lost:
+    /// Windows may give a card longer than the engine waits (`TdrDelay`), and then nobody else ever sees that it stood. A start that writes it down gives
+    /// the card up here, for the runtime says nothing of one that is still there.
+    pub(crate) fn watch_if_it_stands(&self) {
+        // SAFETY: a plain query.
+        let gone = || unsafe { self.device.GetDeviceRemovedReason() }.is_err();
+        if !gone() && self.stands() {
+            crate::settings::watch_next_start();
+            if super::crash::on()
+                && let Ok(device) = self.device.cast::<ID3D12Device5>()
+            {
+                // (So that nobody takes what follows for a card that Windows took away.)
+                tracing::error!("PC renderer: the game stood still and the card had not come through: the engine gives it up itself, to read what it is at");
+                // SAFETY: a live device, in a process that ends now.
+                unsafe { device.RemoveDevice() };
+            }
+        }
+        if gone() {
+            tracing::error!("PC renderer: the game stood still with the card{}", super::crash::told(&self.device));
+        }
     }
 
     /// Does what waited for the card, as far as it has come. How far that is.
@@ -509,8 +596,7 @@ impl Submission {
     /// A list of ours that will not run.
     fn lost(&self, open: Open, how: &AtomicU64) {
         how.fetch_add(1, Relaxed);
-        self.beside.iter().for_each(|b| b.lost(open.name));
-        self.give_back(open.number);
+        self.waste(open);
     }
 
     /// What the engine's list had in it when it began anew.
@@ -605,6 +691,7 @@ impl Lists for Submission {
 
     fn waste(&self, open: Open) {
         self.beside.iter().for_each(|b| b.lost(open.name));
+        super::handed::lost(open.name);
         self.give_back(open.number);
     }
 
@@ -729,19 +816,24 @@ impl Signals {
         self.is_late(Late { address, value, fence, by_card: true });
     }
 
-    fn wait(&self, queue: &ID3D12CommandQueue, address: u64, value: u64) {
+    /// `true`: the word is not there yet.
+    fn wait(&self, queue: &ID3D12CommandQueue, address: u64, value: u64) -> bool {
         self.waits.fetch_add(1, Relaxed);
-        let Some((fence, followed)) = self.fence(address, None) else { return };
+        let Some((fence, followed)) = self.fence(address, None) else { return false };
         // SAFETY: as above, and a plain query.
         let there = unsafe {
             let _ = queue.Wait(&fence, value);
             fence.GetCompletedValue() >= value
         };
+        if !there {
+            super::stood::WAITS.on(super::stood::ENGINE, &fence, value);
+        }
         // (One that was set once and for all is waited for again and again.)
         if !followed && !there {
             self.strange.fetch_add(1, Relaxed);
             self.is_late(Late { address, value, fence, by_card: false });
         }
+        !there
     }
 
     /// (What the processor wrote before it says the word may still be on its way to the card: `mapper` has the word follow it.)

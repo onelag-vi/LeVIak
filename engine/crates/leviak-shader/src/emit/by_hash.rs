@@ -411,9 +411,11 @@ pub(super) struct RayChecked {
     pub taps: &'static [usize],
 }
 
-/// 9a33a94e28209a2f, which blends what water mirrors with the frames before. Its middle and the neighbours it picks by depth leave out a texel whose
-/// ray ID has bit 29, but the ten of its two searches for want of those (from 0x12244 and 0x1246c) take the light unasked. Where no ray went nothing is
-/// written, and they find what was there: the light of noon along the shore and between the piles of a bridge at night. (From MANDY, a61d288f92.)
+/// 9a33a94e28209a2f, which blends what water mirrors with the frames before. Its middle and the
+/// neighbours it picks by depth leave out a texel whose ray ID has bit 29, but the ten of its two
+/// searches for want of those (from 0x12244 and 0x1246c) take the light unasked. Where no ray went
+/// nothing is written, and they find what was there: the light of noon along the shore and between
+/// the piles of a bridge at night. (From Mandy, OreoFR, `a61d288f`, GPL-3.0-or-later.)
 const RAY_CHECKED_TAPS: &[(u64, RayChecked)] = &[(
     0x9a33_a94e_2820_9a2f,
     RayChecked {
@@ -423,6 +425,12 @@ const RAY_CHECKED_TAPS: &[(u64, RayChecked)] = &[(
         taps: &[0x12244, 0x12294, 0x122d0, 0x12314, 0x1236c, 0x1246c, 0x124bc, 0x124f8, 0x1253c, 0x12594],
     },
 )];
+
+/// Whether [`RAY_CHECKED_TAPS`] is in force: not with `LEVIAK_SHADER_WATER_RAY_CHECK=0` where the programs are made.
+fn checks_rays() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LEVIAK_SHADER_WATER_RAY_CHECK").map_or(true, |v| v.trim() != "0"))
+}
 
 #[test]
 fn ten_reads_of_what_water_mirrors_ask_for_the_ray() {
@@ -458,7 +466,7 @@ fn lowering_of(h: u64) -> Lowering {
         // The shadow and raster classifiers access packed tile flags through R32_UINT.
         uint_buffer: matches!(h, 0x9991e29feaa26e3e | 0x67353810417f6c19 | 0x4e9b58cc637d9272)
             .then_some((4, 480)),
-        ray_checked: RAY_CHECKED_TAPS.iter().find(|e| e.0 == h).map(|e| e.1),
+        ray_checked: RAY_CHECKED_TAPS.iter().find(|e| e.0 == h && checks_rays()).map(|e| e.1),
     }
 }
 
@@ -782,9 +790,9 @@ fn rules_digest_with_scoped(
             f.u64(15);
         }
         if let Some(RayChecked { radiance, ray_id, no_ray, taps }) = ray_checked {
-            f.u64(16);
+            f.u64(24);
             for (slot, dword) in [radiance, ray_id] {
-                f.u64(u64::from(slot));
+                f.u8(slot);
                 f.u32(dword);
             }
             f.u32(no_ray);
@@ -1418,6 +1426,43 @@ mod tests {
                     assert_eq!((title >> 9, title & 0x1ff, ours & 0x1ff), (ours >> 9, 0xf0, 0x80), "{fnv:#018x}");
                 }
             }
+        }
+    }
+
+    /// The far trees and plants: the halves of a group meet before its first lane takes
+    /// the group off the batch's count, and again before that count is read, on hosts of 32-lane
+    /// waves only.
+    #[test]
+    fn far_plants_wait_for_both_halves_of_a_group() {
+        const BARRIER: u32 = 0xbf8a_0000;
+        // The length and the key of the code, the patch before the branch, the wait after the count.
+        const PROGRAMS: [(usize, u64, usize, usize); 6] = [
+            (21376, 0x0d55_91d8_3a5a_8bcb, 0x4ee8, 0x4f30),
+            (11136, 0x0454_e1ad_b35e_9aac, 0x26c8, 0x2710),
+            (8832, 0x3038_4946_b5c4_c819, 0x1e74, 0x1eb0),
+            (8832, 0x9b23_a084_7bc3_2624, 0x1e74, 0x1eb0),
+            (19584, 0x3f88_2082_9385_7e16, 0x4808, 0x4850),
+            (19584, 0xf37f_3f88_02d6_64ce, 0x4800, 0x4848),
+        ];
+        for (len, fnv, before, after) in PROGRAMS {
+            let rules: Vec<&Code> = CODE.iter().filter(|r| r.len == len && r.fnv == fnv).collect();
+            let [count, read] = rules[..] else {
+                panic!("{fnv:#018x}: {} rules", rules.len());
+            };
+            assert_eq!((count.from, read.from, read.to), (before, after, after + 4), "{fnv:#018x}");
+            // The code moves by the room of a dropped wait: it fills its stretch exactly.
+            assert_eq!(count.to, before + 4 * count.words.len(), "{fnv:#018x}");
+            assert!(count.to <= read.from && read.to <= len, "{fnv:#018x}");
+            // Every lane waits: the barrier stands before exec is cut down to the first lane.
+            assert_eq!(count.words[0], BARRIER, "{fnv:#018x}");
+            assert_eq!(count.words[1] & 0xff80_ff00, 0xbe80_2400, "{fnv:#018x}: s_and_saveexec_b64");
+            assert_eq!(read.words, [BARRIER], "{fnv:#018x}");
+            // The other lanes' branch still passes the count, and not the second wait.
+            assert_eq!(count.words[2] >> 16, 0xbf88, "{fnv:#018x}: s_cbranch_execz");
+            let target = before + 12 + 4 * (count.words[2] & 0xffff) as usize;
+            assert!((count.to..=read.from).contains(&target), "{fnv:#018x}: to {target:#x}");
+            // A host with the console's waves keeps the title's code.
+            assert!(!count.every_host && !read.every_host, "{fnv:#018x}");
         }
     }
 }

@@ -38,7 +38,7 @@ const fn nothing(key: &'static str, why: &'static str) -> Row {
 }
 
 pub static ROWS: &[Row] = &[
-    now("card_budget", "LEVIAK_CARD_BUDGET_MB", &["", "4096", "6144", "8192", "10240", "12288", "16384", "20480"]),
+    now("card_budget", "LEVIAK_CARD_BUDGET_MB", &["", "4096", "5120", "6144", "7168", "8192", "9216", "10240", "11264", "12288", "14336", "16384", "18432", "20480", "22528"]),
     now("rrb", "LEVIAK_RRB", &["0", "1"]),
     Row {
         key: "host_cache",
@@ -51,10 +51,12 @@ pub static ROWS: &[Row] = &[
     now("skip_title_asserts", "LEVIAK_SKIP_TITLE_ASSERTS", &["0", "1"]),
     now("what_limits_fps", "LEVIAK_WHAT_LIMITS_FPS", &["0", "1"]),
     now("advisor", "LEVIAK_ADVISOR", &["1", "0"]),
-    now("fps_line", "LEVIAK_FPS_LINE", &["0", "1"]),
+    now("fps_line", "LEVIAK_FPS_LINE", &["0", "1", "full"]),
     now("cores", "LEVIAK_CORES", &["free", "ccd"]),
-    now("fog_filter", "LEVIAK_FOG_FILTER", &["0", "1"]),
+    now("fog_filter", "LEVIAK_FOG_FILTER", &["1", "0"]),
     now("water_filter", "LEVIAK_WATER_FILTER", &["0", "1"]),
+    now("hair", "LEVIAK_PC_RENDER_HAIR", crate::render::hair::CHOICES),
+    now("glass_color", "LEVIAK_GLASS_COLOR", &["0", "1"]),
     always("rebar", "The game writes straight into the card's memory. The renderer needs that and has no other way."),
     always("wc_no_back", "Only the few pictures the game itself reads are copied back."),
     always("inplace_view", "The card reads the game's memory where it is; nothing is copied for it first."),
@@ -76,13 +78,14 @@ pub static ROWS: &[Row] = &[
 ];
 
 /// Which of its values each row has.
-static AT: [AtomicUsize; 32] = [const { AtomicUsize::new(0) }; 32];
+static AT: [AtomicUsize; 40] = [const { AtomicUsize::new(0) }; 40];
 const _: () = assert!(ROWS.len() <= AT.len());
 /// Whether the start's advice is wanted, and what limits the frames is shown.
 static ADVICE: AtomicBool = AtomicBool::new(true);
 static LIMITS: AtomicBool = AtomicBool::new(false);
-/// Whether the frame rate is there while no panel says it.
+/// Whether the frame rate is there while no panel says it, and whether with a frame's time and the slowest hundredth.
 static FPS_LINE: AtomicBool = AtomicBool::new(false);
+static FPS_LINE_FULL: AtomicBool = AtomicBool::new(false);
 
 /// What the driver's profile had for the game's programs at this start, in MiB; nought: no answer.
 pub(crate) static SHADER_HEAP: AtomicU32 = AtomicU32::new(0);
@@ -137,6 +140,8 @@ pub fn set(key: &str, value: &str) -> bool {
         "cores" => cores::keep(value == "ccd"),
         "fog_filter" => render::smooth::ask_fog(on),
         "water_filter" => render::smooth::ask_water(on),
+        "hair" => return render::hair::set(value),
+        "glass_color" => render::glass::ask(on),
         "audio_heap_lock" => leviak_sound::stays(on),
         "skip_title_asserts" => {
             let Some(&(base, bytes)) = TITLE.get() else { return false };
@@ -148,7 +153,8 @@ pub fn set(key: &str, value: &str) -> bool {
         }
         "advisor" => ADVICE.store(on, Relaxed),
         "fps_line" => {
-            FPS_LINE.store(on, Relaxed);
+            FPS_LINE.store(value != "0", Relaxed);
+            FPS_LINE_FULL.store(value == "full", Relaxed);
             crate::panels::changed();
         }
         _ => return false,
@@ -167,6 +173,10 @@ pub(crate) fn limits() -> bool {
 
 pub(crate) fn fps_line() -> bool {
     FPS_LINE.load(Relaxed)
+}
+
+pub(crate) fn fps_line_full() -> bool {
+    FPS_LINE_FULL.load(Relaxed)
 }
 
 /// F4: shows or hides the frame rate, until the next start.
@@ -203,6 +213,8 @@ mod tests {
         assert!(!set("what_limits_fps", "2") && limits());
         assert!(set("what_limits_fps", "0"));
         assert!(!limits() && is("what_limits_fps") == Some("0"));
+        assert!(!fps_line() && set("fps_line", "full") && fps_line() && fps_line_full());
+        assert!(set("fps_line", "1") && fps_line() && !fps_line_full() && set("fps_line", "0") && !fps_line());
         assert!(!set("relay", "2") && is("relay").is_none() && !set("what", "1"));
     }
 

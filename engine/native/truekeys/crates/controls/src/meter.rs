@@ -217,6 +217,8 @@ pub struct Toggle {
     down_at: Option<u64>,
     moved: i32,
     was_latched: bool,
+    /// The game was not in front (or a menu was open), and the key has not been up since.
+    away: bool,
 }
 
 impl Toggle {
@@ -226,11 +228,18 @@ impl Toggle {
         *self = Toggle { latched: open, ..Toggle::default() };
     }
 
+    /// Whether the key counts as held: not if it was down already when the game came back to the
+    /// front. That is the Alt of Alt + Tab, whose release would be a tap. ([darner])
+    pub fn fresh(&mut self, key: bool, live: bool) -> bool {
+        self.away &= key || !live;
+        key && !(live && self.away)
+    }
+
     /// One tick: `key` held now, `live` (in game, focused, no menu), `dy` the mouse counts taken
     /// this tick. Returns whether the meter is open (has the mouse, is on screen).
     pub fn step(&mut self, key: bool, live: bool, now: u64, dy: i32) -> bool {
         if !live {
-            *self = Toggle::default();
+            *self = Toggle { away: true, ..Toggle::default() };
             return false;
         }
         match (key, self.down_at) {
@@ -661,6 +670,30 @@ mod tests {
         t.step(false, true, 11100, 0);
         assert!(!t.step(false, false, 11200, 0));
         assert!(!t.step(false, true, 11300, 0));
+    }
+
+    #[test]
+    fn the_alt_of_alt_and_tab_opens_nothing() {
+        let mut t = Toggle::default();
+        let mut step = |key, live, now| {
+            let key = t.fresh(key, live);
+            t.step(key, live, now, 0)
+        };
+        // Out of the game with Alt + Tab, and back in with Alt still down.
+        assert!(step(true, true, 0));
+        assert!(!step(true, false, 100));
+        assert!(!step(false, false, 200));
+        assert!(!step(true, false, 5000));
+        assert!(!step(true, true, 5100));
+        assert!(!step(false, true, 5150));
+        assert!(!step(false, true, 6000));
+        // A tap afterwards opens it as ever, the first one after a menu too.
+        assert!(step(true, true, 7000));
+        assert!(step(false, true, 7100));
+        assert!(!step(false, false, 8000));
+        assert!(!step(false, true, 8100));
+        assert!(step(true, true, 8200));
+        assert!(step(false, true, 8300));
     }
 
     #[test]

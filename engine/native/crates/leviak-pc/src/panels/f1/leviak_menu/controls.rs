@@ -44,7 +44,7 @@ const MORE: [(List, &[&str]); 4] = [
     (
         List::DualSense,
         &[
-            "dualsense", "ds_link", "ds_speed_limiter", "ds_aim_trigger", "ds_shoot_trigger", "ds_brake_trigger", "ds_gas_trigger", "ds_stiffness", "ds_speaker", "ds_speaker_volume", "ds_phone",
+            "dualsense", "ds_link", "ds_speed_limiter", "ds_aim_trigger", "ds_shoot_trigger", "ds_brake_trigger", "ds_gas_trigger", "ds_stiffness", "ds_gyro", "ds_speaker", "ds_speaker_volume", "ds_phone",
             "ds_police_radio", "ds_mute_button", "ds_lightbar", "ds_lightbar_first", "ds_lightbar_second", "ds_police_lights", "ds_wanted_stars", "ds_touchpad", "ds_touch_speed", "ds_touch_invert",
             "ds_swipe_up", "ds_swipe_down", "ds_swipe_left", "ds_swipe_right", "ds_swipe_up_hold", "ds_swipe_down_hold", "ds_swipe_left_hold", "ds_swipe_right_hold",
         ],
@@ -141,7 +141,7 @@ pub(super) fn rows(list: List, wide: bool, truekeys: bool, playstation: bool, pr
             all
         }
         List::Keys(at) => binds::of(at).map(Row::Bind).collect(),
-        List::OwnKeys => (0..mouse::CONTROLS.len()).filter(|&i| mouse::there_is(mouse::CONTROLS[i].key) && mouse::CONTROLS[i].key != "screenshot").map(Row::Own).collect(),
+        List::OwnKeys => (0..mouse::CONTROLS.len()).filter(|&i| mouse::there_is(mouse::CONTROLS[i].key) && !mouse::is_own_hotkey(mouse::CONTROLS[i].key)).map(Row::Own).collect(),
         List::Pad => {
             let shown = |i: &usize| match pad::BUTTONS[*i].key {
                 // (On these pads the touchpad's click is the View, and Create a button of its own.)
@@ -272,6 +272,11 @@ fn button_name(i: usize, playstation: bool) -> String {
         "paddle_l2" => back("P4", "Fn L"),
         _ => pad::short_name(i, playstation).to_owned(),
     }
+}
+
+/// The button with that key, as it is called on a PlayStation's pad.
+pub(super) fn playstations_name(key: &str) -> Option<String> {
+    pad::BUTTONS.iter().position(|b| b.key == key).map(|i| button_name(i, true))
 }
 
 /// A button that not every pad has.
@@ -675,6 +680,15 @@ mod tests {
                     assert!(!text.to_lowercase().contains("darner"), "{tag}: {text}");
                 }
             });
+        }
+    }
+
+    /// The program's own keys are in one list ([`List::Program`]), whose file the window goes by. Under "keys" as well they would do nothing.
+    #[test]
+    fn the_programs_own_keys_are_not_among_the_games() {
+        for row in rows(List::OwnKeys, true, false, false, 0) {
+            let Row::Own(i) = row else { continue };
+            assert!(!mouse::is_own_hotkey(mouse::CONTROLS[i].key), "{}", mouse::CONTROLS[i].key);
         }
     }
 

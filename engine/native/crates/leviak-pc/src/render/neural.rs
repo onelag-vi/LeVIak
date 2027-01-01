@@ -26,6 +26,7 @@ use super::decode::typeless;
 use super::dlss::{GetParams, Map, Ngx, ONE, held, slot, well};
 use super::generate::{self, Copies, Lie, Said, plain, texture, turn};
 use super::neural_direct::{self, Direct};
+use super::neural_time::Timer;
 use super::nvidia_files::{NEURAL as LIBRARY, folders};
 use super::textures::Tex;
 use crate::d3d::err;
@@ -69,10 +70,15 @@ pub(crate) fn ask_part(part: f32) {
 /// The model has worked since it was switched on.
 static WORKED: AtomicBool = AtomicBool::new(false);
 
+/// The model is on and has worked in this session.
+pub(super) fn had_a_part() -> bool {
+    ASKED.load(Relaxed) && WORKED.load(Relaxed)
+}
+
 /// The card's device is gone. If the model had a part in this session, the next start is without it, unless the report names something else.
 pub(super) fn lost() {
-    if ASKED.load(Relaxed) && WORKED.load(Relaxed) && !super::crash::blamed() {
-        crate::settings::off_after_loss(&["neural_rendering"]);
+    if had_a_part() && !super::crash::blamed() {
+        crate::settings::off_after_loss(&["neural_rendering"], false);
     }
 }
 
@@ -112,10 +118,10 @@ pub(crate) fn configure(options: Options) {
 /// What it does now, for the menu.
 pub(crate) fn status() -> String {
     if !ASKED.load(Relaxed) {
-        return "DLSS 5 is off".into();
+        return leviak_core::i18n::text("look.basic.dlss5_off").into();
     }
     match held(&SESSION).told.last.as_str() {
-        "" => "DLSS 5: no frame yet".into(),
+        "" => leviak_core::i18n::text("look.basic.dlss5_waits").into(),
         state => format!("DLSS 5: {state}"),
     }
 }
@@ -566,6 +572,25 @@ struct Key {
     laid: bool,
 }
 
+impl Key {
+    /// Why it is made anew, after it was made for `before`. (Each time costs a frame of about a tenth of a second, and the log did not say whose doing
+    /// it was: with somebody at its rows it came forty times in a minute.)
+    fn why_anew(&self, before: Option<Key>) -> String {
+        let Some(before) = before else { return "for the first time, or after a pause".into() };
+        let changed = [
+            (self.size != before.size, "the picture's size"),
+            (self.format != before.format || self.hdr != before.hdr, "the picture's format"),
+            (self.work != before.work, "the size it works at"),
+            (self.passes != before.passes, "its passes"),
+            (self.laid != before.laid, "its colours or lights"),
+            // (Passes count there as well.)
+            (self.epoch != before.epoch && self.passes == before.passes, "its preset"),
+        ];
+        let names: Vec<&str> = changed.iter().filter(|c| c.0).map(|c| c.1).collect();
+        if names.is_empty() { "for the same as before".into() } else { format!("{} changed", names.join(", ")) }
+    }
+}
+
 struct Made {
     key: Key,
     /// One a pass, in their order.
@@ -575,6 +600,8 @@ struct Made {
     /// What the model is shown and what it gives, where that is not the picture itself.
     between: Option<[ID3D12Resource; 2]>,
     out: ID3D12Resource,
+    /// How long the card is at it, for the log.
+    timer: Option<Timer>,
 }
 
 enum Frame {
@@ -760,7 +787,8 @@ impl Session {
             }
         }
         WORKED.store(true, Relaxed);
-        let made = Arc::new(Made { key, features, aside, between, out });
+        let timer = Timer::new(device).inspect_err(|why| tracing::warn!("neural rendering: its time is not measured: {why}")).ok();
+        let made = Arc::new(Made { key, features, aside, between, out, timer });
         self.made = Some(made.clone());
         (self.refused, self.last) = (None, None);
         let passes = made.features.len();
@@ -851,8 +879,12 @@ pub(super) unsafe fn over(
         Some(made) => Ok(made),
         None => {
             // (Lists on their way keep the old one.)
-            s.made = None;
-            s.make(device, list, key, seen)
+            let why = key.why_anew(s.made.take().map(|made| made.key));
+            let made = s.make(device, list, key, seen);
+            if made.is_ok() {
+                tracing::info!("neural rendering: made anew: {why}");
+            }
+            made
         }
     };
     let done = made.and_then(|made| {
@@ -860,7 +892,18 @@ pub(super) unsafe fn over(
         keeps.push(Box::new(inputs.copies.clone()));
         let reset = inputs.said.reset || s.last.is_none_or(|last| last.elapsed() > GAP);
         // SAFETY: the caller's; what is ours is kept with the list, and lies at home between presents.
-        unsafe { made.work(device, list, picture, seen, white, &inputs, reset) }?;
+        let work = || unsafe { made.work(device, list, picture, seen, white, &inputs, reset) };
+        match &made.timer {
+            // SAFETY: the caller's list; the timer is kept with the model.
+            Some(timer) => {
+                let done = unsafe { timer.around(list, work) };
+                if let Some(line) = timer.says() {
+                    tracing::info!("{line}");
+                }
+                done?;
+            }
+            None => work()?,
+        }
         Ok((made.out.clone(), made.features.len(), reset))
     });
     match done {
@@ -933,6 +976,7 @@ unsafe fn passes(features: &[Feature], list: &ID3D12GraphicsCommandList7, pictur
         let into = if gives_last(n, features.len()) { last } else { aside };
         // SAFETY: the caller's; each is turned before it is written and back before it is read.
         unsafe {
+            super::crash::step(list);
             turn(list, &[into], Lie::Home, Lie::Written);
             let done = feature.evaluate(list, from, into, size, inputs, reset);
             turn(list, &[into], Lie::Written, Lie::Home);
@@ -940,6 +984,7 @@ unsafe fn passes(features: &[Feature], list: &ID3D12GraphicsCommandList7, pictur
         }
         from = into;
     }
+    super::crash::step(list);
     Ok(())
 }
 

@@ -66,6 +66,9 @@ const OTHERS: [Tuned; 3] = [
     },
 ];
 
+/// Rows that hold frames back or put others between them: off while it measures, or each value comes to the same rate and nothing says what it is worth.
+const HOLD_BACK: [&str; 6] = ["frame_generation", "vsync", "background_fps_cap", "stay_under_screen", "pace", "low_latency"];
+
 /// How far a run is, for the player to read.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Told {
@@ -135,7 +138,8 @@ impl Bench {
             _ => Some(MODES),
         };
         let tuned: Vec<_> = modes.into_iter().chain(OTHERS).filter(|t| t.values[0].iter().all(|(key, _)| can(key))).collect();
-        let mut fixed = vec![("frame_rate", "unlimited"), ("frame_generation", "off"), ("vsync", "off"), ("background_fps_cap", "off")];
+        let mut fixed = vec![("frame_rate", "unlimited")];
+        fixed.extend(HOLD_BACK.map(|key| (key, "off")));
         match goal {
             NATIVE => fixed.push(("upscaler_mode", "native")),
             LOW_LATENCY => fixed.push(("reflex", "on")),
@@ -552,6 +556,15 @@ mod tests {
         assert!(all.iter().all(|t| t.checks == (t.nth > 30)) && all[30..].iter().all(|t| t.tries.is_empty()));
         // What cannot be changed here is left out.
         assert_eq!(Bench::new(0, PathBuf::new(), |key| key == "draw_distance").times.len(), 3);
+    }
+
+    #[test]
+    fn nothing_holds_frames_back_while_it_measures() {
+        let steps = Bench::new(MOST_FPS, PathBuf::new(), |_| true).steps();
+        for key in HOLD_BACK {
+            assert!(steps.contains(&Step::Set(key.into(), "off".into())), "{key}");
+            assert!(crate::settings::named(key, "off").is_ok_and(|pick| pick.is_some()), "{key}");
+        }
     }
 
     #[test]

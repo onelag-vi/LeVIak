@@ -1,5 +1,29 @@
 # Novidades
 
+## v0.3 (1 de janeiro de 2027)
+
+O motor passa a ter como base o **VIctory Bogdy 3.5**, com todas as nossas melhorias por cima. A média de quadros por segundo é a mesma da
+v0.2.3; o que muda é a imagem, a estabilidade e a primeira partida de quem acabou de instalar.
+
+**Atenção:** na primeira abertura depois de atualizar, o jogo prepara os gráficos de novo. São cerca de 30 minutos num Ryzen 7 5800X, e
+mais em processadores menores. Quem não quiser esperar pode clicar em "Jogar agora": o jogo pode engasgar nessa primeira vez, e o resto é
+preparado depois que ele fecha.
+
+**Do VIctory Bogdy 3.5**
+
+- Imagem: sem o rastro escuro atrás de um carro em movimento, e correções no brilho, na água, nas árvores distantes, no relevo das ruas e na
+  sombra do cabelo.
+- Estabilidade: correções para o jogo que fechava ao pausar ou ao abrir o mapa, e o ray tracing não lê mais dados que já foram trocados.
+
+**Nosso**
+
+- **A primeira partida não engasga mais enquanto o jogo descobre os efeitos gráficos.** Até a v0.2.3, quem acabava de instalar jogava a
+  primeira vez com eles sendo preparados no meio do jogo. Agora o motor já vem com a lista de todos os que conhecemos, mais de 114 mil, e
+  prepara tudo antes de abrir.
+- As conquistas não se perdem mais se duas forem gravadas ao mesmo tempo.
+- As fotos da tecla End aparecem na página Fotos, também quando o nome delas é mudado no menu do jogo.
+- O menu "Arquivos" não corta mais os textos em português.
+
 ## v0.2.3 (31 de dezembro de 2026)
 
 Esta versão mexe só no motor: o jogo trava menos ao dirigir pela cidade. Os quadros por segundo, em média, são os mesmos.

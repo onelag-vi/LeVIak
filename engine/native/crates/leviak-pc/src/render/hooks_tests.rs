@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 
 use super::super::super::screen::{Asked, Screen};
-use super::super::super::{hooks, objects, objects::tests::call, on256, submit::Submission};
+use super::super::super::{frames, hooks, objects, objects::tests::call, on256, submit::Submission};
 use super::*;
 use windows::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualAlloc};
 
@@ -191,6 +191,11 @@ const INSISTS_CODE: &[u8] =
     &[0x48, 0x83, 0xEC, 0x28, 0xB2, 0x01, 0xE8, 0x95, 0x92, 0x9C, 0xFA, 0x48, 0x85, 0xC0, 0x74, 0x05, 0x48, 0x83, 0xC4, 0x28, 0xC3, 0xCC, 0xEB, 0xF8];
 /// The end of the function that says how many materials rays may hit fit in a frame (`mov eax, 0x2000`, `ret`), how many there are, and the limits' page.
 const FIT: usize = 0x4EE_01C7;
+/// Where the engine picks how much memory structures for rays may take: for the least of them, and for the smaller console.
+const ROOM_LEAST: usize = 0x325_E763;
+const ROOM_SMALL: usize = 0x325_E7E1;
+const ROOM_LEAST_CODE: &[u8] = &[0x48, 0xC7, 0x05, 0x72, 0x20, 0x1C, 0x05, 0, 0, 0xA0, 0x0F];
+const ROOM_SMALL_CODE: &[u8] = &[0xB8, 0, 0, 0xA0, 0x0F];
 const FIT_CODE: &[u8] = &[0xB8, 0x00, 0x20, 0x00, 0x00, 0xC3];
 const MATERIALS_USED: usize = 0x840_D918;
 const BYTES_MOST: usize = 0x842_07F0;
@@ -288,9 +293,9 @@ fn the_engines_calls_reach_the_recorder_and_its_own_functions_as_they_should() {
     assert_eq!(functions.len(), 85);
     // (The engine's allocator is only called: it goes on to the test's.)
     let there = [&[0x48, 0xB8][..], &(memory as *const () as usize).to_le_bytes(), &[0xFF, 0xE0]].concat();
-    let all = [functions, vec![(MEMORY, &*there.leak(), false), (COPIES, COPIES_CODE, false), (INSISTS, INSISTS_CODE, false), (FIT, FIT_CODE, false), (HEAPS_TURN, HEAPS_TURN_CODE, true), (HEAPS_TURNED_TOO, HEAPS_TURNED_TOO_CODE, false), (HEAPS_TURNED, HEAPS_TURNED_CODE, false), (DESCRIBE_DRAW, HEAPS_TURN_CODE, true), (DESCRIBES, DESCRIBES_CODE, false)]].concat();
+    let all = [functions, vec![(MEMORY, &*there.leak(), false), (COPIES, COPIES_CODE, false), (INSISTS, INSISTS_CODE, false), (FIT, FIT_CODE, false), (ROOM_LEAST, ROOM_LEAST_CODE, false), (ROOM_SMALL, ROOM_SMALL_CODE, false), (HEAPS_TURN, HEAPS_TURN_CODE, true), (HEAPS_TURNED_TOO, HEAPS_TURNED_TOO_CODE, false), (HEAPS_TURNED, HEAPS_TURNED_CODE, false), (DESCRIBE_DRAW, HEAPS_TURN_CODE, true), (DESCRIBES, DESCRIBES_CODE, false)]].concat();
     let all = [all, on256::places().into_iter().map(|(place, was)| (place, was, false)).collect()].concat();
-    let base = image(&all, &[0xA94_3AA8, 0xA94_37B0, 0x75E_7408, FRAMES, SIZES, LISTS_GONE, TRANSIENT, MATERIALS, FRAME_HEAPS, COUNTED, COUNT, VIEW_POOL, MATERIALS_USED, BYTES_MOST]);
+    let base = image(&all, &[0xA94_3AA8, 0xA94_37B0, 0x75E_7408, FRAMES, SIZES, LISTS_GONE, TRANSIENT, MATERIALS, FRAME_HEAPS, COUNTED, COUNT, VIEW_POOL, MATERIALS_USED, BYTES_MOST, frames::TIME]);
     BASE.store(base, Relaxed);
     put(base + 0xA94_3AA8, d.records);
     let lists = Arc::new(Submission::new(&d.gpu.device, d.gpu.queue.clone(), d.r.space.mapper().clone()).unwrap());
@@ -306,6 +311,9 @@ fn the_engines_calls_reach_the_recorder_and_its_own_functions_as_they_should() {
         put(base + FLUSH + 1, right);
         hooks::install(base, d.r.clone(), lists, screen, device).unwrap();
         assert_ne!(get::<u8>(base + DISPATCH), 0x41);
+        // (From here on this is the game for every test of the process: whoever shows a picture five seconds after another one reads its clock.)
+        put(base + frames::TIME, 1234u32);
+        assert_eq!(frames::game_time(), Some(1234));
         // Room for constants is asked for on multiples of 256, wherever a number says so.
         let asked: Vec<_> = on256::places().iter().map(|&(place, was)| (was.len(), get::<u32>(base + place + 2))).filter(|a| a.0 == 6).collect();
         assert_eq!(asked, [(6, 256); 17]);
@@ -682,6 +690,9 @@ fn structures(d: &mut Desk, base: usize, b: usize) {
     put(base + LISTS_GONE + 36, gone);
     // (How full the engine's lists were is read before they are begun anew.)
     assert_eq!(at_place!(FIT, fn() -> u32)(), 0x4000, "as many as on the larger console");
+    // SAFETY: code of the image, looked at.
+    let room = unsafe { [get::<u32>(base + ROOM_LEAST + 7), get(base + ROOM_SMALL + 1)] };
+    assert_eq!(room.map(|bytes| bytes >> 20), [500; 2], "as much room for structures as on the larger console");
     put(base + MATERIALS_USED, 9000u16);
     put(base + 0x840_D8E8, 256u32);
     put(base + 0x840_D908, 256u32);

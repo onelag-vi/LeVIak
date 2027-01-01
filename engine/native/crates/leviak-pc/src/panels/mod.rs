@@ -7,7 +7,9 @@ mod awards_glyphs;
 pub(crate) mod leviak;
 pub(crate) mod building;
 mod f1;
-pub(crate) use f1::{benchmark_goes_on, set_by_rows};
+#[cfg(test)]
+pub(crate) use f1::leviak_menu::tests::turn as menu_turn;
+pub(crate) use f1::{benchmark_goes_on, menu_says, picture_settings, set_by_rows};
 pub(crate) use f1::base::folders::home as leviak_folder;
 pub(crate) use f1::base::rig::{on_wine, windows_build};
 mod figures;
@@ -23,25 +25,34 @@ mod paint;
 mod shots;
 pub(crate) mod waiting;
 
+/// The sizes of the driver's shader heap there are to choose from, in MiB (512: what the driver has where nothing is set).
+pub(crate) const HEAP_SIZES: [u32; 4] = [512, 768, 1024, 2048];
+
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use leviak_input::{Asked, mnk, pad};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, MAPVK_VSC_TO_VK_EX, MapVirtualKeyW};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, MAPVK_VSC_TO_VK_EX, MapVirtualKeyW, VK_CONTROL};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, HTCLIENT, IDC_ARROW, LoadCursorW, SetCursor, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MOUSEWHEEL, WM_SETCURSOR, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
-use crate::{render, rows, screenshot, settings};
+use crate::{bug_bundle, render, rows, screenshot, settings};
 use crate::achievements::page::{self as awards_page, Go};
 use figures::Figures;
 use load::Load;
 use notice::Notices;
 pub(crate) use notice::{Kind, brief, brief_as, lasting as lasting_notice, show as notice, show_as as notice_as};
 use page::Page;
+
+/// Other programs hold so many GB of the card's memory.
+pub(crate) fn others_hold(gigabytes: &str) {
+    use f1::i18n;
+    lasting_notice(Kind::Warn, i18n::text("card.others.head"), i18n::format("card.others.text", &[&gigabytes]));
+}
 
 /// A panel as it lies over a picture.
 pub(crate) struct Pane {
@@ -174,11 +185,7 @@ pub fn install() {
         Err(e) => tracing::warn!("panels: there are none: {e}"),
     }
     let begins = std::env::var("LEVIAK_PERF_OVERLAY").unwrap_or_default();
-    let figures = match begins.trim().to_ascii_lowercase().as_str() {
-        "" | "0" | "off" => 0,
-        "mini" | "small" | "simple" => 1,
-        _ => 2,
-    };
+    let figures = overlay::size_named(&begins);
     FIGURES.store(figures, Relaxed);
     if figures > 0 || rows::limits() || rows::fps_line() || notice::waits() {
         tell(Event::Changed);
@@ -251,7 +258,7 @@ pub(crate) fn page_changed() {
 }
 
 fn more_figures() {
-    FIGURES.store((FIGURES.load(Relaxed) + 1) % 3, Relaxed);
+    FIGURES.store(overlay::next_size(FIGURES.load(Relaxed)), Relaxed);
     tell(Event::Changed);
 }
 
@@ -290,6 +297,26 @@ pub fn load(settings: std::path::PathBuf) {
     f1::load(settings);
 }
 
+/// Whether F1 to F4 are ours: a mod may want them for itself. F10 opens the menu either way, and in the menu every key is the menu's.
+static PANEL_KEYS: AtomicBool = AtomicBool::new(true);
+
+pub(crate) fn let_panel_keys(on: bool) {
+    PANEL_KEYS.store(on, Relaxed);
+}
+
+/// Whether F10 opens the menu as F1 does. A program beside the game may have it for something else.
+static F10_OPENS: AtomicBool = AtomicBool::new(true);
+
+pub(crate) fn let_f10(on: bool) {
+    F10_OPENS.store(on, Relaxed);
+}
+
+/// The held keys as the menu's own actions see them: a text box's keys are the box's, not the menu's.
+fn keys_for_menu(keys: &[u8], typing: bool) -> Vec<u8> {
+    if !typing { return keys.to_vec(); }
+    keys.iter().copied().filter(|&vk| !f1::typing_key(vk)).collect()
+}
+
 /// A message for the game's window. True: it was for a panel, and Windows has nothing more to do with it.
 pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
     use leviak_input::program_keys::{self, ADVANCED, MENU, PANEL, QUICK_SAVE};
@@ -305,6 +332,8 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
         return open();
     }
     let again = lparam & STILL_DOWN != 0;
+    let ctrl = || unsafe { GetKeyState(VK_CONTROL.into()) } < 0;
+    let bundle = bundle_chord(wparam, ctrl, again);
     let key = |down| tell(Event::Key { vk: which(wparam, lparam), down });
     // (While the menu waits for a key, any may be it.)
     let ours = !mnk::capturing_rebind();
@@ -331,6 +360,12 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
             }
             true
         }
+        WM_KEYDOWN | WM_SYSKEYDOWN if ours && bundle.is_some() => {
+            if bundle == Some(Chord::Pressed) {
+                bug_bundle::take();
+            }
+            true
+        }
         WM_KEYDOWN | WM_SYSKEYDOWN if ours && screenshot::is_key(wparam) => {
             if !again {
                 screenshot::take();
@@ -339,6 +374,7 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
         }
         WM_KEYDOWN | WM_SYSKEYDOWN if open() || for_a_menu => {
             if !again {
+                f1::textbox::window_has_a_key();
                 key(true);
             }
             true
@@ -360,6 +396,17 @@ pub(crate) fn message(message: u32, wparam: usize, lparam: isize) -> bool {
         }
         _ => false,
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum Chord {
+    Pressed,
+    Held,
+}
+
+fn bundle_chord(vk: usize, ctrl: impl FnOnce() -> bool, again: bool) -> Option<Chord> {
+    const F12: usize = 0x7B;
+    (vk == F12 && ctrl()).then_some(if again { Chord::Held } else { Chord::Pressed })
 }
 
 /// Words the player's input method has finished, for the box that takes text.
@@ -611,33 +658,37 @@ impl Panels {
         if !limits {
             self.painted[3] = None;
         }
-        if figures != 2 && !limits {
+        if figures < overlay::MEDIUM && !limits {
             self.load = None;
         }
         if figures == 0 && !limits && !rate {
             self.next = None;
         } else if figures_due {
             self.next = Some(now + Self::FIGURES);
-            let all = figures == 2;
+            let more = figures >= overlay::MEDIUM;
             let mut numbers = Figures::of_frames(&render::frames::last_minute());
             numbers.shown = render::frames::with_generated();
             numbers.less = render::streamline::less();
-            if all || limits {
+            if more || limits {
                 self.load.get_or_insert_with(Load::default).fill(&mut numbers, now);
             }
             if let Some(line) = &mut self.rate {
-                self.painted[5] = line.pane(numbers.frame, numbers.shown, picture);
+                self.painted[5] = line.pane(&numbers, rows::fps_line_full(), picture);
             }
-            let [_, other] = if settings::panel_left() { [Place::Left, Place::Right] } else { [Place::Right, Place::Left] };
+            let [place, other] = if settings::panel_left() { [Place::Left, Place::Right] } else { [Place::Right, Place::Left] };
             if figures > 0 {
                 // (LeVIak's, in the place of Darner's.)
                 // (While the menu stands over its corner it is in the other one, if that is free: the figures are what a change is judged by.)
-                let (chosen, wish) = overlay::of_the_panel();
-                let left = chosen.unwrap_or_else(settings::panel_left) && (limits || !f1::leviak_menu::covers_the_left());
-                self.painted[1] = Some(leviak::hud(&numbers, all, picture, settings::panel_scale(), left, wish));
+                let asked = overlay::asked(more);
+                let mut at = asked.corner.unwrap_or([if settings::panel_left() { overlay::End::Near } else { overlay::End::Far }, overlay::End::Near]);
+                if at[0] == overlay::End::Near && !limits && f1::leviak_menu::covers_the_left() {
+                    at[0] = overlay::End::Far;
+                }
+                self.painted[1] = Some(leviak::hud(&numbers, more, picture, settings::panel_scale(), at, &asked));
             }
             if limits {
-                self.painted[3] = self.paint(&limits::page(&numbers, &limits::Also::now()), settings::panel_scale(), other);
+                // (In the middle it covers neither health nor money. It makes way for the figures.)
+                self.painted[3] = self.paint(&limits::page(&numbers, &limits::Also::now()), settings::panel_scale(), &[Place::Top, other, place]);
             }
         }
         // (A notice lies over everything else, the menus too.)
@@ -661,7 +712,7 @@ impl Panels {
     fn ask_menu(&mut self, by_pad: bool) {
         let pads = leviak_input::pads_now();
         // (The combination of buttons for it never comes here: `leviak_input` hears it, and keeps it from everyone else.)
-        let held = wanted(&self.keys) | wanted_of_pad(&pads) | if by_pad { f1::TOGGLE } else { 0 };
+        let held = wanted(&keys_for_menu(&self.keys, f1::takes_text())) | wanted_of_pad(&pads) | if by_pad { f1::TOGGLE } else { 0 };
         let new = pads.buttons & !self.pad;
         self.pad = pads.buttons;
         if !self.keys.is_empty() || new != 0 || by_pad {
@@ -742,18 +793,15 @@ impl Panels {
     }
 
     /// A panel for the picture as it is; `scale`: of the usual size of its text.
-    fn paint(&mut self, page: &Page, scale: f32, place: Place) -> Option<Arc<Pane>> {
+    /// `places`: the first of them where it does not cover the figures, or the first.
+    fn paint(&mut self, page: &Page, scale: f32, places: &[Place]) -> Option<Arc<Pane>> {
         let [width, height] = self.picture.map(|n| n as f32);
         // Text is a little over a sixtieth of the picture high, and smaller where the panel would not fit.
         let em = (height / 64.0 * scale).min(0.94 * width / page.size[0]).min(0.94 * height / page.size[1]).max(6.0);
         match paint::paint(page, em) {
             Ok((size, texels)) => {
-                let free = [0, 1].map(|i| self.picture[i].saturating_sub(size[i]));
-                let margin = em.round() as u32;
-                let at = match place {
-                    Place::Left => free.map(|n| margin.min(n)),
-                    Place::Right => [free[0].saturating_sub(margin), margin.min(free[1])],
-                };
+                let figures: Vec<_> = [1, 5].into_iter().filter_map(|n| self.painted[n].as_ref()).map(|pane| (pane.at, pane.size)).collect();
+                let at = beside(places, self.picture, size, em.round() as u32, &figures);
                 Some(Arc::new(Pane { at, size, texels, glass: None }))
             }
             Err(why) => {
@@ -778,14 +826,56 @@ fn for_oled(of: &Arc<Pane>, before: Option<(Arc<Pane>, Arc<Pane>)>, moves: bool,
     })
 }
 
+/// Where something of this size lies in the picture: at the first of `places` where it covers none of `others` (where each begins, and its size), or
+/// at the first.
+fn beside(places: &[Place], picture: [u32; 2], size: [u32; 2], margin: u32, others: &[([u32; 2], [u32; 2])]) -> [u32; 2] {
+    let free = [0, 1].map(|i| picture[i].saturating_sub(size[i]));
+    let at = |place: &Place| match place {
+        Place::Top => [free[0] / 2, margin.min(free[1])],
+        Place::Left => free.map(|n| margin.min(n)),
+        Place::Right => [free[0].saturating_sub(margin), margin.min(free[1])],
+    };
+    let covers = |at: &[u32; 2]| others.iter().any(|(its, much)| (0..2).all(|i| at[i] < its[i] + much[i] && its[i] < at[i] + size[i]));
+    places.iter().map(at).find(|at| !covers(at)).unwrap_or_else(|| at(&places[0]))
+}
+
 #[derive(Clone, Copy)]
 enum Place {
     Left,
     Right,
+    /// In the middle, at the upper edge.
+    Top,
 }
+
+pub(crate) use f1::in_front;
 
 #[cfg(test)]
 mod tests {
+    use super::{Place, beside};
+
+    #[test]
+    fn the_box_of_f2_is_in_the_middle_and_makes_way_for_the_figures() {
+        let places = [Place::Top, Place::Left, Place::Right];
+        let at = |others: &[([u32; 2], [u32; 2])]| beside(&places, [1920, 1080], [600, 200], 20, others);
+        assert_eq!(at(&[]), [660, 20]);
+        // Figures in a corner leave the middle free; wide ones, or ones in the middle themselves, do not.
+        assert_eq!(at(&[([1600, 20], [300, 400])]), [660, 20]);
+        assert_eq!(at(&[([1200, 20], [700, 400])]), [20, 20]);
+        assert_eq!(at(&[([800, 20], [300, 40])]), [20, 20]);
+        assert_eq!(at(&[([20, 20], [700, 400])]), [1300, 20]);
+        // One that ends where the other begins does not cover it.
+        assert_eq!(at(&[([1260, 20], [600, 400])]), [660, 20]);
+        // Room nowhere: where it would be anyhow.
+        assert_eq!(at(&[([0, 0], [1920, 1080])]), [660, 20]);
+    }
+
+    #[test]
+    fn typing_in_a_text_box_keeps_letters_and_numbers_for_the_box() {
+        assert!(super::keys_for_menu(b"P", true).is_empty());
+        assert_eq!(super::keys_for_menu(b"P", false), b"P");
+        assert_eq!(super::keys_for_menu(&[b'P', 0x26, 0x79], true), [0x26, 0x79], "arrows and function keys still act");
+    }
+
     use super::*;
 
     #[test]
@@ -818,6 +908,15 @@ mod tests {
         assert_eq!([look(0, true), look(100, false), look(600, false), look(1200, true)], [None; 4]);
         assert_eq!([look(2000, false), look(2600, false), look(3200, false), look(3800, false)], [None, None, Some(false), None]);
         assert_eq!([look(5000, true), look(6000, true)], [None, Some(true)]);
+    }
+
+    #[test]
+    fn ctrl_f12_makes_a_bundle_once_and_f12_alone_stays_the_screenshot() {
+        const F12: usize = 0x7B;
+        assert_eq!(bundle_chord(F12, || true, false), Some(Chord::Pressed));
+        assert_eq!(bundle_chord(F12, || true, true), Some(Chord::Held), "held: still ours, and nothing more is made");
+        assert_eq!(bundle_chord(F12, || false, false), None);
+        assert_eq!(bundle_chord(0x70, || true, false), None);
     }
 
     #[test]

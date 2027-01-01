@@ -25,7 +25,8 @@ function Get-TierValues([string]$Tier) {
 function Get-FirstResolution([int]$Width, [int]$Height) {
     $offered = '3840x1600', '3440x1440', '2560x1600', '2560x1440', '2560x1080', '1920x1200', '1920x1080', '1680x1050', '1280x800', '1280x720'
     if ($Width -lt 1280 -or $Height -lt 720) { return '' }
-    if ("${Width}x$Height" -in $offered) { return "${Width}x$Height" }
+    # (Wide screens of 1080 and 1200 lines: at 2560x1440 the engine would fill them with a picture of 5120x1440, or leave bars at the sides.)
+    if ("${Width}x$Height" -in $offered + '3840x1200', '3840x1080') { return "${Width}x$Height" }
     $shape = $Width / $Height
     foreach ($size in $offered) {
         [int]$w, [int]$h = $size -split 'x'

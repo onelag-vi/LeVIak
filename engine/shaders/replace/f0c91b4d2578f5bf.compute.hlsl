@@ -345,6 +345,10 @@ bool eval_planar_frustum(
     return true;
 }
 
+// Whether a point takes its mirrored light from the light probes: the caller sets bit 2 of the GI flags, and the final gather
+// (`940c2635dc1312f4`, `giFlags & 4`) reads the probes there. Every other point gets a ray. How likely the probes are stands against
+// a pattern that moves with the frames. It stays so with raw reflections too: a hard bound (`>= 1.0`) in place of the pattern gives a
+// ray to every point that is not certain to take the probes, and worn surfaces break into flakes where that ends.
 bool eval_rt_stochastic(
     uint frameIdx5504, float2 pCenter,
     bool gbufBit3, float3 V, float3 specN,

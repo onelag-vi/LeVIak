@@ -1,6 +1,6 @@
 //! The engine's sound at 48 kHz, as packets of the pad's:
 //!
-//! 1. no more than full scale, then the gain;
+//! 1. the gain, and what would be more than an actuator can do is turned down as a whole ([`Ceiling`]): cut off at the top it would be another sound;
 //! 2. a Butterworth low-pass of the 4th order (two RBJ biquads);
 //! 3. the stream's rate, by straight lines between samples. The low-pass is far below the new rate's half, and its 24 dB an octave with what the
 //!    lines take away leave less above it than the 8 bits of a sample can show. The rate gives way a little ([`crate::servo`]): the engine's
@@ -153,10 +153,33 @@ impl Rumble {
     }
 }
 
+/// What is too loud is turned down, both grips alike, at once and for as long as it stays loud; then it comes back up. The engine's backfires come in at
+/// up to ten times full scale. What fits is not touched.
+#[derive(Default)]
+struct Ceiling {
+    /// The loudest lately, falling by [`Ceiling::FALLS_MS`].
+    loud: f64,
+}
+
+impl Ceiling {
+    /// Long against a wave that can be felt, so that it keeps its shape, and short against the time between two bangs.
+    const FALLS_MS: f64 = 120.0;
+
+    /// The sample of both grips with no more than `room` of full scale.
+    #[inline]
+    fn under(&mut self, room: f64, pair: [f64; 2], falls: f64) -> [f64; 2] {
+        self.loud = (self.loud * falls).max(pair[0].abs()).max(pair[1].abs());
+        if self.loud <= room { pair } else { pair.map(|x| x * room / self.loud) }
+    }
+}
+
 pub struct Renderer {
     /// The loudest of the engine's haptics in the last packet, without the motors.
     pub haptics: f32,
     gain: f64,
+    ceiling: Ceiling,
+    /// What is left of [`Ceiling::loud`] after a sample.
+    falls: f64,
     step: f64,
     lp: [Butterworth4; 2],
     /// The two samples the next one lies between, and where: 0 is at the first, 1 at the second.
@@ -172,6 +195,8 @@ impl Renderer {
         Self {
             haptics: 0.0,
             gain: f64::from(c.gain),
+            ceiling: Ceiling::default(),
+            falls: (-1000.0 / (Ceiling::FALLS_MS * SOURCE_RATE)).exp(),
             step: SOURCE_RATE / f64::from(c.rate),
             lp: [Butterworth4::new(SOURCE_RATE, f64::from(c.lowpass_hz)); 2],
             prev: [0.0; 2],
@@ -199,6 +224,7 @@ impl Renderer {
 
     pub fn reset(&mut self) {
         self.lp.iter_mut().for_each(Butterworth4::reset);
+        self.ceiling = Ceiling::default();
         (self.rumble.speed, self.rumble.wanted, self.rumble.phase) = ([0.0; 2], [0.0; 2], [0.0; 2]);
         self.prev = [0.0; 2];
         self.cur = [0.0; 2];
@@ -210,16 +236,13 @@ impl Renderer {
             self.levels.missing += 1;
             [0.0; 2]
         });
-        let mut out = [0.0; 2];
-        for ch in 0..2 {
-            let x = frame[ch];
-            self.levels.peak_in = self.levels.peak_in.max(x.abs());
-            self.levels.clipped += u64::from(x.abs() > 1.0);
-            // (A sample that is no number would stay in the filter for good.)
-            let x = if x.is_finite() { f64::from(x.clamp(-1.0, 1.0)) } else { 0.0 };
-            out[ch] = self.lp[ch].run(x * self.gain);
-        }
-        out
+        self.levels.peak_in = self.levels.peak_in.max(frame[0].abs()).max(frame[1].abs());
+        // (A sample that is no number would stay in the filter for good.)
+        let pair = frame.map(|x| if x.is_finite() { f64::from(x) * self.gain } else { 0.0 });
+        // The motors' tones come on top, and the low-pass goes a little beyond what it is given.
+        let room = 0.95 - self.rumble.level * self.rumble.speed.iter().chain(&self.rumble.wanted).fold(0.0, |most, &speed| speed.max(most));
+        let pair = self.ceiling.under(room, pair, self.falls);
+        std::array::from_fn(|ch| self.lp[ch].run(pair[ch]))
     }
 
     /// One packet's worth: 31 samples per grip, consuming about
@@ -347,22 +370,49 @@ mod tests {
     }
 
     #[test]
-    fn more_than_full_scale_is_cut_before_the_gain_and_behind_it() {
-        // Three times full scale is full scale, and half of that by the gain.
-        let mut r = Renderer::new(&Config { gain: 0.5, ..PLAIN });
-        let mut src = tone(80.0, 3.0, 48_000);
-        for _ in 0..80 {
-            r.render(Some(&mut src), 1.0);
+    fn what_is_too_loud_is_turned_down_and_keeps_its_shape() {
+        // A bang of ten times full scale at 80 Hz: what is not at 80 Hz in the output is what cutting it off would add.
+        let mut r = Renderer::new(&Config { gain: 2.5, lowpass_hz: 1300.0, ..PLAIN });
+        let mut src = tone(80.0, 9.8, 48_000);
+        let mut out = Vec::new();
+        for _ in 0..100 {
+            out.extend(decode(&r.render(Some(&mut src), 1.0)).0);
         }
-        assert!(r.levels.clipped > 0 && r.levels.peak_in > 2.9);
-        assert!(r.levels.peak_out > 0.5 && r.levels.peak_out < 0.68, "{}", r.levels.peak_out);
-        let mut r = Renderer::new(&Config { gain: 4.0, ..PLAIN });
-        let mut src = tone(80.0, 0.6, 48_000);
-        for _ in 0..80 {
-            r.render(Some(&mut src), 1.0);
-        }
-        assert!(r.levels.clipped > 0);
-        assert_eq!((r.levels.peak_out, r.levels.missing), (1.0, 0));
+        assert!(r.levels.peak_in > 9.7 && r.levels.peak_out > 0.9, "{}", r.levels.peak_out);
+        let tail = &out[out.len() - 2000..];
+        let part = |f: f64| {
+            let w = std::f64::consts::TAU * f / 4000.0;
+            let (s, c) = tail.iter().enumerate().fold((0.0, 0.0), |(s, c), (i, x)| (s + x * (w * i as f64).sin(), c + x * (w * i as f64).cos()));
+            s.hypot(c) * 2.0 / tail.len() as f64
+        };
+        // (Cut off it is a square wave, whose third is a third.)
+        assert!(part(80.0) > 0.85 && part(240.0) < 0.05 * part(80.0) && part(400.0) < 0.03 * part(80.0), "{} {} {}", part(80.0), part(240.0), part(400.0));
+    }
+
+    #[test]
+    fn what_fits_is_not_touched_and_is_back_soon_after_a_bang() {
+        let mut under = Ceiling::default();
+        let falls = (-1000.0 / (Ceiling::FALLS_MS * SOURCE_RATE)).exp();
+        assert_eq!(under.under(1.0, [0.3, -1.0], falls), [0.3, -1.0]);
+        // Both grips alike, so a bang stays on its side.
+        assert_eq!(under.under(1.0, [20.0, -5.0], falls), [1.0, -0.25]);
+        let after = (0..48_000).position(|_| under.under(1.0, [0.02, 0.0], falls) == [0.02, 0.0]).unwrap();
+        assert!((10_000..24_000).contains(&after), "{after} samples of 48,000 a second");
+    }
+
+    #[test]
+    fn the_motors_have_their_room_beside_a_bang() {
+        let mut r = Renderer::new(&PLAIN);
+        r.set_rumble([1.0, 1.0]);
+        let mut src = tone(80.0, 5.0, 48_000);
+        let cut: Vec<u64> = (0..80)
+            .map(|_| {
+                let before = r.levels.clipped;
+                r.render(Some(&mut src), 1.0);
+                r.levels.clipped - before
+            })
+            .collect();
+        assert!(r.levels.peak_out > 0.8 && cut[8..].iter().all(|&n| n == 0), "{} {cut:?}", r.levels.peak_out);
     }
 
     #[test]

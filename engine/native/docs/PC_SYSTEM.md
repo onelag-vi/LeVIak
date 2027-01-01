@@ -47,7 +47,7 @@ Before it, `leviak.exe` writes the monitor's size into the settings of a player 
 3. Folders: the game's, the player's (`<data>/7952987A/`: `saves`, `storage`, `temp`, `settings.ini`, `crashes.log`), and what can be made again
    (`<cache>/`: `pipelines`, `dstorage`, `images`). In `crashes.log` a crash is written down in two steps: what and where it is first, then the
    stack and what the registers point at, so a second fault meanwhile loses only the rest. A process has one filter for crashes nobody handled, and
-   a library that sets its own takes our place: it is taken back whenever the status lines are written, and the log names the library. The program's own log has one line of it, `the game ends here: …`, with the reason where the engine stops itself for one that is
+   a library that sets its own takes our place: it is taken back whenever the status lines are written, and the log names the library. The program's own log has the same report behind its line `the game ends here: …`, and says why if `crashes.log` could not be written; that line comes with the reason where the engine stops itself for one that is
    known (`system/ending.rs`); after an end at the start, `leviak.exe` says the same. What can be made again leaves the last 4 GiB of its disk alone: they are the saves'.
    (The process that only compiles pipelines goes no further than this: PC_RENDER.md, "Pipelines before play".)
 4. Nobody else plays with the same saves (`system/alone.rs`): two would write over each other's. A file in the player's folder is held open that nobody can
@@ -88,7 +88,7 @@ ten. What it gives in the game, and what it costs, is not measured.
 
 How far the other rows go: 3 is the most a texture's level can be, so more distance is all there is to have; the engine's four limits of textures (vehicles, people,
 their props, weapons) end at ultra, the highest quality it numbers (3); Direct3D has at most 16 samples for slanted surfaces, and they are on. `texture_quality`,
-`graphics_quality_preset` and `desired_fps` have no reader in the engine: F10 and the launcher don't show them.
+`graphics_quality_preset`, `desired_fps` and `sharpen_intensity` have no reader in the engine, and `water_quality`, `volumetrics_quality` and `vrs_enabled` change nothing here: F10 and the launcher don't show them. What `settings.ini` has for them stays.
 
 **Sharper textures** (`sharper_textures`, `engine/finer.rs`, off unless the player turns it on). The engine loads the levels of a texture by how large the
 thing is in the picture as it draws it, which under an upscaler is smaller than the screen, while its samplers read finer levels then: those are not
@@ -120,7 +120,9 @@ instruction each that reads a number of ours. It has not been measured in the ga
 | `textures` | streaming of textures names files and levels instead of memory |
 | `small` | the upscaler there is only on the console; a limit on how far the camera turns in a frame; how far reflected light reaches at the finest quality; the limit on how far apart the light's probes are, which the engine overwrote (after "ultra" every other quality was dark, dotted and slow); probes twice as far apart at "ultra" in pictures so large that a ray's 16 bits cannot name them all (above 2560x1440 the lower part had no light but that of lamps); the dark edges when aiming |
 | `requests` | a crash (`+0x1EC8C3D`, reading at 0x28): a request of an object that is emptied while the engine works on it is left alone |
+| `cutscene_question` | a crash (`+0x1d7b3b0`): whether a cutscene plays, asked by a mod while the world loads, is answered with no |
 | `shared_shader` | a crash (`+0x5387667`): a shader that a frame on its way still draws with stays when a setting has the engine make its pictures anew |
+| `event_room` | with 32 groups of jobs waited for at once the engine lost eight of its 40 events and gave out one that does not exist (`+0x55d43ac`) |
 | `budget` | room for the back buffers of this output |
 | `rain_range` | the ground's fog jumped in the rain |
 | `first_person`, `view_angle`, `crowds`, `effects` | what the player's settings ask for |
@@ -191,7 +193,8 @@ would want one. **Their number must stay 0009000000000001: the saves are filed u
 
 - A change is written into `v<n+1>.new`, flushed, and renamed: a version is there whole or not at all. What the change leaves alone is linked.
 - Reading takes the newest version that is whole and removes nothing. If there are versions and none is whole, that is an error, not an empty slot. The
-  next save into it puts them out of the way (`v<n>.broken`; nobody deletes them, and no version of the game looks at them) and begins anew.
+  next save into it puts them out of the way (`v<n>.broken`, or `v<n>.broken-2` and so on if there is one; nobody deletes them, and no version of the game looks at them) and begins anew.
+  A save that is refused (too large, no room) leaves them where they are.
 - Once the new version is in its place and has been looked at, the ones before it go, but for two: the last one, and the one there was when the game
   started. If a whole evening's saves turn out to be of no use, those of the evening before are still there.
 - **What somebody else has open** just then is waited for, up to five seconds for one thing the game asks (`system/patience.rs`): a virus scanner or a
@@ -245,7 +248,8 @@ Memory that came from somewhere else is still opened by its address, no more of 
 **Streamed resources.** The engine asks for a resource's chunks all at once and gives them back when it likes, in pieces if it likes: a chunk
 of 64 KiB may come back as 13 parts of 4 KiB and later 3 more. So the pool counts parts, not chunks. What is under 61,442 bytes shares a page with others
 of its side (processor or card), everything else gets pages of its own in blocks of a power of two. 256 MiB of what came back stays filled with
-what was in it, for it is often asked for again.
+what was in it, for it is often asked for again. What came back last goes last, also if it
+had come back before and was used again in between.
 
 - The renderer hears of memory that goes back **before** anybody else can get it (`render::memory_goes`).
 - A place a read is still going to rests until the read has landed (`reads::into`).
@@ -255,7 +259,9 @@ How much the engine aims for (its *budget*) is the console's. A card with less t
 for every category. The ten categories together are 1446 MiB on the smaller console (of a pool of 3977), 1029 of them for textures. Of those the engine
 keeps 200 back. With a third of an 8 GiB card that was 490 MiB instead of 829, and roads and signs were blurry there with a gigabyte of the card free.
 (The engine also has code that makes all textures smaller while they are over the rest, down to half in both directions, title+0x5497190. It does nothing
-here: a byte switches it on, title+0x7129388, which is nought and which nobody sets. In ten runs, twenty hours, their size was always the whole.)
+here: a byte switches it on, title+0x7129388, which is nought and which nobody sets. In ten runs, twenty hours, their size was always the whole.
+`LEVIAK_PC_TEXTURES_SHRINK=1`, a test and not seen in the game yet, sets it while the card has more than Windows gives it, until 512 MiB are free again. A
+player's card of 10 GB had 1750 MiB of textures in place of 996 after a drive, a gigabyte moved out by Windows, and frames that took a third longer.)
 
 So a third of the card is only where it begins (`system/aim.rs`). Once a second, while the card has 128 MiB left before it is near its limit (a tenth of
 it, 512 MiB at the least; textures that only stay for later count as room) and the PC has 2 GiB of memory left, a category that is at its budget gets a
@@ -274,6 +280,9 @@ later don't count. The player hears of it once, at the last step, and the log at
 files with programs leaves the game's working set, 4 MiB at a time. `LEVIAK_RAM_TRIM`: `driver-cache` (this), `soft` (other files that are only read as
 well, and also when the game has two fifths of the PC's memory, 6 to 20 GB), `whole` (everything at once, at most every 30 s), `off`. Nothing goes while a
 pipeline is wanted or the driver's threads work, nor for 60 s after that (10 s for other files when memory is short). The log says "memory went back".
+
+For 5.1 the engine asks Windows for loudspeakers at the sides. Where the set's rear pair is at the back (channel mask 0x3F), `leviak-sound/src/backs.rs`
+hands them over as the back; Windows would spread them over the front as well. `LEVIAK_SOUND_BACKS=0` leaves them as they are.
 
 `LEVIAK_AUDIO_HEAP_LOCK=1` holds the block with the sounds' waves in memory (`leviak-sound/src/memory.rs`).
 
@@ -306,6 +315,8 @@ never asked for.
   that read fails or a piece is damaged, each is read by itself. (Not where a mod changes what is read, and not the textures kept unpacked.)
   All of them stand beside the game's threads (above normal) while they read, or a full processor would not let them go on when the drive has answered,
   and behind them while they unpack, the helpers behind everybody unless the read is urgent. Helpers take urgent reads too: the engine marks nearly all of its reads so.
+  So in play nearly all of them unpack at normal rank. `LEVIAK_PC_UNPACK_AT_ONCE=<n>` (a test, off) lets only so many unpack at once; one that has waited
+  50 ms for its turn goes all the same.
 - **What fails** because the file cannot be read just then (a drive wakes up, a cable was touched, Windows has no memory for the read) is tried again
   for two seconds, and for ten if the drive has gone. A handle to a drive that went stays dead though the drive is back, so the file is opened anew
   meanwhile, if it is still the same one. Bytes that make no sense are read once more, and
@@ -350,6 +361,11 @@ file in it open, as a virus scanner has new ones for a moment: each step waits u
 went. The game's own settings are in no such zip. **Logs**: the
 logs, `settings.ini`, `crashes.log` and `bindings.ini` in a new zip in Darner's `logs`, without the player's name in paths.
 
+**Bug bundle** (`src/bug_bundle.rs`): Ctrl+F12 or the row under Folders writes `leviak-bug-bundle-<date>.zip` beside the log zip: the picture
+(`render/bundle.rs`), a summary, a scene that goes back to the spot, and what the log zip takes, with the account and
+computer name masked. A thread of its own waits for the card and writes it; the game does not wait. At most 45 MiB. The
+upscaler's inputs and output of the same frame lie in a second zip, `…-upscaler.zip`, of up to 160 MiB.
+
 What would replace or delete something says so and does nothing until it is called again with a yes.
 
 ## The end
@@ -368,13 +384,20 @@ what the others need. When the game has made no progress for half a minute, a th
 nought at `+0x23CF683`, or without that routine at `+0x2215C35` or `+0x2215DA9`). Of such a crash the log says how far the card has come with what each
 queue was given, and where every thread is, a line to each stack (`leviak_loader::dump_stacks`).
 
+A thread that crashes while it sets a pipeline in a list has the log name it: its programs, how long ago it was made, and how long ago some list first had
+it (`render::being_set`). NVIDIA's driver has crashed there now and then, with a pipeline that was in use already.
+
 ## Threads
 
 `system/threads.rs`. The engine lays its threads out for fourteen processors of the console. Here Windows says where they run; only their importance is
 passed on, a little lower where there are few processors, and never below "below normal": what asks for "idle", as the thread that loads the streamed
-world does, would wait for seconds behind other programs and the driver's compiler (`LEVIAK_TITLE_PRIORITIES=0`: as it asks). What the engine's arithmetic counts on is kept on every thread: numbers next to nothing are
+world does, would wait for seconds behind other programs and the driver's compiler (`LEVIAK_TITLE_PRIORITIES=0`: as it asks; `=normal`: at normal, a test for a world that comes late with all processors busy). What the engine's arithmetic counts on is kept on every thread: numbers next to nothing are
 nothing. The process asks for waits as short as a millisecond, for its own pixels, and for full speed behind other windows. With `record_side` the
 engine's threads that record and send the drawing are as important as those of its jobs: by itself (`auto`) where there are more than 12 processors.
+
+`system/behind.rs`. How long those behind the others wait for a processor: a thread of ours stands as high as they do, wants to run every 20 ms, and the
+log's `system:` line says how late it did (`threads behind the others ran ...`) and what the program had of the processors meanwhile. If it is late by
+tens of milliseconds while no read is, the world comes late for want of a processor.
 
 `system/cores.rs`. A processor may be made of pieces with a cache each (a Ryzen 9's two chiplets), and Windows spreads the threads over all of them. The
 menu's row `cores` (`LEVIAK_CORES=ccd`; `free`, the default: Windows decides) keeps the process to one piece, that with the largest cache, the first where they are
@@ -433,8 +456,8 @@ disk. "All as it was in the beginning" keeps what was there as `bindings.ini.old
 
 ### External controls
 
-A mod that brings its own keyboard and mouse is found by itself while the mods are loaded. `LEVIAK_PC_CONTROLS=external`, set before the start, is for
-one that is not: a mod that comes later, or a program beside the game. It wins over `LEVIAK_MNK` and over the choice in F1, which still shows the kept
+A mod that brings its own keyboard and mouse is found by itself while the mods are loaded. "Another program" in F1 (Controls, Keyboard and mouse controls; from the next start), or `LEVIAK_PC_CONTROLS=external` before the start, is for
+one that is not: a mod that comes later, or a program beside the game. It wins over `LEVIAK_MNK` and, as a variable, over the choice in F1, which still shows the kept
 one. TrueKeys, Darner's own controls, the keys as a pad, raw mouse input, the mouse's camera and the key pictures stay off then, and Frame Warp has no
 turning of the camera to go by. The engine's keyboard, F1 and the other panels, and controllers stay as they are; if F1 keeps controllers off, choose
 Auto there first.

@@ -11475,6 +11475,10 @@ fn parse_upnp_wan_service(xml: &str) -> Option<(String, String)> {
 }
 
 fn parse_http_url_host_path(url: &str) -> Option<(String, String)> {
+    // (It goes into a request as it is: a line's end in it would begin a header, or a request, of the sender's own.)
+    if url.chars().any(|c| c.is_control() || c == ' ') {
+        return None;
+    }
     let rest = url.strip_prefix("http://")?;
     let (host_port, path) = match rest.find('/') {
         Some(idx) => (&rest[..idx], &rest[idx..]),
@@ -11489,6 +11493,12 @@ fn parse_http_url_host_path(url: &str) -> Option<(String, String)> {
         format!("{host_port}:80")
     };
     Some((normalized_host, path.to_owned()))
+}
+
+/// Whether an address a router gives (`192.168.1.1:5000`) is that router's own. Anything in the network may answer the search for one, and would have
+/// this PC ask any other machine, or itself.
+fn is_the_routers_own(host_port: &str, router: IpAddr) -> bool {
+    host_port.parse::<SocketAddr>().is_ok_and(|a| a.ip() == router && !router.is_loopback())
 }
 
 fn http_simple_request(
@@ -11559,21 +11569,23 @@ fn upnp_map_udp_port(local_ip: Ipv4Addr, port: u16) -> Option<(Ipv4Addr, u16, Ac
         let _ = sock.send_to(msearch.as_bytes(), ssdp_dst);
     }
     let deadline = Instant::now() + Duration::from_millis(400);
-    let mut loc_url = None;
+    let mut found = None;
     let mut rbuf = [0u8; 2048];
     while Instant::now() < deadline {
         match sock.recv_from(&mut rbuf) {
-            Ok((n, _)) => {
+            Ok((n, from)) => {
                 let text = String::from_utf8_lossy(&rbuf[..n]);
-                if let Some(u) = parse_ssdp_location(&text) {
-                    loc_url = Some(u);
+                if let Some((host_port, path)) = parse_ssdp_location(&text).and_then(|u| parse_http_url_host_path(&u))
+                    && is_the_routers_own(&host_port, from.ip())
+                {
+                    found = Some((host_port, path, from.ip()));
                     break;
                 }
             }
             Err(_) => continue,
         }
     }
-    let (host_port, desc_path) = parse_http_url_host_path(&loc_url?)?;
+    let (host_port, desc_path, router) = found?;
     let get_req = format!(
         "GET {desc_path} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n"
     );
@@ -11581,11 +11593,12 @@ fn upnp_map_udp_port(local_ip: Ipv4Addr, port: u16) -> Option<(Ipv4Addr, u16, Ac
     let (service_type, raw_ctrl) = parse_upnp_wan_service(&desc_xml)?;
     let (ctrl_addr, ctrl_path) = if raw_ctrl.starts_with("http://") {
         parse_http_url_host_path(&raw_ctrl)?
-    } else if raw_ctrl.starts_with('/') {
-        (host_port.clone(), raw_ctrl)
     } else {
-        (host_port.clone(), format!("/{raw_ctrl}"))
+        parse_http_url_host_path(&format!("http://{host_port}/{}", raw_ctrl.trim_start_matches('/')))?
     };
+    if !is_the_routers_own(&ctrl_addr, router) {
+        return None;
+    }
     let add_xml = format!(
         "<NewRemoteHost></NewRemoteHost>\
          <NewExternalPort>{port}</NewExternalPort>\
@@ -27535,6 +27548,13 @@ mod tests {
             parse_http_url_host_path("http://192.168.1.1:5000/rootDesc.xml"),
             Some(("192.168.1.1:5000".to_owned(), "/rootDesc.xml".to_owned()))
         );
+        // An address with a line's end in it, or one that is not of who answers, is not asked.
+        assert_eq!(parse_http_url_host_path("http://192.168.1.1:5000/a HTTP/1.1\r\nX: y"), None);
+        let router = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1));
+        assert!(is_the_routers_own("192.168.1.1:5000", router));
+        assert!(!is_the_routers_own("192.168.1.2:5000", router));
+        assert!(!is_the_routers_own("127.0.0.1:5000", router));
+        assert!(!is_the_routers_own("127.0.0.1:5000", IpAddr::V4(Ipv4Addr::LOCALHOST)));
 
         // Localhost mock SOAP server verifies `send_upnp_soap_action` zero-Tokio TCP framing.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind mock upnp tcp");

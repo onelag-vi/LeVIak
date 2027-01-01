@@ -18,14 +18,21 @@ pub const SHARE: [u16; 54] = [
 /// Fewer than one player in ten: rare.
 const RARE: u16 = 1_000;
 
-pub fn rare(index: usize) -> bool {
-    SHARE[index] < RARE
+/// The share of one, or for the one that needs all others (which the list does not have) a bit less than the
+/// rarest: nobody has it without that.
+pub fn of(index: usize) -> u16 {
+    SHARE.get(index).copied().unwrap_or_else(|| SHARE.iter().min().map_or(0, |s| s - 1))
 }
 
-/// The share as it is shown: `35.4%`.
+pub fn rare(index: usize) -> bool {
+    of(index) < RARE
+}
+
+/// The share as it is shown: `35.4%`, and `< 0.6%` where only that is known.
 pub fn share(index: usize) -> String {
-    let tenths = (SHARE[index] + 5) / 10;
-    format!("{}.{}%", tenths / 10, tenths % 10)
+    let tenths = (of(index) + 5) / 10;
+    let less = if index < SHARE.len() { "" } else { "< " };
+    format!("{less}{}.{}%", tenths / 10, tenths % 10)
 }
 
 /// What a tab's list goes by.
@@ -60,8 +67,8 @@ impl Order {
     pub fn sort(self, list: &mut [usize]) {
         match self {
             Order::Title => {}
-            Order::Rarest => list.sort_by_key(|&i| SHARE[i]),
-            Order::Common => list.sort_by_key(|&i| std::cmp::Reverse(SHARE[i])),
+            Order::Rarest => list.sort_by_key(|&i| of(i)),
+            Order::Common => list.sort_by_key(|&i| std::cmp::Reverse(of(i))),
         }
     }
 }
@@ -74,6 +81,8 @@ mod tests {
     fn shares_read_with_one_decimal() {
         assert_eq!([0, 12, 13, 14].map(share), ["99.5%", "0.6%", "1.1%", "5.0%"]);
         assert!(SHARE.iter().all(|&s| s > 0 && s < 10_000));
+        // The one for all others.
+        assert!(share(54) == "< 0.6%" && rare(54) && of(54) < SHARE[12]);
     }
 
     #[test]

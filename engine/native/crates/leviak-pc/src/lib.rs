@@ -22,10 +22,12 @@ mod achievements;
 pub mod branding;
 mod quicksave;
 mod advice;
+mod bug_bundle;
 #[cfg(feature = "bench-remote")]
 mod bench_remote;
 pub mod d3d;
 pub mod engine;
+mod idle_camera;
 mod impulse;
 pub mod mods;
 pub mod online;
@@ -45,4 +47,5 @@ pub mod title;
 // (Its rows are for the menu to call.)
 #[allow(dead_code)]
 pub(crate) mod trainer;
+mod unread;
 mod update_check;

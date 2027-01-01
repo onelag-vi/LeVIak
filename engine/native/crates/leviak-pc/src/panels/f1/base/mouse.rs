@@ -10,12 +10,6 @@ use std::sync::{Mutex, PoisonError};
 use leviak_input::layouts::{self, Layout};
 use leviak_input::{mnk, pads, strength, truekeys, vibration};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ControlsMode {
-    Auto,
-    Mnk,
-    Pad,
-}
 /// The input sent by left click on foot when the player is unarmed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
@@ -304,6 +298,41 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
         label: "Screenshot",
         about: "Saves a screenshot as a PNG in the screenshots folder inside the Leviak folder (HDR is turned into SDR). Works with mouse and keyboard on or off. End by default.",
         default_text: "End",
+    },
+    ControlMeta {
+        key: "show_menu",
+        aliases: &[],
+        label: "Leviak menu",
+        about: "Opens and closes Leviak's menu. F1 and F10 by default. If no key is set at all, F10 still opens it so the menu cannot be lost; otherwise F1 to F4 for Leviak and F10 opens this menu still apply. Unbound: none.",
+        default_text: "F1, F10",
+    },
+    ControlMeta {
+        key: "show_limits",
+        aliases: &[],
+        label: "What limits FPS box",
+        about: "Shows or hides the box that says what limits the frame rate. F2 by default. Unbound: none.",
+        default_text: "F2",
+    },
+    ControlMeta {
+        key: "show_stats",
+        aliases: &[],
+        label: "Stats panel",
+        about: "Shows or hides the stats panel. F3 by default. Unbound: none.",
+        default_text: "F3",
+    },
+    ControlMeta {
+        key: "show_fps",
+        aliases: &[],
+        label: "FPS line at the top",
+        about: "Shows or hides the FPS line at the top until the next start, as F4 does. F1 > Display and info > FPS at the top sets whether it shows at start. Unbound: none.",
+        default_text: "F4",
+    },
+    ControlMeta {
+        key: "show_panels",
+        aliases: &[],
+        label: "Performance panel",
+        about: "Cycles the performance panel through small, medium, large and off. F9 by default. Unbound: none.",
+        default_text: "F9",
     },
     ControlMeta {
         key: "headlights",
@@ -902,8 +931,20 @@ const LINES: &[(&str, &[&str])] = &[
 ];
 
 /// Rows that are lines of Darner's own file here too.
-const LEVIAKS: &[&str] =
-    &["screenshot", "trigger_strength_up", "trigger_strength_down", "lt_strength_up", "lt_strength_down", "rt_strength_up", "rt_strength_down"];
+const LEVIAKS: &[&str] = &[
+    "screenshot",
+    "show_menu",
+    "show_limits",
+    "show_stats",
+    "show_fps",
+    "show_panels",
+    "trigger_strength_up",
+    "trigger_strength_down",
+    "lt_strength_up",
+    "lt_strength_down",
+    "rt_strength_up",
+    "rt_strength_down",
+];
 
 /// The lines that take one key only.
 const ONE_KEY: &[&str] =
@@ -912,6 +953,17 @@ const ONE_KEY: &[&str] =
 /// Rows that are lines of Darner's own file: those, and the keys of the game's own actions.
 fn is_leviaks(row: &str) -> bool {
     LEVIAKS.contains(&row) || leviak_input::actions::is(row)
+}
+
+/// Rows the window message handler reads itself: the screenshot and Darner's own keys. They work whatever has the keyboard and
+/// mouse, so TrueKeys does not leave them out.
+pub(crate) fn is_own_hotkey(row: &str) -> bool {
+    row == "screenshot" || leviak_input::OwnKey::ALL.iter().any(|own| own.line() == row)
+}
+
+/// Whether TrueKeys' own file has the key of that row. The others, Darner's own hotkeys among them, stay in Darner's files with TrueKeys as well.
+pub(crate) fn of_truekeys(row: &str) -> bool {
+    truekeys::on() && truekeys::there_is(row)
 }
 
 fn line_of(row: &str) -> Option<(&'static str, &'static [&'static str])> {
@@ -934,6 +986,8 @@ fn keep(row: &str, value: &str) -> Result<PathBuf, String> {
     let path = leviak_input::keep_in_controls_ini(&[(row, value)])?;
     if row == "screenshot" {
         leviak_input::screenshot_keys_changed();
+    } else if leviak_input::OwnKey::ALL.iter().any(|own| own.line() == row) {
+        leviak_input::own_keys_changed();
     } else if leviak_input::actions::is(row) {
         leviak_input::actions::bind(leviak_input::kept_in_controls_ini);
     } else if LEVIAKS.contains(&row) {
@@ -1006,7 +1060,13 @@ fn write(row: &str, keys: &[String]) -> Result<PathBuf, String> {
 }
 
 pub(crate) fn format_binding(row: &str) -> String {
-    let keys = keys_of(row);
+    let keys = if of_truekeys(row) {
+        truekeys::key_of(row).into_iter().collect()
+    } else if truekeys::on() && !is_own_hotkey(row) {
+        Vec::new()
+    } else {
+        keys_of(row)
+    };
     if keys.is_empty() { "(unbound)".into() } else { keys.join(", ") }
 }
 
@@ -1021,7 +1081,8 @@ const MOVED: [&str; 4] = ["sprint", "jump", "reload", "crouch"];
 /// The text that names a row. The usual names are those of the game's own layout "Default", where A jumps; with keys that follow the layout, the line `A`
 /// runs on foot in any of them, `X` jumps, `B` fights and reloads and `LS` crouches, so those four have other names then.
 pub(crate) fn name_key(row: &str) -> String {
-    named(row, mnk::auto_pad_layout_enabled() && !truekeys::on())
+    // (With TrueKeys R reloads and hits, as the name for the moved ones says; the others of those are not in its list.)
+    named(row, mnk::auto_pad_layout_enabled() || truekeys::on())
 }
 
 fn named(row: &str, follows: bool) -> String {
@@ -1033,8 +1094,11 @@ pub(crate) fn shares_with(row: &str) -> Option<&'static str> {
     line_of(row).and_then(|(_, rows)| rows.iter().copied().find(|&other| other != row))
 }
 
-/// `vk` in the place of the row's first key.
+/// `vk` in the place of the row's first key. (With TrueKeys the two keys trade places in its file.)
 pub(crate) fn rebind_control(row: &str, vk: u8) -> Result<(String, PathBuf), String> {
+    if of_truekeys(row) {
+        return truekeys::set_key(row, vk);
+    }
     let (new, mut keys) = (vk_name(normalize_rebind_vk(vk)), keys_of(row));
     if !keys.contains(&new) {
         if keys.is_empty() { keys.push(new) } else { keys[0] = new }
@@ -1060,10 +1124,29 @@ pub(crate) fn clear_control(row: &str) -> Result<PathBuf, String> {
     write(row, &[])
 }
 
+/// The keys a row goes back to when Space is pressed on it.
+fn reset_keys(row: &str) -> Vec<String> {
+    names(usual(row))
+}
+
+/// Puts one row back to its default keys, saved like a rebind.
+pub(crate) fn reset_control(row: &str) -> Result<(String, PathBuf), String> {
+    if of_truekeys(row) {
+        return truekeys::reset_key(row);
+    }
+    let keys = reset_keys(row);
+    let path = write(row, &keys)?;
+    Ok((joined(&keys), path))
+}
+
 /// The labels of the other rows with that key.
 pub(crate) fn rows_sharing_key(row: &str, vk: u8) -> Vec<&'static str> {
+    if of_truekeys(row) {
+        return Vec::new();
+    }
     let key = vk_name(normalize_rebind_vk(vk));
-    CONTROLS.iter().filter(|m| m.key != row && keys_of(m.key).contains(&key)).map(|m| m.label).collect()
+    let counts = |row: &str| !truekeys::on() || is_own_hotkey(row);
+    CONTROLS.iter().filter(|m| m.key != row && counts(m.key) && keys_of(m.key).contains(&key)).map(|m| m.label).collect()
 }
 
 pub(crate) fn profile() -> Profile {
@@ -1150,14 +1233,6 @@ fn path() -> Result<PathBuf, String> {
 
 pub(crate) fn controls_path() -> PathBuf {
     mnk::bindings_path().unwrap_or_default()
-}
-
-pub(crate) fn controls_mode() -> ControlsMode {
-    match std::env::var("LEVIAK_CONTROLS").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
-        "mnk" | "kbm" | "kb" | "mouse" | "keyboard" => ControlsMode::Mnk,
-        "pad" | "controller" | "gamepad" | "dualsense" => ControlsMode::Pad,
-        _ => ControlsMode::Auto,
-    }
 }
 
 /// What the player chose for the next start; 2: nothing.
@@ -1420,5 +1495,27 @@ mod tests {
             assert_eq!((shares_with(one), shares_with(other)), (Some(other), Some(one)));
         }
         assert_eq!((shares_with("jump"), shares_with("screenshot")), (None, None));
+    }
+
+    /// A key of Darner's own never went into TrueKeys' file, which has no line for it: the row said it had no key, and none could be given to it.
+    #[test]
+    fn leviaks_own_hotkeys_are_no_rows_of_truekeys() {
+        let own: Vec<_> = CONTROLS.iter().filter(|m| is_own_hotkey(m.key)).map(|m| m.key).collect();
+        assert!(own.contains(&"show_menu") && own.contains(&"screenshot"), "{own:?}");
+        assert!(own.iter().all(|row| !truekeys::there_is(row)), "{own:?}");
+    }
+
+    #[test]
+    fn a_row_resets_to_its_own_default_keys() {
+        for (row, expected) in [
+            ("show_menu", "F1, F10"),
+            ("show_limits", "F2"),
+            ("show_stats", "F3"),
+            ("show_fps", "F4"),
+            ("show_panels", "F9"),
+            ("screenshot", "End"),
+        ] {
+            assert_eq!(joined(&reset_keys(row)), expected, "{row}");
+        }
     }
 }

@@ -52,8 +52,11 @@ pub(super) struct Without {
 #[derive(Default)]
 pub(super) struct Readout {
     pub(super) full: bool,
-    /// What of it the player left out: render sizes, the graph, the card's and the processor's load, the memory.
-    pub(super) without: Without,
+    /// What the player leaves out of it: the small one's frame time and 1% low, the graph, all of the memory. And the ground's colours, if not its own.
+    pub(super) detail: bool,
+    pub(super) graph: bool,
+    pub(super) memory: bool,
+    pub(super) ground: Option<[Rgb; 2]>,
     /// The title's rate and frame time over the last second.
     pub(super) rate: Option<(f32, f32)>,
     /// The presented rate while frame generation runs.
@@ -104,6 +107,22 @@ fn meter(scene: &mut Scene, y: f32, label: &str, value: String, share: f32, from
     }
 }
 
+fn graph(s: &mut Scene, r: &Readout, y: f32) {
+    card(s, y);
+    let step = INNER / GRAPH as f32;
+    let base = y + 72.0;
+    // Where a frame at 30 fps reaches.
+    let line = base - 62.0 * (1000.0 / 30.0 / r.top_ms.max(1.0)).min(1.0);
+    s.rect(area(PAD, line, INNER, 1.0), 0.0, Paint::Solid(neon::LINE));
+    s.text(WIDTH - PAD, line + 8.0, "33 ms", 11.0, Weight::Regular, neon::HUD_NOTE, Align::Right);
+    let start = WIDTH - PAD - step * r.bars.len() as f32;
+    for (i, &(tall, hitch)) in r.bars.iter().enumerate() {
+        let h = (tall * 62.0).max(1.0);
+        let paint = if hitch { Paint::Solid(neon::PINK) } else { Paint::Solid(neon::HUD_METAL) };
+        s.rect(area(start + i as f32 * step, base - h, (step * 0.7).max(1.0), h), 0.0, paint);
+    }
+}
+
 /// The panel of `r`.
 pub(super) fn draw(r: &Readout) -> Scene {
     let mut s = Scene::new(WIDTH, 100.0);
@@ -119,7 +138,9 @@ pub(super) fn draw(r: &Readout) -> Scene {
                 Part::Text { text: format!("{rate:.0}"), size: 64.0, weight: Weight::Display, colour: neon::IVORY, spacing: 0.0 },
                 Part::Text { text: "FPS".into(), size: 18.0, weight: Weight::Bold, colour: neon::HUD_LABEL, spacing: 2.0 },
             ]);
-            s.text(WIDTH - PAD - 4.0, y + 24.0, format!("{ms:.1} ms"), 22.0, Weight::Semibold, neon::CYAN, Align::Right);
+            if r.full || r.detail {
+                s.text(WIDTH - PAD - 4.0, y + 24.0, format!("{ms:.1} ms"), 22.0, Weight::Semibold, neon::CYAN, Align::Right);
+            }
         }
         None => s.text(PAD + 4.0, y + 38.0, "-  FPS", 40.0, Weight::Display, neon::HUD_LABEL, Align::Left),
     }
@@ -152,25 +173,16 @@ pub(super) fn draw(r: &Readout) -> Scene {
     };
     let one = (tr("perf.low1", "1% low"), r.lows.map(|l| l[0]));
     if !r.full {
-        low_rows(&mut s, y, &[one]);
-        return framed(s, y + 56.0);
+        if r.detail {
+            low_rows(&mut s, y, &[one]);
+            y += 56.0;
+        }
+        return framed(s, y, r.ground);
     }
-    // The frames' times, a bar each; a hitch in the accent.
-    if !r.without.graph {
-    card(&mut s, y);
-    let step = INNER / GRAPH as f32;
-    let base = y + 72.0;
-    // Where a frame at 30 fps reaches.
-    let line = base - 62.0 * (1000.0 / 30.0 / r.top_ms.max(1.0)).min(1.0);
-    s.rect(area(PAD, line, INNER, 1.0), 0.0, Paint::Solid(neon::LINE));
-    s.text(WIDTH - PAD, line + 8.0, "33 ms", 11.0, Weight::Regular, neon::HUD_NOTE, Align::Right);
-    let start = WIDTH - PAD - step * r.bars.len() as f32;
-    for (i, &(tall, hitch)) in r.bars.iter().enumerate() {
-        let h = (tall * 62.0).max(1.0);
-        let paint = if hitch { Paint::Solid(neon::PINK) } else { Paint::Solid(neon::HUD_METAL) };
-        s.rect(area(start + i as f32 * step, base - h, (step * 0.7).max(1.0), h), 0.0, paint);
-    }
-    y += 86.0;
+    // The frames' times, a bar each; a hitch in red.
+    if r.graph {
+        graph(&mut s, r, y);
+        y += 86.0;
     }
     low_rows(&mut s, y, &[
         one,
@@ -237,7 +249,7 @@ pub(super) fn draw(r: &Readout) -> Scene {
         let c = if used > budget { neon::RED } else { neon::IVORY };
         rows.insert(0, (tr("perf.shared", "shared"), format!("{:.1} / {:.1} GB", gb(used), gb(budget)), c));
     }
-    if r.vram.is_none() && !r.without.memory {
+    if r.vram.is_none() && r.memory {
         rows.insert(0, ("RAM", format!("{:.1} GB", gb(r.ram)), neon::IVORY));
     }
     if !rows.is_empty() {
@@ -250,14 +262,15 @@ pub(super) fn draw(r: &Readout) -> Scene {
         }
         y += h;
     }
-    framed(s, y)
+    framed(s, y, r.ground)
 }
 
 /// The scene `body` ending at `bottom`, with its ground, a line around it, and the accent only where the panel begins: it stays for hours.
-fn framed(body: Scene, bottom: f32) -> Scene {
+fn framed(body: Scene, bottom: f32, ground: Option<[Rgb; 2]>) -> Scene {
     let mut s = Scene::new(WIDTH, (bottom + 10.0).ceil());
     let all = area(0.0, 0.0, s.width, s.height);
-    s.rect(all, 0.0, Paint::Solid(neon::GROUND));
+    let [top, low] = ground.unwrap_or([neon::GROUND; 2]);
+    s.rect(all, 0.0, if ground.is_some() { Paint::Vertical(top, low) } else { Paint::Solid(neon::GROUND) });
     s.items.push(Item::Border { area: all, radius: Corner::Round(0.0), width: 1.0, paint: Paint::Solid(neon::LINE), alpha: 1.0 });
     s.rect(area(0.0, 12.0, 3.0, 22.0), 1.5, Paint::Solid(neon::ACCENT));
     s.items.extend(body.items);

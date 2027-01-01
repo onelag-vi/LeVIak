@@ -15,7 +15,8 @@ cópia autorizada. Parte dos programas gráficos do motor foi feita a partir dos
 
 1. Extraia tudo numa pasta sua, por exemplo `D:\Jogos\LeVIak`. Não use `Arquivos de Programas`.
 2. Abra `LeVIak.exe` e mostre onde está a pasta da sua cópia do jogo.
-3. Escolha a qualidade e clique em Jogar. A primeira abertura prepara os gráficos e demora de 20 a 30 minutos; não feche nada.
+3. Escolha a qualidade e clique em Jogar. A primeira abertura prepara os gráficos: cerca de 30 minutos num Ryzen 7 5800X,
+   e mais em processadores menores. Não feche nada. Se clicar em "Jogar agora", o jogo pode engasgar até tudo ficar pronto.
 
 O Windows pode avisar que não conhece o programa, porque ele não tem certificado de editora.
 
@@ -33,5 +34,5 @@ Dúvidas e ajuda, no Discord: <https://discord.gg/QxQKeqNNUE>
 ---
 
 **English:** extract everything to a folder of yours, open `LeVIak.exe`, point it at your own copy of the title and press Play. The
-first start prepares the graphics for 20 to 30 minutes. No game file is included; some of the engine's graphics
+first start prepares the graphics: about 30 minutes on a Ryzen 7 5800X, longer on smaller processors. No game file is included; some of the engine's graphics
 programs were made from the title's own, translated and changed. Licence: GPL-3.0 (`LICENSE`); credits in `NOTICE.md`.

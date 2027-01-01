@@ -64,24 +64,35 @@ pub fn log_crash(text: &str) {
 
 fn append_to_log(text: &str) {
     let Some(file) = LOG.get() else { return };
-    begin_entry(file, text);
-    add_to_file(file, "\n");
+    let _ = begin_entry(file, text).and_then(|()| add_to_file(file, "\n"));
 }
 
 /// An entry's time and process, and `text`. Whoever began it ends it with an
 /// empty line.
-fn begin_entry(file: &std::path::Path, text: &str) {
+fn begin_entry(file: &std::path::Path, text: &str) -> std::io::Result<()> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    add_to_file(file, &format!("unix time {now}, process {}\n{text}", std::process::id()));
+    add_to_file(file, &format!("unix time {now}, process {}\n{text}", std::process::id()))
 }
 
-fn add_to_file(file: &std::path::Path, text: &str) {
-    let opened = std::fs::OpenOptions::new().create(true).append(true).open(file);
-    if let Ok(mut f) = opened {
-        let _ = f.write_all(text.as_bytes());
-    }
+fn add_to_file(file: &std::path::Path, text: &str) -> std::io::Result<()> {
+    std::fs::OpenOptions::new().create(true).append(true).open(file)?.write_all(text.as_bytes())
+}
+
+/// What was reported last of a crash that ends the program, for its own log.
+#[derive(Clone, Debug, Default)]
+pub struct Report {
+    pub text: String,
+    /// Why `crashes.log` does not have all of it.
+    pub unwritten: Option<String>,
+}
+
+static LAST_REPORT: std::sync::Mutex<Option<Report>> = std::sync::Mutex::new(None);
+
+/// (Nothing if another thread is at it: that one may be the one that crashed.)
+pub fn last_report() -> Option<Report> {
+    LAST_REPORT.try_lock().ok()?.clone()
 }
 
 /// The title's last debug messages, kept for crash reports.
@@ -762,7 +773,10 @@ unsafe fn report_in(what: &str, info: *const EXCEPTION_POINTERS, file: Option<&s
     // worked on is read: a fault of our own while that is done ends the
     // process, and this much is known by then.
     if let Some(file) = file {
-        begin_entry(file, &text);
+        let unwritten = begin_entry(file, &text).err().map(|why| why.to_string());
+        if let Ok(mut last) = LAST_REPORT.try_lock() {
+            *last = Some(Report { text: text.clone(), unwritten });
+        }
         text.clear();
     }
     let mut line = |l: String| report_line(&mut stderr, &mut text, &l);
@@ -787,7 +801,13 @@ unsafe fn report_in(what: &str, info: *const EXCEPTION_POINTERS, file: Option<&s
         let _ = stderr.write_all(said.as_bytes());
     }
     if let Some(file) = file {
-        add_to_file(file, &format!("{text}\n"));
+        let unwritten = add_to_file(file, &format!("{text}\n")).err().map(|why| why.to_string());
+        if let Ok(mut last) = LAST_REPORT.try_lock()
+            && let Some(last) = &mut *last
+        {
+            last.text.push_str(&text);
+            last.unwritten = last.unwritten.take().or(unwritten);
+        }
     }
 }
 
@@ -906,11 +926,87 @@ pub(crate) fn within_limits() -> Option<WithinLimits> {
     })
 }
 
+/// Whether all that `RtlVirtualUnwind` reads for the function of `entry` lies on the stack `low..high`. For a Windows without
+/// [`within_limits`] (10): the older function reads wherever the registers say. It goes by the function's unwind data, as if its whole frame
+/// were there. In a function's first and last instructions that can be too much, and the frames end early: better than a fault in here.
+/// Nothing in it allocates.
+///
+/// # Safety
+/// `entry` is what was found for an address in the loaded `image`.
+unsafe fn reads_stay_on_the_stack(image: u64, entry: *const IMAGE_RUNTIME_FUNCTION_ENTRY, context: &mut CONTEXT, low: usize, high: usize) -> bool {
+    /// More parts than any function has.
+    const PARTS: usize = 32;
+    let mut entry = entry.cast::<[u32; 3]>();
+    let (mut lowest, mut highest) = (context.Rsp, context.Rsp);
+    // What the frame takes, its return address first, and how far up something of it was kept.
+    let (mut frame, mut kept) = (8usize, 0usize);
+    for _ in 0..PARTS {
+        // SAFETY: the caller's; a function's further parts are in the same image.
+        let [_, _, about] = unsafe { entry.read_unaligned() };
+        if about & 1 != 0 {
+            return false;
+        }
+        let data = image as usize + about as usize;
+        // SAFETY: `UNWIND_INFO`: four bytes and as many codes of two as the third of them says; nothing behind those is asked for.
+        let byte = |at: usize| usize::from(unsafe { ((data + at) as *const u8).read() });
+        let word = |code: usize| byte(4 + 2 * code) | byte(5 + 2 * code) << 8;
+        let (head, codes, register) = (byte(0), byte(2), byte(3));
+        if !matches!(head & 7, 1 | 2) {
+            return false;
+        }
+        if register & 15 != 0 {
+            let at = (*gpr(context, register as u8)).wrapping_sub((register >> 4) as u64 * 16);
+            (lowest, highest) = (lowest.min(at), highest.max(at));
+        }
+        let mut code = 0;
+        while code < codes {
+            let (what, more) = (word(code) >> 8 & 15, word(code) >> 12);
+            // How many codes it takes; those with a number of their own have it in the next one or two.
+            let takes = match what {
+                1 if more != 0 => 3,
+                5 | 9 => 3,
+                1 | 4 | 8 => 2,
+                _ => 1,
+            };
+            if code + takes > codes {
+                return false;
+            }
+            let number = match takes {
+                1 => 0,
+                2 => word(code + 1),
+                _ => word(code + 1) | word(code + 2) << 16,
+            };
+            match what {
+                0 => frame += 8,
+                1 => frame += if more == 0 { number * 8 } else { number },
+                2 => frame += more * 8 + 8,
+                3 | 6 => {}
+                4 => kept = kept.max(number * 8 + 8),
+                5 => kept = kept.max(number + 8),
+                8 => kept = kept.max(number * 16 + 16),
+                9 => kept = kept.max(number + 16),
+                10 => frame += 48,
+                _ => return false,
+            }
+            code += takes;
+        }
+        if head >> 3 & 4 == 0 {
+            return lowest >= low as u64 && highest < high as u64 && highest + frame.max(kept) as u64 <= high as u64;
+        }
+        entry = (data + 4 + 2 * codes.next_multiple_of(2)) as *const [u32; 3];
+    }
+    false
+}
+
 /// [`unwind`] for any thread of the process, its stack being `low..high`;
 /// pushes no more than `MAX_FRAMES`, so it does not allocate when `frames`
 /// has that capacity (another thread may be suspended holding the heap).
 pub(crate) fn unwind_into(context: CONTEXT, low: usize, high: usize, frames: &mut Vec<u64>) {
-    let within = within_limits();
+    unwind_by(within_limits(), context, low, high, frames);
+}
+
+/// The same with `within`; without it the older function does it, as on Windows 10.
+fn unwind_by(within: Option<WithinLimits>, context: CONTEXT, low: usize, high: usize, frames: &mut Vec<u64>) {
     let limits = (low as u64, high as u64);
     // `RtlVirtualUnwind` writes the context with 16-byte aligned stores, and
     // windows-sys declares `CONTEXT` without that alignment: a by-value copy on
@@ -950,6 +1046,8 @@ pub(crate) fn unwind_into(context: CONTEXT, low: usize, high: usize, frames: &mu
                     if answer != 0 {
                         break;
                     }
+                } else if !reads_stay_on_the_stack(image, entry, context, low, high) {
+                    break;
                 } else {
                     RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, pc, entry, context, &mut data, &mut frame, null_mut());
                 }
@@ -1285,7 +1383,8 @@ mod report_tests {
     /// A thread stopped just anywhere can have anything in its registers.
     #[test]
     fn nothing_beyond_the_stack_is_read_whatever_the_registers_say() {
-        assert!(within_limits().is_some(), "this Windows has no RtlVirtualUnwind2");
+        // (By the older function too, whatever this Windows has: it is the only one of Windows 10.)
+        let ways = [within_limits(), None];
         let mut stack = vec![0u64; 512];
         for (i, at) in stack.iter_mut().enumerate() {
             *at = [0x29, 0, u64::MAX, 0x7fff_0000_0000][i % 4];
@@ -1316,12 +1415,37 @@ mod report_tests {
                 for register in [&mut context.Rbp, &mut context.Rbx, &mut context.Rsi, &mut context.Rdi, &mut context.R12, &mut context.R13] {
                     *register = 0x29;
                 }
-                frames.clear();
-                unwind_into(context, low, high, &mut frames);
-                assert!(!frames.is_empty());
+                for within in ways {
+                    frames.clear();
+                    unwind_by(within, context, low, high, &mut frames);
+                    assert!(!frames.is_empty());
+                }
             }
         }
         assert!(framed > 20, "{framed}");
+    }
+
+    /// What Windows 10 goes by, on any Windows.
+    #[test]
+    fn a_frame_that_is_not_on_the_stack_is_left_alone() {
+        // `push rbp; sub rsp, 0x40; lea rbp, [rsp + 0x20]`, as compilers write it down.
+        let data = [1u8, 10, 3, 0x25, 10, 0x03, 5, 0x72, 1, 0x50, 0, 0];
+        let entry = [0u32, 0x100, 0];
+        let stack = [0u64; 64];
+        let low = stack.as_ptr() as usize;
+        let high = low + size_of_val(&stack);
+        let stays = |rsp: usize, rbp: usize| {
+            // SAFETY: zeroed is a valid context; the data above are those of a function.
+            unsafe {
+                let mut context: CONTEXT = std::mem::zeroed();
+                (context.Rsp, context.Rbp) = (rsp as u64, rbp as u64);
+                reads_stay_on_the_stack(data.as_ptr() as u64, entry.as_ptr().cast(), &mut context, low, high)
+            }
+        };
+        // Its 0x40, the register it pushed and the return address: 0x50.
+        assert!(stays(low, low + 0x20) && stays(high - 0x50, high - 0x30));
+        assert!(!stays(high - 0x48, high - 0x28), "its end lies beyond");
+        assert!(![0x29, low + 0x18, high + 0x20, usize::MAX].iter().any(|&rbp| stays(low, rbp)));
     }
 
     #[test]
@@ -1360,6 +1484,9 @@ mod report_tests {
         unsafe {
             report_in("unhandled exception", &info, Some(&file), true, walk);
             report_in("unhandled exception", &info, Some(&file), true, |_| Vec::new());
+            // (The same for the program's own log.)
+            let kept = last_report().unwrap();
+            assert!(kept.text.starts_with("leviak: unhandled exception 0xc0000005 at 0x0 ") && kept.text.contains(" r14 0xabcd ") && kept.unwritten.is_none(), "{kept:?}");
             // What another handler may still take is not written there.
             report_in("first-chance exception", &info, None, false, |_| Vec::new());
         }
@@ -1371,6 +1498,12 @@ mod report_tests {
         // (An empty line between two of them, as readers of the file expect.)
         assert_eq!((all.matches("unix time ").count(), all.matches("\n\nunix time ").count(), all.ends_with("\n\n")), (2, 1, true), "{all}");
         std::fs::remove_file(&file).unwrap();
+        // A file that cannot be written is told of, and nothing of the report is lost.
+        let nowhere = file.with_extension("none").join("crashes.log");
+        // SAFETY: as above.
+        unsafe { report_in("unhandled exception", &info, Some(&nowhere), true, |_| vec![0x30]) };
+        let kept = last_report().unwrap();
+        assert!(kept.text.contains(" r14 0xabcd ") && kept.text.contains("\n  #0  0x30\n") && kept.unwritten.is_some(), "{kept:?}");
     }
 
     #[test]

@@ -502,6 +502,22 @@ fn display_choice(target: Target, text: &str) -> String {
         "1 level down" => Some("menu.choice.1_level_down"),
         "2 levels down" => Some("menu.choice.2_levels_down"),
         "auto" => Some("menu.choice.auto"),
+        "borderless" => Some("menu.choice.borderless"),
+        "windowed" => Some("menu.choice.windowed"),
+        "hardware" => Some("menu.choice.hardware"),
+        "software" => Some("menu.choice.software"),
+        "centered" => Some("menu.choice.centered"),
+        "screen edges" => Some("menu.choice.screen_edges"),
+        "left" => Some("menu.choice.left"),
+        "right" => Some("menu.choice.right"),
+        "no cap" => Some("menu.choice.no_cap"),
+        "custom" => Some("menu.choice.custom"),
+        "auto-soft" => Some("menu.choice.auto_soft"),
+        "run" => Some("menu.choice.run"),
+        "left out" => Some("menu.choice.left_out"),
+        "game" => Some("menu.choice.game"),
+        "rain" => Some("menu.choice.rain"),
+        "varied" => Some("menu.choice.varied"),
         _ => None,
     };
     key.map_or_else(|| text.to_owned(), |k| leviak_core::i18n::text(k).to_owned())
@@ -705,7 +721,11 @@ pub fn console_from_command_line(given: bool) {
 /// Writes the file's text, through a new file put in its place.
 fn save(path: &Path, text: &str) -> std::io::Result<()> {
     let new = path.with_extension("ini.new");
-    std::fs::write(&new, text)?;
+    // (On the disk before it takes the other's place: after a power cut there would be noughts in it, and every row at its default.)
+    let mut file = std::fs::File::create(&new)?;
+    std::io::Write::write_all(&mut file, text.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
     std::fs::rename(&new, path)
 }
 

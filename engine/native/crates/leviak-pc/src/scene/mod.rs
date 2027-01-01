@@ -32,7 +32,9 @@ pub mod bench;
 mod camera;
 mod go;
 mod hold;
+pub(crate) mod menu;
 mod natives;
+pub(crate) mod replay;
 mod world;
 
 use std::path::{Path, PathBuf};
@@ -45,12 +47,16 @@ use go::{CAMERA_M, Go, Height, Stop};
 use hold::Hold;
 use world::{World, camera_away};
 
+use crate::trainer::scripted::Set as Trained;
+
 /// A shot not written in this long loses the run: the presenter stopped
 /// presenting, or the picture was never read back.
 const SHOT_MOST_MS: u128 = 30_000;
 /// A measure waits this long at most for the title's idle camera to go, and this long after it for the streets to be back.
 const IDLE_MOST_MS: u128 = 30_000;
 const AFTER_IDLE_MS: u128 = 2_000;
+/// The bench kit's flight comes to a place in this long, or the run is lost.
+const FLIGHT_MOST_MS: u128 = 600_000;
 /// No pipeline may be asked for in this long before the PC renderer counts as ready.
 const STILL_MS: u128 = 3_000;
 /// Ticks the player ped must be there, and then ticks of the world after
@@ -85,6 +91,14 @@ enum Step {
     Key(u8, u32),
     /// One of the player's settings gets another value; their file does not hear of it.
     Set(String, String),
+    /// So many explosions at once, the first there and the others around it, how strong each is, and the title's number of their kind.
+    Explode([f32; 3], u32, f32, u64),
+    /// One of the trainer's switches or held values gets another value until the scene ends.
+    Trainer(Trained),
+    /// The title's pause menu is open for so long.
+    Menu(u128),
+    /// Until the bench kit's flight is so near to there, in that part of its route or in any.
+    Flight([f32; 2], f32, Option<u32>),
 }
 
 /// The keys a scene can press, by name.
@@ -143,6 +157,27 @@ fn latest(times: &[f32], ms: f32) -> Vec<f32> {
         long <= ms
     });
     times[times.len() - n.count()..].to_vec()
+}
+
+/// The kind of explosion that the trainer sets off, the only one known to be the title's; a scene may ask for a lower number.
+const NUKE: u64 = 55;
+
+/// This file in the data folder says that the folder is a test's copy, whose saves nobody plays on.
+const TEST_COPY: &str = "test-copy.txt";
+
+/// Steps that change what the title may save run in a test's copy only.
+fn only_in_a_test_copy(data: &Path) -> Result<(), String> {
+    match data.join(TEST_COPY).is_file() {
+        true => Ok(()),
+        false => Err(format!("a step changes the world, which the title may save, and the data folder has no {TEST_COPY}: put one there if it is a test's copy")),
+    }
+}
+
+/// Where `count` explosions go: one there, the others in a ring of 5 m around it.
+fn around([x, y, z]: [f32; 3], count: u32) -> impl Iterator<Item = [f32; 3]> {
+    let ring = count.saturating_sub(1);
+    let of = move |k: u32| (k as f32 / ring as f32 * std::f32::consts::TAU).sin_cos();
+    std::iter::once([x, y, z]).chain((0..ring).map(move |k| [x + 5.0 * of(k).1, y + 5.0 * of(k).0, z]))
 }
 
 fn number(s: &str, what: &str) -> Result<f32, String> {
@@ -275,7 +310,43 @@ fn step(words: &[&str]) -> Result<Step, String> {
             [key, value @ ..] if !value.is_empty() => Ok(Step::Set((*key).into(), value.join(" "))),
             _ => Err("`set` takes KEY VALUE, as in settings.ini".into()),
         },
-        _ => Err(format!("`{verb}` is not a step: go, clock, weather, wait, ready, shot, measure, camera, freeze, empty, player, key or set")),
+        "explode" => match rest {
+            [x, y, z, more @ ..] if more.len() <= 3 => {
+                let at = [number(x, "x")?, number(y, "y")?, number(z, "z")?];
+                let count = more.first().map_or(Some(1), |n| n.parse().ok()).filter(|n| (1..=16).contains(n)).ok_or("explode: want 1 to 16 at once")?;
+                let scale = more.get(1).map_or(Ok(1.0), |s| number(s, "scale"))?;
+                if !(0.1..=10.0).contains(&scale) {
+                    return Err(format!("explode: a scale of {scale}: want 0.1 to 10"));
+                }
+                let kind = more.get(2).map_or(Some(NUKE), |k| k.parse().ok()).filter(|k| *k <= NUKE).ok_or("explode: want a kind from 0 to 55")?;
+                Ok(Step::Explode(at, count, scale, kind))
+            }
+            _ => Err("`explode` takes X Y Z [COUNT [SCALE [KIND]]]".into()),
+        },
+        "flight" if !cfg!(feature = "bench-remote") => Err("`flight` is only in a build with the feature bench-remote".into()),
+        "flight" => match rest {
+            [x, y, more @ ..] if more.len() <= 2 => {
+                let near = more.first().map_or(Ok(20.0), |m| number(m, "metres"))?;
+                if !(1.0..=500.0).contains(&near) {
+                    return Err(format!("flight: {near} metres: want 1 to 500"));
+                }
+                let part = more.get(1).map(|part| part.parse::<u32>().ok().filter(|part| *part > 0).ok_or("flight: a part's number is 1 or more")).transpose()?;
+                Ok(Step::Flight([number(x, "x")?, number(y, "y")?], near, part))
+            }
+            _ => Err("`flight` takes X Y [METRES [PART]]".into()),
+        },
+        "menu" => {
+            let seconds = number(one("SECONDS")?, "seconds")?;
+            if !(0.5..=600.0).contains(&seconds) {
+                return Err(format!("menu {seconds}: want 0.5 to 600 seconds"));
+            }
+            Ok(Step::Menu((f64::from(seconds) * 1000.0).round() as u128))
+        }
+        "trainer" => match rest {
+            [name, value] => Ok(Step::Trainer(Trained::from(name, value)?)),
+            _ => Err("`trainer` takes NAME VALUE, by the names in trainer.ini".into()),
+        },
+        _ => Err(format!("`{verb}` is not a step: go, clock, weather, wait, ready, shot, measure, camera, freeze, empty, player, key, set, explode, trainer, menu or flight")),
     }
 }
 
@@ -335,6 +406,9 @@ enum Doing {
     /// Until the PC renderer has every pipeline it asked for, for [`STILL_MS`] together (`since_ms`), or that long.
     Ready { until_ms: u128, since_ms: Option<u128> },
     Shot { name: String, path: PathBuf, since_ms: u128 },
+    /// The title's pause menu is on its way, open, or on its way back.
+    Menu,
+    Flight { to: [f32; 2], near: f32, part: Option<u32>, most_ms: u128 },
     Done,
 }
 
@@ -360,12 +434,14 @@ struct Scene {
     /// They have them.
     theirs: bool,
     bench: Option<bench::Bench>,
+    /// What the trainer's options were before the scene, by the first step that set each.
+    trained: Vec<Trained>,
 }
 
 impl Scene {
     fn new(steps: Vec<Step>, shots: &Path, pictures: Box<dyn Pictures>, ms: fn() -> u128, touched: fn() -> Option<Duration>) -> Self {
         let shots = shots.to_path_buf();
-        Scene { steps, next: 0, doing: Doing::World(0), ready: 0, shots, pictures, ms, hold: Hold::default(), went: false, place: None, clock: None, strayed: false, returns: false, touched, theirs: false, bench: None }
+        Scene { steps, next: 0, doing: Doing::World(0), ready: 0, shots, pictures, ms, hold: Hold::default(), went: false, place: None, clock: None, strayed: false, returns: false, touched, theirs: false, bench: None, trained: Vec::new() }
     }
 
     /// How many steps have begun; nought before the world is there.
@@ -406,7 +482,16 @@ impl Scene {
         let held = self.hold.tick(world);
         let end = held.map_or_else(|why| Some(End::Lost(why)), |()| self.step(frame, world));
         if end.is_some() {
+            if matches!(self.doing, Doing::Menu) {
+                world.close_menu();
+            }
             self.hold.release(world);
+            for was in std::mem::take(&mut self.trained) {
+                match world.trainer(was) {
+                    Ok(_) => tracing::info!("scene: trainer {} is as before the scene", was.key()),
+                    Err(why) => tracing::warn!("scene: trainer {} stays as the scene set it: {why}", was.key()),
+                }
+            }
             let at = world.coords(world.player());
             tracing::info!("scene: the player ends at x={:.3} y={:.3} z={:.3}, {}", at[0], at[1], at[2], stamp(frame));
             self.doing = Doing::Done;
@@ -469,6 +554,27 @@ impl Scene {
                                 return Some(End::Lost(format!("set {key} {value}: {why}")));
                             }
                         }
+                        Step::Flight(to, near, part) => self.doing = Doing::Flight { to, near, part, most_ms: now + FLIGHT_MOST_MS },
+                        Step::Menu(ms) => {
+                            if let Err(why) = world.open_menu(Duration::from_millis(ms as u64)) {
+                                return Some(End::Lost(format!("menu: {why}")));
+                            }
+                            tracing::info!("scene: menu for {ms} ms, {}", stamp(frame));
+                            self.doing = Doing::Menu;
+                        }
+                        Step::Trainer(to) => match world.trainer(to) {
+                            Ok(was) => {
+                                if !self.trained.iter().any(|set| set.key() == to.key()) {
+                                    self.trained.push(was);
+                                }
+                                tracing::info!("scene: trainer {}, {}", to.key(), stamp(frame));
+                            }
+                            Err(why) => return Some(End::Lost(format!("trainer {}: {why}", to.key()))),
+                        },
+                        Step::Explode(at, count, scale, kind) => {
+                            around(at, count).for_each(|at| world.explode(at, scale, kind));
+                            tracing::info!("scene: {count} explosion(s) of kind {kind}, {scale} times as strong, at {at:?}, {}", stamp(frame));
+                        }
                         Step::Clock(h, m) => {
                             world.set_clock(h, m);
                             self.clock = Some((h, m));
@@ -476,7 +582,7 @@ impl Scene {
                             tracing::info!("scene: clock set to {h:02}:{m:02}, reads {nh:02}:{nm:02}, {}", stamp(frame));
                         }
                         Step::Weather(name) => {
-                            world.set_weather(joaat(&name));
+                            world.set_weather(replay::weather_number(&name));
                             tracing::info!("scene: weather {name}, {}", stamp(frame));
                         }
                         Step::Wait(ms) => self.doing = Doing::Wait { until_ms: now + ms },
@@ -584,6 +690,26 @@ impl Scene {
                     }
                     None => return None,
                 },
+                Doing::Flight { to, near, part, most_ms } => {
+                    let is = world.flight();
+                    let there = is.filter(|&(at, of)| (at[0] - to[0]).hypot(at[1] - to[1]) <= *near && part.is_none_or(|part| part == of));
+                    let Some((at, of)) = there else {
+                        if (self.ms)() < *most_ms {
+                            return None;
+                        }
+                        let how = is.map_or("there is no flight".to_owned(), |(at, of)| format!("it is at {:.0} {:.0} in part {of}", at[0], at[1]));
+                        return Some(End::Lost(format!("flight: not at {} {} in {} s: {how}", to[0], to[1], FLIGHT_MOST_MS / 1000)));
+                    };
+                    tracing::info!("scene: the flight is at {:.0} {:.0} in part {of}, {}", at[0], at[1], stamp(frame));
+                    self.doing = Doing::Next;
+                }
+                Doing::Menu => match world.menu_went()? {
+                    Ok(how) => {
+                        tracing::info!("scene: menu {how}, {}", stamp(frame));
+                        self.doing = Doing::Next;
+                    }
+                    Err(why) => return Some(End::Lost(format!("menu: {why}"))),
+                },
                 Doing::Done => return None,
             }
         }
@@ -593,6 +719,13 @@ impl Scene {
 static SCENE: Mutex<Option<Scene>> = Mutex::new(None);
 /// `LEVIAK_SCENE_END=quit`: the title ends after the scene does.
 static QUIT: AtomicBool = AtomicBool::new(false);
+/// A scene is installed and running; the idle camera keeper steps only when there is none.
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Whether a scene is running.
+pub(crate) fn running() -> bool {
+    RUNNING.load(Ordering::Relaxed)
+}
 
 /// One tick on the title's script thread (`natives.rs`).
 fn tick(frame: u32, ped_exists: bool, world: &dyn World) {
@@ -600,9 +733,13 @@ fn tick(frame: u32, ped_exists: bool, world: &dyn World) {
         let Ok(mut scene) = SCENE.try_lock() else { return };
         let Some(scene) = scene.as_mut() else { return };
         match scene.tick(frame, ped_exists, world) {
-            Some(End::Done) => tracing::info!("scene: finished"),
+            Some(End::Done) => {
+                tracing::info!("scene: finished");
+                RUNNING.store(false, Ordering::Release);
+            }
             Some(End::Lost(why)) => {
                 tracing::error!("scene: lost: {why}");
+                RUNNING.store(false, Ordering::Release);
                 if bench::runs() {
                     return bench::stopped(&why);
                 }
@@ -701,7 +838,15 @@ fn begin(base: usize, info: &leviak_pe::ImageInfo, fallback: &Path) -> Result<()
         }
     };
     let camera = || if steps.iter().any(|s| matches!(s, Step::Camera(Some(_)))) { camera::install(base, info.size_of_image as usize) } else { Ok(()) };
-    if let Err(why) = natives::install(crate::title::BUILD, base, info).and_then(|()| camera()) {
+    let explodes = steps.iter().any(|s| matches!(s, Step::Explode(..)));
+    if explodes || steps.iter().any(|s| matches!(s, Step::Trainer(_))) {
+        let data = leviak_core::config::Config::load().map_err(|why| why.to_string());
+        if let Err(why) = data.and_then(|config| only_in_a_test_copy(&config.data_dir)) {
+            tracing::error!("scene: refused, not run: {why}");
+            return Err(why);
+        }
+    }
+    if let Err(why) = natives::install(crate::title::BUILD, base, info, explodes).and_then(|()| camera()) {
         tracing::error!("scene: refused, not run: {why}");
         return Err(why);
     }
@@ -722,6 +867,7 @@ fn begin(base: usize, info: &leviak_pe::ImageInfo, fallback: &Path) -> Result<()
     let mut scene = Scene::new(steps, &shots, Box::new(Screen), process_ms, hand(bench::runs(), leviak_input::untouched_for));
     scene.bench = bench;
     *SCENE.lock().unwrap_or_else(|e| e.into_inner()) = Some(scene);
+    RUNNING.store(true, Ordering::Release);
     Ok(())
 }
 
@@ -806,6 +952,131 @@ mod tests {
         let rain = joaat("am_rain");
         assert_eq!(did, ["go 10 20".to_owned(), "clock 21:30".into(), format!("weather {rain:#x}"), "go 40 50".into()]);
         assert_eq!(shots, [Path::new("/shots").join("dock-night.png"), Path::new("/shots").join("pier.png")]);
+    }
+
+    #[test]
+    fn explosions_go_off_together_around_their_place() {
+        let (end, did, _) = run("explode 10 20 3\nwait 1\nexplode 100 200 3 5 2.5\nexplode 1 2 3 1 1 12", 1, false);
+        assert_eq!(end, End::Done);
+        assert_eq!(
+            did,
+            [
+                "explode 10 20 3 x1 kind 55",
+                "explode 100 200 3 x2.5 kind 55",
+                "explode 105 200 3 x2.5 kind 55",
+                "explode 100 205 3 x2.5 kind 55",
+                "explode 95 200 3 x2.5 kind 55",
+                "explode 100 195 3 x2.5 kind 55",
+                "explode 1 2 3 x1 kind 12",
+            ]
+        );
+        for wrong in ["", " 1 2", " 1 2 3 0", " 1 2 3 17", " 1 2 3 4 0", " 1 2 3 4 11", " 1 2 3 4 5 -1", " 1 2 3 4 5 56", " 1 2 3 4 5 6 7"] {
+            assert!(parse(&format!("explode{wrong}")).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn the_trainers_options_are_as_before_once_the_scene_has_ended() {
+        let set = |name, value| Trained::from(name, value).unwrap();
+        let text = "trainer no_traffic on\nwait 1\ntrainer wind 10\ntrainer wind 25\nwait 1";
+        for lost in [false, true] {
+            // (Lost: a shot that is never written.)
+            let (mut scene, _) = scene(&if lost { format!("{text}\nshot a") } else { text.to_owned() }, 1, lost);
+            let world = Fake::default();
+            // A player had the wind at 5 before.
+            world.options.borrow_mut().push(set("wind", "5"));
+            let mut most = Vec::new();
+            let end = (0..10_000).find_map(|frame| {
+                NOW_MS.with(|c| c.set(c.get() + 100));
+                let end = scene.tick(frame, true, &world);
+                if end.is_none() {
+                    most = world.options.borrow().clone();
+                }
+                end
+            });
+            assert_eq!(matches!(end, Some(End::Lost(_))), lost);
+            assert_eq!(most, [set("no_traffic", "on"), set("wind", "25")]);
+            assert_eq!(*world.options.borrow(), [set("no_traffic", "off"), set("wind", "5")]);
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "bench-remote")]
+    fn a_step_waits_for_the_flight_to_come_by_and_nobody_moves_the_stick() {
+        let (mut scene, _) = scene("flight 100 200 10 2\nclock 6:00", 1, false);
+        let world = Fake::default();
+        let mut ticks = |n: u32, world: &Fake| {
+            (0..n).find_map(|frame| {
+                NOW_MS.with(|c| c.set(c.get() + 10));
+                scene.tick(frame, true, world)
+            })
+        };
+        world.flight.set(Some(([0.0, 200.0], 1)));
+        assert_eq!(ticks(2_000, &world), None);
+        // Near, but in the part before; then in the right one, too far away.
+        world.flight.set(Some(([95.0, 200.0], 1)));
+        assert_eq!(ticks(100, &world), None);
+        world.flight.set(Some(([100.0, 211.0], 2)));
+        assert_eq!(ticks(100, &world), None);
+        assert!(world.did.borrow().is_empty() && world.steps.borrow().is_empty());
+        world.flight.set(Some(([100.0, 209.0], 2)));
+        assert_eq!(ticks(1, &world), Some(End::Done));
+        assert_eq!(world.did.take(), ["clock 6:0"]);
+        // A flight that never comes loses the run.
+        let (end, ..) = run("flight 100 200", 1, false);
+        assert!(matches!(end, End::Lost(why) if why.ends_with("there is no flight")));
+        for wrong in ["flight", "flight 1", "flight 1 2 0", "flight 1 2 3 0", "flight 1 2 3 4 5"] {
+            assert!(parse(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn the_scene_waits_for_the_menu_and_leaves_none_open() {
+        let begun = || {
+            let (mut scene, _) = scene("menu 2.5\nclock 6:00", 1, false);
+            let world = Fake::default();
+            for frame in 0..2_000 {
+                NOW_MS.with(|c| c.set(c.get() + 100));
+                assert_eq!(scene.tick(frame, true, &world), None);
+            }
+            assert_eq!(world.did.take(), ["menu 2500"], "nothing after it before it is closed");
+            (scene, world)
+        };
+        let (mut scene, world) = begun();
+        *world.menu.borrow_mut() = Some(Ok("open and closed".into()));
+        assert_eq!(scene.tick(2_000, true, &world), Some(End::Done));
+        assert_eq!(world.did.take(), ["clock 6:0"]);
+        let (mut scene, world) = begun();
+        *world.menu.borrow_mut() = Some(Err("it did not open".into()));
+        assert_eq!(scene.tick(2_000, true, &world), Some(End::Lost("menu: it did not open".into())));
+        assert_eq!(world.did.take(), ["menu ends"]);
+        for wrong in ["menu", "menu 0", "menu 601", "menu on"] {
+            assert!(parse(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_trainer_that_is_off_or_an_unknown_name_ends_the_scene() {
+        let (mut scene, _) = scene("trainer never_wanted on", 1, false);
+        let world = Fake::default();
+        world.no_trainer.set(true);
+        let end = (0..10_000).find_map(|frame| scene.tick(frame, true, &world));
+        assert_eq!(end, Some(End::Lost("trainer never_wanted: no trainer".into())));
+        for wrong in ["trainer", "trainer wind", "trainer nobody_there on", "trainer add_cash_1m on", "trainer wind 5 6"] {
+            assert!(parse(&format!("wait 1\n{wrong}")).unwrap_err().starts_with("line 2: "), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn steps_that_change_the_world_want_the_mark_of_a_test_copy() {
+        let data = std::env::temp_dir().join(format!("leviak-test-copy-{}", std::process::id()));
+        std::fs::create_dir_all(&data).unwrap();
+        assert!(only_in_a_test_copy(&data).unwrap_err().contains(TEST_COPY));
+        std::fs::write(data.join(TEST_COPY), "").unwrap();
+        let marked = only_in_a_test_copy(&data);
+        std::fs::remove_dir_all(&data).unwrap();
+        assert_eq!(marked, Ok(()));
+        assert!(only_in_a_test_copy(&data).is_err());
     }
 
     #[test]

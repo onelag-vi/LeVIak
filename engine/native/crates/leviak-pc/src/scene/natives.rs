@@ -80,12 +80,13 @@ pub(super) enum Native {
     SetCamRot,
     SetCamFov,
     SetCamActive,
+    AddExplosion,
 }
 
 /// Each native: its slot, its name, the id its handler registers (`mov rcx,
 /// id`), and the handler's offset in the image. The last four of the engine's
 /// own teleport were read in their handlers, which have the usual shape.
-const NATIVES: [(Native, &str, u64, usize); 33] = [
+const NATIVES: [(Native, &str, u64, usize); 34] = [
     (Native::PlayerPedId, "PLAYER_PED_ID", 0x6471_F11F_F69D_8A77, 0x450_4480),
     (Native::GetEntityCoords, "GET_ENTITY_COORDS", 0x6C66_0BB2_5792_A0F9, 0x3c0_9d00),
     (Native::RequestCollisionAtCoord, "REQUEST_COLLISION_AT_COORD", 0x9D5F_CC36_F5C8_DF0E, 0x446_9e80),
@@ -134,6 +135,8 @@ const NATIVES: [(Native, &str, u64, usize); 33] = [
     (Native::SetCamRot, "SET_CAM_ROT", 0xF528_78E6_9C20_597E, 0x3CD_67E0),
     (Native::SetCamFov, "SET_CAM_FOV", 0x7726_2BD6_D899_91A6, 0x3CD_6640),
     (Native::SetCamActive, "SET_CAM_ACTIVE", 0x9EC7_FF37_78D6_A435, 0x3CD_64A0),
+    // (As the trainer has it.)
+    (Native::AddExplosion, "ADD_EXPLOSION", 0x6256_DACF_8290_A709, 0x3C0_4930),
 ];
 
 /// The offsets `i` in `code` where `48 B9 <8-byte id>` (`mov rcx, id`) starts,
@@ -395,7 +398,9 @@ extern "C" fn script_call_hook() {
 /// Places the script hook in the title image at `base` and binds the natives,
 /// if the image is the one build the offsets are for; says why not if it is
 /// not (nothing is then changed). Call before the title runs.
-pub(super) fn install(blake3_hex: &str, base: usize, info: &leviak_pe::ImageInfo) -> Result<(), String> {
+///
+/// `explodes`: the scene has an explosion. One without runs also where that native is not found.
+pub(super) fn install(blake3_hex: &str, base: usize, info: &leviak_pe::ImageInfo, explodes: bool) -> Result<(), String> {
     if !blake3_hex.eq_ignore_ascii_case(BUILD_BLAKE3) {
         return Err(format!("this title is build {blake3_hex}; the addresses are for {BUILD_BLAKE3} (b99f876b) only"));
     }
@@ -429,6 +434,7 @@ pub(super) fn install(blake3_hex: &str, base: usize, info: &leviak_pe::ImageInfo
     for (&(native, name, _, expected), found) in NATIVES.iter().zip(found) {
         match found {
             Ok(at) if at == expected => handlers[native as usize] = base + at,
+            _ if native == Native::AddExplosion && !explodes => {}
             Ok(at) => refused.push(format!("{name} found at +{at:#x}, b99f876b has it at +{expected:#x}")),
             Err(why) => refused.push(format!("{name}: {why}")),
         }

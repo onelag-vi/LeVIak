@@ -13,7 +13,7 @@ const MANY: u64 = 6000;
 const APART: u64 = 1800;
 const MOST: u32 = 40;
 /// Programs that are named.
-const NAMED: usize = 8;
+const NAMED: usize = 40;
 
 pub(super) static OURS: Many = Many::new();
 

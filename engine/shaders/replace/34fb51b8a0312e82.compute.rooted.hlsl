@@ -300,6 +300,9 @@ void main(uint3 dtid : SV_DispatchThreadID)
         mad(cam24.y, ndc.x, mad(cam24.z, ndc.y, cam24.w)),
         mad(cam40.x, ndc.x, mad(cam40.y, ndc.y, cam40.z)));
     float3 pos = rayDir * linearZ;
+    // What the ray is more by, a point further to the right and one further down.
+    const float3 rayRight = 2.0f * screenParams.z * float3(cam8.z, cam24.y, cam40.x);
+    const float3 rayDown = -2.0f * screenParams.w * float3(cam8.w, cam24.z, cam40.y);
 
     // Reprojected UV and gather coordinates.
     float2 prevUV = mad(mvScale, mv, uv);
@@ -493,12 +496,21 @@ void main(uint3 dtid : SV_DispatchThreadID)
             }
         }
 #endif
+#ifndef LEVIAK_STEADY
         if (!(wSum > 0.0f) && surfaceClass != LEAVES)
         {
             // This frame's light, evened out below (`light_nearby.hlsli` says why).
         }
-        else if (!(wSum > 0.0f))
+        else
+#endif
+        if (!(wSum > 0.0f))
         {
+#ifdef LEVIAK_STEADY
+            // Leaves alone: the search above and the neighbours' mean below serve the rest.
+            [branch]
+            if (surfaceClass == LEAVES)
+#endif
+            {
             float4 nearby = light_nearby(prevPixF, floor(prevPixF), screenParams.zw, maxCoord, surfaceClass, N, linearZ, depthRejScale, depthBias,
                 asfloat(prevExpBuf.Load(srv_bias(2u))));
             lightNearby = nearby.w > 0.0f;
@@ -507,6 +519,7 @@ void main(uint3 dtid : SV_DispatchThreadID)
             {
                 lightFrames = clamp((int)(nearby.w + 0.5f) + 1, 2, max(2, min(select(isMat1Or2, maxHistB, maxHistA), NEARBY_KEEPS)));
                 diffOut = light_released(lerp(light_pressed(curDiff), nearby.xyz, 1.0f - 1.0f / (float)lightFrames));
+            }
             }
         }
         else
@@ -750,6 +763,10 @@ void main(uint3 dtid : SV_DispatchThreadID)
 #else
             float3 prevComp = select(prevDiff > 1.0f, sqrt(prevDiff), prevDiff);
             float3 curComp  = select(curDiff  > 1.0f, sqrt(curDiff),  curDiff);
+            if (surfaceClass != LEAVES && lightFrames <= EARLY)
+            {
+                curComp = light_round(int2(pix), int2(maxCoord), surfaceClass, N, pos, linearZ, rayDir, rayRight, rayDown, cam8.xy, curComp, expCur.x, lightFrames);
+            }
             float  matteBlend = lightFactor;
 #endif
             float3 blended  = lerp(curComp, prevComp, matteBlend);
@@ -774,7 +791,7 @@ void main(uint3 dtid : SV_DispatchThreadID)
 #else
     if ((enableReproj != 0u) & !lightFound)
     {
-        diffOut = light_released(light_round(int2(pix), int2(maxCoord), surfaceClass, linearZ, cam8.xy, light_pressed(curDiff), expCur.x));
+        diffOut = light_released(light_round(int2(pix), int2(maxCoord), surfaceClass, N, pos, linearZ, rayDir, rayRight, rayDown, cam8.xy, light_pressed(curDiff), expCur.x, 1));
     }
 #endif
 

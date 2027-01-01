@@ -749,4 +749,14 @@ mod tests {
         assert!(!super::is_sony_pad(&[32, 2, 0x054C, 0x0CF0, 0x100, 0xC | 1 << 16, 0, 0]));
         assert!(!super::is_sony_pad(&[32, 1, 0x054C, 0, 0, 1 | 5 << 16, 0, 0]));
     }
+
+    #[test]
+    fn under_wine_the_hid_list_is_read_without_a_system_call() {
+        // Not under Wine (Windows, or Linux's own): nothing to check.
+        if super::WINE_GET_VERSION.get() == 0 {
+            return;
+        }
+        // The raw system calls abort the process under Wine; the answer itself depends on the pads.
+        let _ = super::sony_pad_connected();
+    }
 }

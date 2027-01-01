@@ -9,6 +9,8 @@ const M: u64 = 1;
 const P: u64 = 2;
 /// A pixel program that takes what the mesh program does not hand on.
 const OTHER: u64 = 3;
+/// One that could have the form and is not to.
+const UNLISTED: u64 = 4;
 
 const TRIANGLE: &str = "struct V { float4 at : SV_Position; float2 uv : TEXCOORD0; };
     [outputtopology(\"triangle\")] [numthreads(1, 1, 1)] void main(out vertices V v[3], out indices uint3 t[1]) {
@@ -54,6 +56,29 @@ fn only_a_pipeline_that_writes_the_greater_depth_and_nothing_else_fits() {
     assert!(!fits(&g));
 }
 
+/// People's bodies are not among them: with 3.4's test their skin was black.
+#[test]
+fn only_what_stopped_a_card_has_the_form_and_the_switch_says_otherwise() {
+    let usual = Which::asked(None).unwrap();
+    assert_eq!([Which::asked(Some("")), Which::asked(Some(" 1 "))], [Ok(Which::Listed(vec![])), Ok(Which::Listed(vec![]))]);
+    assert!(LISTED.iter().all(|&h| usual.has(h)));
+    assert_eq!(LISTED.iter().collect::<std::collections::BTreeSet<_>>().len(), LISTED.len(), "one stands in it twice");
+    // PS_DeferredPedTextured_AlphaClipNC_Tint (twice), ..._AlphaClipNC, ...NC, PS_DeferredPedDecalTextured.
+    let people = [0x47ae_fb67_8004_67e2, 0x441e_bca0_172d_741b, 0x8a52_ff75_b2ec_1c4f, 0xfcd3_29b2_c0f0_f141, 0x3812_2433_cfcd_8195];
+    assert!(people.iter().all(|&h| !usual.has(h)));
+    // Those that blend.
+    assert!(!usual.has(0x1af4_a50c_7fb4_0c97) && !usual.has(0x5277_115a_95ef_db8d));
+    let none = Which::asked(Some("0")).unwrap();
+    assert!(LISTED.iter().all(|&h| !none.has(h)));
+    let all = Which::asked(Some("All")).unwrap();
+    assert!(people.iter().chain(&LISTED).all(|&h| all.has(h)));
+    let more = Which::asked(Some("47aefb67800467e2, 0000000000000002")).unwrap();
+    assert!(more.has(people[0]) && more.has(2) && more.has(CABLES) && !more.has(people[1]));
+    for wrong in ["on", "47aefb67800467e", "47aefb67800467e2,", "-1"] {
+        assert_eq!(Which::asked(Some(wrong)), Err(wrong.to_owned()));
+    }
+}
+
 #[test]
 fn the_form_by_the_depth_runs_where_the_pipeline_allows_it() {
     let made = |profile, source| compiled(profile, source);
@@ -62,23 +87,27 @@ fn the_form_by_the_depth_runs_where_the_pipeline_allows_it() {
     let all = [
         (M, 4, 0, of(MESH), mesh),
         (P, 2, 0, of(PIXEL), usual.clone()),
-        (P, 2, 4, Vec::new(), depth.clone()),
+        (P, 2, 5, Vec::new(), depth.clone()),
         (OTHER, 2, 0, of(PIXEL), usual.clone()),
-        (OTHER, 2, 4, Vec::new(), more),
+        (OTHER, 2, 5, Vec::new(), more),
+        (UNLISTED, 2, 0, of(PIXEL), usual.clone()),
+        (UNLISTED, 2, 5, Vec::new(), depth.clone()),
         (CABLES, 2, 0, of(PIXEL), usual.clone()),
-        (CABLES, 2, 4, Vec::new(), depth.clone()),
+        (CABLES, 2, 5, Vec::new(), depth.clone()),
     ];
     let pack = pack("by_depth", &all);
-    let spared = |pixel, mut g: Graphics, by_depth, wide| {
+    let spared = |pixel, mut g: Graphics, by_depth: bool, wide| {
+        let which = if by_depth { Which::Listed(vec![P, OTHER]) } else { Which::None };
         let p = Pipeline { compute: None, mesh: Some(M), vertex: None, pixel: Some(pixel), graphics: Some(g.clone()) };
         let mut programs = Programs::of(&pack, &p, false).unwrap();
-        let says = spare_with(&pack, &mut programs, Some(&mut g), by_depth, wide);
+        let says = spare_with(&pack, &mut programs, Some(&mut g), &which, wide);
         let Pixel::Of(shader) = programs.pixel else { panic!("no pixel program") };
         assert_eq!(shader.stage, Stage::Pixel);
         (says, *shader.code == depth[..], g.depth.DepthFunc == D3D12_COMPARISON_FUNC_GREATER, g.rasterizer.ConservativeRaster == D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON)
     };
     assert_eq!(spared(P, world(), true, true), ("by depth", true, true, false));
     assert_eq!(spared(P, world(), false, true), ("", false, false, false));
+    assert_eq!(spared(UNLISTED, world(), true, true), ("", false, false, false), "a program nobody named keeps its test: what lies on it is drawn");
     let mut glass = world();
     glass.depth.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
     assert_eq!(spared(P, glass, true, false), ("", false, false, false));
@@ -100,11 +129,18 @@ fn the_games_own_get_it_and_the_card_takes_them() {
     let pack = std::sync::Arc::new(Pack::open(&super::super::pack::tests::real()).unwrap());
     let all = created::pipelines(&created::real()).unwrap();
     let behind = |p: &&Pipeline| p.mesh.is_some() && p.pixel.is_some_and(|h| pack.by_depth(h, Stage::Pixel).is_some());
+    // (`HUSTLER_TEST_ALL=1`: as in 3.4, every program.)
+    let which = if std::env::var_os("HUSTLER_TEST_ALL").is_some() { Which::All } else { Which::Listed(Vec::new()) };
+    for hash in LISTED {
+        assert!(pack.by_depth(hash, Stage::Pixel).is_some() && pack.by_depth(hash, Stage::Quad).is_some(), "{hash:016x}: no such form in the pack");
+        let its: Vec<_> = all.iter().filter(|p| p.pixel == Some(hash)).filter_map(|p| p.graphics.as_ref()).collect();
+        assert!(!its.is_empty() && its.iter().all(|g| fits(g)), "{hash:016x}: a pipeline of it cannot have the form");
+    }
     let (mut spared, mut left) = (Vec::new(), std::collections::BTreeMap::<String, usize>::new());
     for p in all.iter().filter(behind) {
         let (Ok(mut programs), mut state) = (Programs::of(&pack, p, false), p.graphics.clone()) else { continue };
         let d = p.graphics.as_ref().unwrap();
-        if spare_with(&pack, &mut programs, state.as_mut(), true, false).starts_with("by depth") {
+        if spare_with(&pack, &mut programs, state.as_mut(), &which, false).starts_with("by depth") {
             spared.push(p);
         } else {
             let blends = d.blend.RenderTarget[0].BlendEnable.as_bool();

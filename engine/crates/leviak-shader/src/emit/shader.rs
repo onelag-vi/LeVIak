@@ -268,6 +268,9 @@ pub const USER_POSTFX_STRIPS: u32 = 0x10f;
 /// with b [`super::Tables::unordered_shift_base`].
 pub const USER_RAW_SHIFTS: u32 = 0x110;
 pub const USER_FRAMES: u32 = 0x111;
+/// `RootType::Other` code of a user-data dword the host sets for the two programs of `strands.rs`: how wide a strand of hair is to be at least, as a
+/// part of two drawn pixels (the bits of a float), or nought for the title's own way.
+pub const USER_STRANDS: u32 = 0x112;
 pub const GLASS_SMUDGE_SLOT_MASK: u32 = 0x00FF_FFFF;
 pub const GLASS_SMUDGE_FULL_BIT: u32 = 1 << 31;
 
@@ -411,6 +414,8 @@ pub(crate) struct Shader {
     pub flags: u64,
     /// Every UAV heap handle is rasterizer ordered (`by_hash::ORDERED_VIEWS`).
     pub ordered_views: bool,
+    /// The program itself discards pixels: not only at the loops' limit.
+    pub kills: bool,
     /// Every view the program writes is coherent for the whole card ([`super::set_radeon`]).
     pub coherent_views: bool,
     /// A compute shader with this thread-group size.
@@ -508,6 +513,7 @@ impl Shader {
             table_samplers: Vec::new(),
             flags: 0,
             ordered_views: false,
+            kills: false,
             coherent_views: false,
             threads: None,
             wave_size: None,
@@ -886,7 +892,7 @@ impl Shader {
     ) -> V {
         // (Asked before the index is one for all lanes: `set_radeon`.)
         let nonuniform = nonuniform
-            || !matches!(index, V::Const(_)) && super::radeon() == Some(super::Radeon::Rdna2) && super::by_hash::current_hash() == DECALS_CUT;
+            || !matches!(index, V::Const(_)) && super::radeon().is_some_and(super::Radeon::is_rdna2) && super::by_hash::current_hash() == DECALS_CUT;
         // a view index past the host heap (`set_view_heap_limit`) reads its null slot instead
         let limit = VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed);
         // (as `dx.op.binary` UMin: a compare and select emitted here made the bitcode invalid)
@@ -979,6 +985,7 @@ impl Shader {
         let zero = self.m.i32(0);
         let kill = self.m.cmp(block, pred::EQ, keep, zero);
         self.op(block, "discard", Attr::NoUnwind, self.t.void, 82, &[kill]);
+        self.kills = true;
     }
 
     /// A mesh program of up to 128 threads and triangles as one of 32 threads, for a host of 32-lane waves, where it can be
@@ -988,6 +995,80 @@ impl Shader {
         let alone = mesh.topology == 2 && self.lds_dwords == 0 && self.lds.is_none() && self.wave_size.is_none_or(|w| w == 32);
         if super::lower::host_uses_wave32() && alone && self.m.lean_fold_mesh(threads / 32, self.t.i32) {
             self.threads = Some([32, 1, 1]);
+        }
+    }
+
+    /// Packs two adjacent 4-column `f32` linear attributes whose mesh stores are
+    /// unpacked `f16` halves into one `i32` constant attribute, recovering them
+    /// in the pixel shader with `attributeAtVertex` + `SV_Barycentrics`
+    /// (`bitcode::opt::lean::pack`).
+    fn pack_half_pair(&mut self) -> bool {
+        let els = if self.pixel { &self.inputs } else { &self.outputs };
+        let pair = (0..els.len().saturating_sub(1)).find(|&i| {
+            let (a, b) = (&els[i], &els[i + 1]);
+            a.kind == 0
+                && b.kind == 0
+                && a.comp == 9
+                && b.comp == 9
+                && a.interp == 2
+                && b.interp == 2
+                && a.cols == 4
+                && b.cols == 4
+                && a.col == 0
+                && b.col == 0
+                && matches!((a.row, b.row), (Some(r), Some(r2)) if r2 == r + 1)
+        });
+        let Some(a) = pair else { return false };
+        let b = a + 1;
+        if self.pixel {
+            let existing = self.inputs.iter().position(|e| e.kind == 28 && e.interp == 2);
+            let added = existing.is_none();
+            let bary_id = match existing {
+                Some(id) => id,
+                None => {
+                    let id = self.inputs.len();
+                    self.inputs.push(SigElement {
+                        name: "SV_Barycentrics".into(),
+                        index: 0,
+                        kind: 28,
+                        comp: 9,
+                        interp: 2,
+                        row: None,
+                        col: 0,
+                        cols: 3,
+                        usage: 7,
+                        half: false,
+                    });
+                    id
+                }
+            };
+            let i8t = self.m.int(8);
+            if !self.m.lean_unpack_half_pair_inputs(a as u32, b as u32, bary_id as u32, self.t.i32, i8t, self.t.f32) {
+                if added {
+                    self.inputs.pop();
+                }
+                return false;
+            }
+            self.inputs[bary_id].usage |= 7;
+            self.flags |= flags::BARYCENTRICS;
+            self.inputs[a].comp = 5;
+            self.inputs[a].interp = 1;
+            self.inputs[a].usage = 15;
+            self.inputs.remove(b);
+            super::handed::closed_up(&mut self.inputs);
+            true
+        } else if self.mesh.is_some() {
+            if !self.m.lean_pack_half_pair_outputs(a as u32, b as u32, self.t.i32, self.t.void) {
+                return false;
+            }
+            self.outputs[a].comp = 5;
+            self.outputs[a].interp = 1;
+            self.outputs[a].usage = 15;
+            self.outputs.remove(b);
+            super::handed::closed_up(&mut self.outputs);
+            true
+        } else {
+            false
         }
     }
 
@@ -1054,7 +1135,7 @@ impl Shader {
                 .filter(|(_, o)| super::bitcode::strict_kind(u32::from(o.kind)))
                 .map(|(id, _)| id as u32);
             self.m.set_strict_outputs(strict.collect());
-            if !super::lean() && super::class_cone() {
+            if !super::tidy() && super::class_cone() {
                 self.m.relax_products();
             }
         }
@@ -1067,24 +1148,23 @@ impl Shader {
             let wave32 = self.threads.is_some() && self.mesh.is_none() && self.wave_size == Some(32);
             self.m.set_no_helper_lanes(!self.pixel);
             self.m.optimise_for(passes, wave32, super::host_amd());
-            if super::lean() {
-                self.m.optimise_lean(u32::MAX, self.threads.is_some() && self.mesh.is_none());
-                self.m.lean_divide();
-            }
-            if super::lean() && passes & super::bitcode::opt::NARROW != 0 {
-                self.m.drop_idle_wraps();
-                self.m.share_address_bounds();
-                self.m.lean_wraps_as_max();
+            if super::tidy() {
+                let narrow = passes & super::bitcode::opt::NARROW != 0;
+                self.m.clean_up_for(self.threads.is_some() && self.mesh.is_none(), narrow, super::host_amd());
             }
             if super::lean() {
                 self.fold_mesh();
             }
+            if super::handed::pack_halves() && (self.pixel || self.mesh.is_some()) && self.pack_half_pair() {
+                super::handed::mark_packed_applied();
+            }
             // Nothing but its colours comes of the program, so the tests before it leave what tests after it would: said to the host for
-            // every such program of the pack, as the ready pack does. (Coverage, depth, the two bounded depths, stencil.)
+            // every such program of the pack, as the ready pack does. (Coverage, depth, the two bounded depths, stencil.) A lane stopped at the
+            // loops' limit still leaves no colour then, and what it leaves in the depth is of no account.
             if super::lean()
                 && self.pixel
                 && !self.outputs.iter().any(|o| matches!(o.kind, 14 | 17 | 18 | 19 | 20))
-                && self.m.lean_writes_outputs_alone()
+                && self.m.lean_writes_outputs_alone(!self.kills)
             {
                 self.flags |= flags::EARLY_DEPTH;
             }
@@ -1093,6 +1173,15 @@ impl Shader {
             if super::radeon().is_some_and(|card| self.pixel || compute && card == super::Radeon::Rdna3) {
                 self.m.views_of_the_first_lane(VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed));
             }
+            if super::radeon() == Some(super::Radeon::Later) && super::by_hash::current_hash() == super::bitcode::opt::more::OWN_SIZE_PLACE {
+                self.m.sizes_by_a_place_of_their_own();
+            }
+            // (After every pass that moves or merges a value, so that the gradients stay where they are made.)
+            if self.pixel && super::by_hash::current_hash() == super::bitcode::opt::more::road::ROAD {
+                self.m.road_normal_gradients();
+            }
+            #[cfg(test)]
+            TEST_FLAGS.set(self.flags);
             let used = self.m.usage();
             // (A skip is a wave operation the lowering knew nothing of.)
             if used.wave_ops {
@@ -1631,6 +1720,12 @@ impl Shader {
         }
         Some(self.m.md_node(list))
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The flags of the program last finished on this thread.
+    pub(super) static TEST_FLAGS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

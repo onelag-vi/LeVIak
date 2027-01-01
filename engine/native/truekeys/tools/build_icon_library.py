@@ -46,7 +46,7 @@ KEYCAP_BASE = 1000
 # The pad icons: game icon number -> Kenney "Xbox Series/Default" picture.
 PAD = {
     4: 'xbox_dpad_up', 5: 'xbox_dpad_down', 6: 'xbox_dpad_left', 7: 'xbox_dpad_right',
-    8: 'xbox_dpad', 9: 'xbox_dpad_all', 10: 'xbox_dpad_horizontal', 11: 'xbox_dpad_vertical',
+    8: 'xbox_dpad', 9: 'xbox_dpad_all', 10: 'xbox_dpad_vertical', 11: 'xbox_dpad_horizontal',
     16: 'xbox_stick_l_press', 25: 'xbox_stick_r_press',
     30: 'xbox_button_a', 31: 'xbox_button_b', 32: 'xbox_button_x', 33: 'xbox_button_y',
     34: 'xbox_lb', 35: 'xbox_lt', 36: 'xbox_rb', 37: 'xbox_rt',
@@ -67,7 +67,7 @@ PAD_STICKS = {
 PLAYSTATION_BASE = 4000
 PLAYSTATION = {
     4: 'playstation_dpad_up', 5: 'playstation_dpad_down', 6: 'playstation_dpad_left', 7: 'playstation_dpad_right',
-    8: 'playstation_dpad', 9: 'playstation_dpad_all', 10: 'playstation_dpad_horizontal', 11: 'playstation_dpad_vertical',
+    8: 'playstation_dpad', 9: 'playstation_dpad_all', 10: 'playstation_dpad_vertical', 11: 'playstation_dpad_horizontal',
     16: 'playstation_stick_l_press', 25: 'playstation_stick_r_press',
     30: 'playstation_button_cross', 31: 'playstation_button_circle', 32: 'playstation_button_square', 33: 'playstation_button_triangle',
     34: 'playstation_trigger_l1', 35: 'playstation_trigger_l2', 36: 'playstation_trigger_r1', 37: 'playstation_trigger_r2',

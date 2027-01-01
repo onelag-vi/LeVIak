@@ -3,10 +3,10 @@
 //! over each picture as it does with AMD's.
 //!
 //! What moves goes by the engine's own movements. Where the picture before does not fit by those (shadows, reflections, smoke, glass) the movement is
-//! looked for by blocks. Each place goes to where it is at a picture's time, the nearest wins; what nobody comes to is what is behind, which only one of
+//! looked for by blocks. Each place goes to where it is at a picture's time (as the camera of that moment sees it), the nearest wins; what nobody comes to is what is behind, which only one of
 //! the two pictures shows, and is taken from that one alone.
 //!
-//! `LEVIAK_PC_FG_OFF=<names>` leaves parts out, for comparing them: `flow`, `occlusion`, `fill`, `still`, `sharp`, `cuts`.
+//! `LEVIAK_PC_FG_OFF=<names>` leaves parts out, for comparing them: `flow`, `occlusion`, `fill`, `still`, `sharp`, `cuts`, `curve`, `shade`.
 use std::sync::{LazyLock, Mutex};
 
 use windows::Win32::Graphics::Direct3D12::*;
@@ -18,12 +18,12 @@ use super::passes::{self, Is, Pass, Seen};
 
 /// The most to a frame.
 pub(super) const MOST: u32 = 3;
-const WORDS: usize = 48;
+const WORDS: usize = 60;
 /// The program says at how much of a mark (`numthreads`) it works.
 const GROUP: u32 = 8;
 
 /// The parts by the names `LEVIAK_PC_FG_OFF` knows, each a bit of the program's `pieces`.
-const PIECES: [&str; 6] = ["flow", "occlusion", "fill", "still", "sharp", "cuts"];
+const PIECES: [&str; 8] = ["flow", "occlusion", "fill", "still", "sharp", "cuts", "curve", "shade"];
 /// The picture's numbers are light itself, and go above one.
 const LINEAR: u32 = 256;
 
@@ -103,8 +103,8 @@ impl Programs {
             // (A table without anything to read is none.)
             clear: program!(device, "clear", 1, 1),
             scatter: program!(device, "scatter", 1, 1),
-            resolve: program!(device, "resolve", 4, 1),
-            picture: program!(device, "picture", 4, 1),
+            resolve: program!(device, "resolve", 6, 2),
+            picture: program!(device, "picture", 5, 1),
         })
     }
 }
@@ -131,6 +131,7 @@ struct Textures {
     chosen: Ours,
     from: Ours,
     resolved: Ours,
+    bend: Ours,
     /// The engine's picture of the frame before.
     before: Ours,
 }
@@ -153,6 +154,7 @@ impl Textures {
             chosen: make(grid, four)?,
             from: make(grid, DXGI_FORMAT_R32_UINT)?,
             resolved: make(grid, four)?,
+            bend: make(grid, DXGI_FORMAT_R16G16_FLOAT)?,
             before: Ours(generate::texture(device, &generate::plain(size, format, D3D12_RESOURCE_FLAG_NONE))?, passes::plain(format)),
         })
     }
@@ -255,14 +257,15 @@ impl Maker {
                 passes::turn(list, &x.from.0, Is::Written, Is::Written);
                 programs.scatter.run(device, list, &words, &[Some(x.chosen.seen())], &[x.from.seen()], over_grid);
                 to(&[&x.from], Is::Written, Is::Read);
-                to(&[&x.resolved], Is::Home, Is::Written);
-                programs.resolve.run(device, list, &words, &[&x.from, &x.chosen, &x.near[now], &x.near[then]].map(|t| Some(t.seen())), &[x.resolved.seen()], over_grid);
-                to(&[&x.resolved], Is::Written, Is::Read);
+                to(&[&x.resolved, &x.bend], Is::Home, Is::Written);
+                let reads = [&x.from, &x.chosen, &x.near[now], &x.near[then], &x.light[now], &x.light[then]].map(|t| Some(t.seen()));
+                programs.resolve.run(device, list, &words, &reads, &[x.resolved.seen(), x.bend.seen()], over_grid);
+                to(&[&x.resolved, &x.bend], Is::Written, Is::Read);
                 passes::turn(list, into, Is::Home, Is::Written);
-                let reads = [picture, x.before.seen(), x.resolved.seen(), x.counts.seen()].map(Some);
+                let reads = [picture, x.before.seen(), x.resolved.seen(), x.counts.seen(), x.bend.seen()].map(Some);
                 programs.picture.run(device, list, &words, &reads, &[(into, formats[0])], groups(self.size));
                 passes::turn(list, into, Is::Written, Is::Home);
-                to(&[&x.from, &x.resolved], Is::Read, Is::Home);
+                to(&[&x.from, &x.resolved, &x.bend], Is::Read, Is::Home);
             }
             passes::turn(list, &x.before.0, Is::Read, Is::Home);
         }
@@ -297,8 +300,46 @@ fn words(work: &Work, earlier: &View, size: [u32; 2], t: f32, pieces: u32) -> [u
     words[29] = pieces;
     let back = generate::single(&earlier.to(work.view));
     // (A matrix begins at a row of four.)
-    words[32..].iter_mut().zip(back.iter().flatten()).for_each(|(w, v)| *w = v.to_bits());
+    words[32..48].iter_mut().zip(back.iter().flatten()).for_each(|(w, v)| *w = v.to_bits());
+    let then = generate::single(&work.view.to(&between(earlier, work.view, f64::from(t))));
+    // (What makes x, y and w there: a column each.)
+    for (words, column) in words[48..].chunks_exact_mut(4).zip([0, 1, 3]) {
+        words.iter_mut().zip(then).for_each(|(w, row)| *w = row[column].to_bits());
+    }
     words
+}
+
+/// The camera at a part `t` of the way: it turns evenly about one axis, and goes straight on.
+fn between(before: &View, now: &View, t: f64) -> View {
+    let (a, b) = (&before.to_world, &now.to_world);
+    let three = |f: &dyn Fn(usize, usize) -> f64| -> [[f64; 3]; 3] { std::array::from_fn(|i| std::array::from_fn(|j| f(i, j))) };
+    let times = |a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]| three(&|i, j| (0..3).map(|k| a[i][k] * b[k][j]).sum());
+    // What turns the one's axes into the other's, and the part of it.
+    let turn = three(&|i, j| (0..3).map(|k| a[k][i] * b[k][j]).sum());
+    let whole = ((turn[0][0] + turn[1][1] + turn[2][2] - 1.0) / 2.0).clamp(-1.0, 1.0).acos();
+    let axes = if whole > 1e-5 && whole < 3.0 {
+        let about = three(&|i, j| (turn[i][j] - turn[j][i]) / (2.0 * whole.sin()));
+        let twice = times(&about, &about);
+        let (s, c) = (whole * t).sin_cos();
+        let part = three(&|i, j| f64::from(u8::from(i == j)) + s * about[i][j] + (1.0 - c) * twice[i][j]);
+        times(&three(&|i, j| a[i][j]), &part)
+    } else {
+        three(&|i, j| b[i][j])
+    };
+    let mut view = *now;
+    let at: [f64; 3] = std::array::from_fn(|j| a[3][j] + (b[3][j] - a[3][j]) * t);
+    for i in 0..3 {
+        for j in 0..3 {
+            (view.to_world[i][j], view.from_world[j][i]) = (axes[i][j], axes[i][j]);
+        }
+        view.to_world[3][i] = at[i];
+        view.from_world[3][i] = -(0..3).map(|j| at[j] * axes[i][j]).sum::<f64>();
+    }
+    // (It may come to see wider or narrower.)
+    for i in 0..2 {
+        view.to_clip[i][i] = before.to_clip[i][i] + (now.to_clip[i][i] - before.to_clip[i][i]) * t;
+    }
+    view
 }
 
 #[cfg(test)]

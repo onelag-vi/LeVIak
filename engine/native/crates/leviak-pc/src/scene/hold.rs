@@ -128,7 +128,8 @@ impl Hold {
             tracing::info!(times = self.idles, "scene hold: the title's idle camera {}", if idle { "came: the player steps until it goes" } else { "is gone" });
             self.idle = idle;
         }
-        if !self.theirs && !self.camera_up {
+        // (Nor does the player step in the bench kit's flight, which has them where it wants them.)
+        if !self.theirs && !self.camera_up && world.flight().is_none() {
             // (As far back as forward, or the player would wander off.)
             let every = if idle { STEP_TICKS } else { STEP_EVERY };
             if self.ticks % every < STEP_TICKS && (idle || self.ticks >= STEP_EVERY) {

@@ -80,13 +80,77 @@ const UNHEARD: [&str; 4] = [
 /// The library refuses pictures like the ones there are now.
 static REFUSED: AtomicBool = AtomicBool::new(false);
 
+/// What is done for Leviak FG's pictures to come at even steps ([`crowded`]).
+static EASED: AtomicU32 = AtomicU32::new(AS_ASKED);
+const AS_ASKED: u32 = 0;
+/// The engine's lists go to the card a few at a time ([`lists_at_once`]).
+const IN_PARTS: u32 = 1;
+/// And three are made of four.
+const FEWER: u32 = 2;
+/// Leviak FG makes two or more to a frame now.
+static MANY: AtomicBool = AtomicBool::new(false);
+
 /// So many pictures to each of the engine's frames from its next present on (0: none).
 pub fn ask(count: u32) {
-    ASKED.store(count.min(MOST), Relaxed);
+    if ASKED.swap(count.min(MOST), Relaxed) != count.min(MOST) {
+        // (Whoever asks for another number has it tried again.)
+        EASED.store(AS_ASKED, Relaxed);
+    }
+}
+
+/// For some seconds `share` of a hundred of the generated pictures came on the heels of the one before. If that is more than a few of Leviak FG's, the
+/// engine's lists go to the card a few at a time from here on; if it is a quarter even then, three to a frame at even steps are more to the eye than four in
+/// a heap. It holds until the player asks for another number.
+pub(super) fn crowded(share: usize) {
+    if !MANY.load(Relaxed) {
+        return;
+    }
+    let (was, asked) = (EASED.load(Relaxed), ASKED.load(Relaxed));
+    let now = eased(was, asked, share);
+    if now == was || EASED.compare_exchange(was, now, Relaxed, Relaxed).is_err() {
+        return;
+    }
+    if now == IN_PARTS {
+        tracing::info!("frame generation: {share} of 100 of Leviak FG's pictures come too soon: the engine's work goes to the card in smaller parts from here on");
+    } else {
+        tracing::warn!("frame generation: the card does not let four pictures to a frame through at even steps here: Leviak FG goes on with 3x");
+    }
+}
+
+/// What is done next, with so many pictures asked for.
+fn eased(was: u32, asked: u32, share: usize) -> u32 {
+    match was {
+        AS_ASKED if share >= 10 => IN_PARTS,
+        IN_PARTS if share >= 25 && asked > 2 => FEWER,
+        _ => was,
+    }
+}
+
+/// So many are made to each frame now, by whom.
+pub(super) fn makes(each: u32, who: Generator) {
+    MANY.store(each > 1 && who == Generator::Leviak, Relaxed);
+}
+
+/// How many lists of the engine's the card gets in one call. An AMD card lets no other queue in before a call is over, and pictures that are due have to
+/// wait for that. Each call more costs the processor and the card a little, so they are only parted where it is needed ([`crowded`]).
+#[inline]
+pub(super) fn lists_at_once() -> usize {
+    if EASED.load(Relaxed) != AS_ASKED && MANY.load(Relaxed) { 3 } else { usize::MAX }
+}
+
+/// Whether the player asks for any, as far as is known before there is a card.
+pub(crate) fn meant() -> bool {
+    ASKED.load(Relaxed) > 0
 }
 
 pub fn ask_generator(who: Option<u32>) {
     WHO.store(who.unwrap_or(0), Relaxed);
+}
+
+/// How many are asked for, and of whom, by the settings' numbers.
+#[cfg(test)]
+pub(crate) fn asked() -> (u32, u32) {
+    (ASKED.load(Relaxed), WHO.load(Relaxed))
 }
 
 /// Whom the settings' number means: if they leave it open, XeSS where it makes any, else FSR; DLSS where it is the only one. Leviak FG is only taken by name.
@@ -113,6 +177,7 @@ fn answers() -> [Result<u32, String>; 4] {
             match i {
                 0 => offered.map(super::mfg::most),
                 2 => offered.map(|most| most.min(super::xess::most())),
+                3 if EASED.load(Relaxed) == FEWER => offered.map(|most| most.min(2)),
                 _ => offered,
             }
         }
@@ -124,11 +189,11 @@ pub(super) fn offered(who: Generator, most: Result<u32, String>) {
     match &most {
         // (Streamline asks its own, and may be told another number.)
         Ok(most) if who == Generator::Dlss && super::streamline::has_reflex() => {
-            tracing::info!("frame generation: {who} without Streamline makes up to {most} to a frame here; Streamline says how many it makes once it begins");
+            tracing::info!("frame generation: {who} without Streamline makes up to {most} for each of the engine's here ({}x); Streamline says how many it makes once it begins", most + 1);
         }
         // (Intel's says it of this card only once its swap chain is there: `xess::most`. The number here is what any card may get.)
-        Ok(_) if who == Generator::Xess => tracing::info!("frame generation: {who} is there; it says how many it makes to a frame here once it begins"),
-        Ok(most) => tracing::info!("frame generation: {who} makes up to {most} to a frame here"),
+        Ok(_) if who == Generator::Xess => tracing::info!("frame generation: {who} is there; it says how many it makes for each of the engine's here once it begins"),
+        Ok(most) => tracing::info!("frame generation: {who} makes up to {most} for each of the engine's here ({}x)", most + 1),
         Err(why) => tracing::info!("frame generation: none by {who} here: {why}"),
     }
     let _ = OFFERED[who.place()].set(most);
@@ -145,12 +210,18 @@ pub(super) fn refused(is: bool) {
     REFUSED.store(is, Relaxed);
 }
 
-/// None are made while a cutscene plays, if the player wants that.
+/// None are made while a cutscene plays or the camera is the cinematic one, if the player wants that.
 static NOT_IN_CUTSCENES: AtomicBool = AtomicBool::new(false);
+
+/// Such a time is now.
+fn rests_now() -> bool {
+    // (Both are asked: not every cutscene has the bars.)
+    NOT_IN_CUTSCENES.load(Relaxed) && (crate::trainer::cutscene_plays() | crate::engine::cutscene_bars::are_in())
+}
 
 pub(crate) fn rest_in_cutscenes(on: bool) {
     if NOT_IN_CUTSCENES.swap(on, Relaxed) != on {
-        tracing::info!("frame generation: {} while a cutscene plays", if on { "rests" } else { "goes on" });
+        tracing::info!("frame generation: {} in cutscenes and with the cinematic camera", if on { "rests" } else { "goes on" });
     }
 }
 
@@ -221,6 +292,18 @@ pub(crate) fn is_missing() -> bool {
     !by_streamline && missing(&stands(), REFUSED.load(Relaxed))
 }
 
+/// What ends the reason where a new start is all that is missing.
+const NEXT_START: &str = "'s counts from the next start on";
+
+/// The pictures the player asks for come with the next start.
+pub(crate) fn waits_for_start() -> bool {
+    waits(&stands())
+}
+
+fn waits((asked, _, wanted): &(u32, Generator, Result<u32, String>)) -> bool {
+    *asked > 0 && wanted.as_ref().is_err_and(|why| why.ends_with(NEXT_START))
+}
+
 fn missing((asked, _, wanted): &(u32, Generator, Result<u32, String>), refused: bool) -> bool {
     *asked > 0 && wanted.as_ref().map_or(true, |&made| made > 0 && refused)
 }
@@ -248,9 +331,9 @@ pub(super) fn stands() -> (u32, Generator, Result<u32, String>) {
     let each = if who == Generator::Dlss { forced(count) } else { count };
     let wanted = match allowed(each, who, number, &answers) {
         // (The window is Streamline's until the game ends.)
-        Ok(1..) if streamline && who != Generator::Dlss => Err(format!("{who}'s counts from the next start on")),
         Ok(1..) if super::upscaler::is_own() => Err(OWN.into()),
-        Ok(1..) if NOT_IN_CUTSCENES.load(Relaxed) && crate::trainer::cutscene_plays() => Ok(0),
+        Ok(1..) if streamline && who != Generator::Dlss => Err(format!("{who}{NEXT_START}")),
+        Ok(1..) if rests_now() => Ok(0),
         wanted => wanted,
     };
     (count, who, wanted)
@@ -277,7 +360,7 @@ fn forced(count: u32) -> u32 {
 /// How many Streamline is to make to each frame, where it is the one who does ([`super::streamline`]).
 pub(super) fn asked_of_streamline() -> u32 {
     let count = ASKED.load(Relaxed);
-    let rests = count > 0 && NOT_IN_CUTSCENES.load(Relaxed) && crate::trainer::cutscene_plays();
+    let rests = count > 0 && rests_now();
     // (Whether DLSS's own library is there besides does not count: Streamline has its own.)
     let who = chosen(WHO.load(Relaxed), [true, false, answers()[2].is_ok()]);
     if who != Generator::Dlss || rests || GAVE_UP[0].get().is_some() { 0 } else { forced(count) }
@@ -301,11 +384,11 @@ fn allowed(count: u32, who: Generator, number: u32, answers: &[Result<u32, Strin
 /// The engine's camera: its matrix (rows right, up, back and place), how near and far it sees, the angle from top to bottom in degrees, and width by
 /// height.
 #[derive(Clone, Copy, Debug)]
-struct Camera {
-    matrix: [[f32; 4]; 4],
+pub(super) struct Camera {
+    pub(super) matrix: [[f32; 4]; 4],
     near: f32,
     far: f32,
-    degrees: f32,
+    pub(super) degrees: f32,
     aspect: f32,
 }
 
@@ -319,7 +402,7 @@ pub(super) fn camera_is(base: usize, hooks: &Hooks) {
 }
 
 /// The camera of the frame this thread of the engine's records: the one its upscaler's description is made of, picked as the engine picks it.
-fn camera() -> Option<Camera> {
+pub(super) fn camera() -> Option<Camera> {
     let (v, base) = VIEWPORTS.get()?;
     let block = crate::engine::thread_block();
     if block == 0 {

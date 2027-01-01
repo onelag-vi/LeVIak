@@ -135,8 +135,9 @@ pub(super) fn snapshot(s: &State) -> Vec<Entry> {
     out.push(entry(CONTROLS_SECTION, "lmb_melee", mouse::lmb_melee().ini_value()));
     out.push(entry(CONTROLS_SECTION, "vehicle_auto_center", mouse::auto_center_text(mouse::vehicle_auto_center_mode())));
     out.push(entry(CONTROLS_SECTION, "keyboard_driving", if mouse::keyboard_driving_wanted() { "1" } else { "0" }));
-    out.push(entry(CONTROLS_SECTION, vibration::STRENGTH_KEY, vibration::text(vibration::strength())));
-    out.push(entry(CONTROLS_SECTION, vibration::TRIGGER_KEY, vibration::text(vibration::trigger_strength())));
+    for (key, default) in vibration::STRENGTH_DEFAULTS {
+        out.push(entry(CONTROLS_SECTION, key, vibration::text(vibration::strength_value(key).unwrap_or(default))));
+    }
     for (source, key) in vibration::SOURCES {
         out.push(entry(CONTROLS_SECTION, key, if vibration::on(source) { "1" } else { "0" }));
     }
@@ -156,6 +157,13 @@ pub(super) fn snapshot(s: &State) -> Vec<Entry> {
     }
     out.retain(|e| !excluded(&e.key));
     out
+}
+
+pub(crate) fn picture_settings() -> String {
+    let state = super::state();
+    let Some(s) = state.as_ref() else { return String::new() };
+    let shaping = snapshot(s).into_iter().filter(|e| [SETTINGS_SECTION, MENU_SECTION].contains(&e.section));
+    shaping.map(|e| format!("{} = {}\n", e.key, e.value)).collect()
 }
 
 /// The export's text.
@@ -367,8 +375,8 @@ pub(super) fn plan(lines: &[Line]) -> Plan {
                     Some(m) => plan.controls.vehicle_auto_center = Some(m),
                     None => bad(&mut plan),
                 },
-                key @ (vibration::STRENGTH_KEY | vibration::TRIGGER_KEY) => {
-                    let key = if key == vibration::STRENGTH_KEY { vibration::STRENGTH_KEY } else { vibration::TRIGGER_KEY };
+                key if vibration::strength_key(key).is_some() => {
+                    let key = vibration::strength_key(key).expect("known vibration strength");
                     match vibration::parse(&l.value) {
                         Some(percent) => plan.controls.vibration.push((key, vibration::text(percent))),
                         None => bad(&mut plan),
@@ -460,6 +468,8 @@ fn controls_need_restart(c: &ControlsImport, running_keyboard_driving: bool, aut
 pub(super) fn apply(s: &mut State, mut plan: Plan) -> Outcome {
     let mut applied = 0;
     let mut restart = false;
+    // (Who makes the generated pictures comes after how many there are, whatever the file's order: `leviak_game::generation`.)
+    plan.settings.sort_by_key(|&(i, _)| SETTINGS[i].key == leviak_game::generation::BY);
     for (i, pick) in std::mem::take(&mut plan.settings) {
         let key = SETTINGS[i].key;
         if let Some(var) = s.opts[i].def.env.filter(|_| s.opts[i].env.is_some()) {
@@ -501,11 +511,7 @@ pub(super) fn apply(s: &mut State, mut plan: Plan) -> Outcome {
         }
         applied += 1;
     }
-    let mut controls = std::mem::take(&mut plan.controls);
-    if controls.enabled.is_some() && mouse::controls_mode() == mouse::ControlsMode::Pad {
-        controls.enabled = None;
-        plan.skipped.push((format!("{CONTROLS_SECTION}.enabled"), "fixed by LEVIAK_CONTROLS=pad".to_owned()));
-    }
+    let controls = std::mem::take(&mut plan.controls);
     let controls_count = controls.count();
     // Read before the import changes them: what runs now against what is asked.
     let controls_restart = controls_need_restart(

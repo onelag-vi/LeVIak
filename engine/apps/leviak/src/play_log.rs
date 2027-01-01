@@ -34,6 +34,35 @@ pub(crate) unsafe fn start() -> Result<PathBuf, String> {
     if unsafe { tee(file) } { Ok(path) } else { Err("the console's output could not be taken".into()) }
 }
 
+/// The output goes through our pipe.
+static TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Before the program ends: what was said last gets to the console and the log. The thread that copies it ends with the program, so a start that said
+/// why it goes no further (the game is running already, nobody was chosen) and ended at once said it to nobody.
+pub(crate) fn finish() {
+    if TAKEN.load(std::sync::atomic::Ordering::Relaxed) {
+        let _ = std::io::stdout().flush();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+}
+
+/// From here on a crash of this program says where it was, as the log's last line. (One that ended without a word after the first lines could have been
+/// at any step, and only Windows' own event told the file.)
+#[cfg(windows)]
+pub(crate) fn say_where_it_crashes() {
+    use windows_sys::Win32::System::Diagnostics::Debug::{EXCEPTION_POINTERS, SetUnhandledExceptionFilter};
+    unsafe extern "system" fn crashed(all: *const EXCEPTION_POINTERS) -> i32 {
+        // SAFETY: Windows' own description of the crash.
+        let (code, at) = unsafe { ((*(*all).ExceptionRecord).ExceptionCode as u32, (*(*all).ExceptionRecord).ExceptionAddress as usize) };
+        let _ = writeln!(std::io::stdout(), "leviak         leviak.exe itself crashed ({code:#010x}) in {}", leviak_loader::locate(at));
+        finish();
+        // (Windows writes it down as it does any other.)
+        0
+    }
+    // SAFETY: a function that is always there.
+    unsafe { SetUnhandledExceptionFilter(Some(crashed)) };
+}
+
 /// The first of `places` a new log could be made in: its path and file, or why none could.
 fn open_first(places: &[PathBuf]) -> Result<(PathBuf, std::fs::File), String> {
     let mut why = Vec::new();
@@ -181,6 +210,7 @@ unsafe fn tee(file: std::fs::File) -> bool {
         SetStdHandle(STD_OUTPUT_HANDLE, write);
         SetStdHandle(STD_ERROR_HANDLE, write);
         leviak_core::logging::register_play_log(log);
+        TAKEN.store(true, std::sync::atomic::Ordering::Relaxed);
         true
     }
 }
@@ -228,6 +258,58 @@ mod tests {
             recorded += usize::from(log.contains(MESSAGE));
         }
         assert_eq!(recorded, 6);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_crash_of_this_program_is_in_the_log() {
+        const CHILD_LOG: &str = "LEVIAK_TEST_CRASH_LOG";
+        if let Some(path) = std::env::var_os(CHILD_LOG) {
+            let file = std::fs::File::create(path).unwrap();
+            // The test subprocess runs only this fixture.
+            assert!(unsafe { super::tee(file) });
+            super::say_where_it_crashes();
+            // SAFETY: none, on purpose.
+            unsafe { std::ptr::without_provenance::<u32>(16).read_volatile() };
+        }
+        let path = std::env::temp_dir().join(format!("leviak-crash-test-{}.log", std::process::id()));
+        let ended = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "play_log::tests::a_crash_of_this_program_is_in_the_log", "--nocapture"])
+            .env(CHILD_LOG, &path)
+            .output()
+            .unwrap();
+        let log = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        // (Windows' own code stays, for whoever asks for it.)
+        assert_eq!(ended.status.code(), Some(0xc000_0005_u32 as i32));
+        assert!(log.contains("leviak.exe itself crashed (0xc0000005) in ") && log.contains(".exe+0x"), "{log:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_a_start_says_last_is_in_the_log() {
+        const CHILD_LOG: &str = "LEVIAK_TEST_LAST_WORDS_LOG";
+        if let Some(path) = std::env::var_os(CHILD_LOG) {
+            let file = std::fs::File::create(path).unwrap();
+            // The test subprocess runs only this fixture.
+            assert!(unsafe { super::tee(file) });
+            use std::io::Write;
+            // (Not `println!`, which a test's harness may keep.)
+            writeln!(std::io::stdout(), "the game is running already").unwrap();
+            super::finish();
+            std::process::exit(0);
+        }
+        for attempt in 0..6 {
+            let path = std::env::temp_dir().join(format!("leviak-last-words-test-{}-{attempt}.log", std::process::id()));
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "play_log::tests::what_a_start_says_last_is_in_the_log", "--nocapture"])
+                .env(CHILD_LOG, &path)
+                .output()
+                .unwrap();
+            let log = std::fs::read_to_string(&path).unwrap();
+            std::fs::remove_file(path).unwrap();
+            assert!(log.contains("the game is running already"), "{log:?}");
+        }
     }
 
     #[test]

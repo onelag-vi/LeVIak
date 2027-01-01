@@ -17,14 +17,19 @@ use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THR
 use super::ahead::name_of;
 use super::compiled::Name;
 use super::created;
+use super::desc::Pipeline;
 use super::pack::Pack;
 
 /// This PC's own list, and the programs: behind a tag of eight bytes each one behind its length.
 pub(super) const PIPELINES: &str = "created.bin";
 const PROGRAMS: &str = "programs-wanted.bin";
 const PROGRAMS_TAG: &[u8; 8] = b"VICPSHD1";
-/// How often what is new is looked through.
-const OFTEN: Duration = Duration::from_secs(2);
+/// How often what is new is looked through. (Often: a draw may want it soon.)
+const OFTEN: Duration = Duration::from_millis(100);
+/// The same where nothing is made at once.
+const SELDOM: Duration = Duration::from_secs(2);
+/// So many that no list has are made at once in a run. (After an update of the game there may be thousands: those are for the step before play.)
+const AT_ONCE: u64 = 256;
 
 /// A program's stage, by its number ([`created`]), its hash and its code as the engine has it.
 type Wanted = (u8, u64, Vec<u8>);
@@ -82,8 +87,18 @@ impl Met {
         }
     }
 
-    /// Writes down what is new, into `folder`, until the process ends. `lists`: those there are, with this PC's own.
-    pub(super) fn work(&self, folder: &Path, lists: &[PathBuf]) {
+    /// `LEVIAK_PC_RENDER_MET_AHEAD=0`: what no list has is only written down, and compiled when a draw wants it.
+    pub(super) fn makes_at_once() -> bool {
+        let on = std::env::var("LEVIAK_PC_RENDER_MET_AHEAD").map_or(true, |v| v.trim() != "0");
+        if !on {
+            tracing::info!("PC renderer: a pipeline that no list has is compiled when a draw wants it (LEVIAK_PC_RENDER_MET_AHEAD=0)");
+        }
+        on
+    }
+
+    /// Writes down what is new, into `folder`, until the process ends. `lists`: those there are, with this PC's own. `make` has the pipeline of one that no
+    /// list had made beside the game (`None`: nobody does): nothing has compiled it, and a draw that comes first waits for all of that (442 ms for one in play).
+    pub(super) fn work(&self, folder: &Path, lists: &[PathBuf], make: Option<&dyn Fn(&Pipeline)>) {
         // SAFETY: a plain call on the thread itself.
         let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
         match Book::open(folder, lists) {
@@ -93,11 +108,11 @@ impl Met {
                     asked.begun = asked.wishes;
                     asked.begun
                 };
-                let all = self.look(&mut book);
+                let all = self.look(&mut book, make.unwrap_or(&|_| ()));
                 let mut asked = lock(&self.asked);
                 (asked.done, asked.all) = (begun, all);
                 self.moved.notify_all();
-                drop(self.moved.wait_timeout_while(asked, OFTEN, |asked| asked.wishes == asked.begun));
+                drop(self.moved.wait_timeout_while(asked, if make.is_some() { OFTEN } else { SELDOM }, |asked| asked.wishes == asked.begun));
             },
             Err(why) => {
                 tracing::warn!(why, "PC renderer: pipelines of this PC's own are not written down");
@@ -125,10 +140,17 @@ impl Met {
     }
 
     /// Whether all that is new could be written. What could not waits for the next look, before what comes meanwhile: the engine creates it only once.
-    fn look(&self, book: &mut Book) -> bool {
+    fn look(&self, book: &mut Book, make: &dyn Fn(&Pipeline)) -> bool {
         let mut new = std::mem::take(&mut *lock(&self.new));
-        let (unheard, pipelines) = write_down(&mut new, |words| book.pipeline(words));
-        self.unheard.fetch_add(unheard, Relaxed);
+        let (_, pipelines) = write_down(&mut new, |words| {
+            let of = book.pipeline(words)?;
+            if let Some(of) = &of
+                && self.unheard.fetch_add(1, Relaxed) < AT_ONCE
+            {
+                make(of);
+            }
+            Ok(of.is_some())
+        });
         put_back(new, &mut lock(&self.new));
         let mut new = std::mem::take(&mut lock(&self.without).1);
         let (_, programs) = write_down(&mut new, |(_, hash, code)| book.program(*hash, code));
@@ -206,19 +228,19 @@ impl Book {
         Ok(Book { failed: false, pipelines, known, programs: (folder.join(PROGRAMS), None) })
     }
 
-    /// Whether it is in no list. Then it is in this one from now on.
-    fn pipeline(&mut self, words: &[u8]) -> std::io::Result<bool> {
-        let Ok(of) = created::pipeline(words) else { return Ok(false) };
+    /// The pipeline, if it is in no list. Then it is in this one from now on.
+    fn pipeline(&mut self, words: &[u8]) -> std::io::Result<Option<Pipeline>> {
+        let Ok(of) = created::pipeline(words) else { return Ok(None) };
         let name = name_of(&of, false);
         if self.known.contains(&name) {
-            return Ok(false);
+            return Ok(None);
         }
         let mut record = (words.len() as u32).to_le_bytes().to_vec();
         record.extend(words);
         // (Not written: it is in no list, and is tried again.)
         add(&mut self.pipelines, &record)?;
         self.known.insert(name);
-        Ok(true)
+        Ok(Some(of))
     }
 
     /// The same for a program: whether the file did not have it.
@@ -285,7 +307,7 @@ mod tests {
         }
     }
     fn look(met: &Met, book: &mut Book) -> bool {
-        met.look(book)
+        met.look(book, &|_| ())
     }
     fn kept(folder: &Path) -> Vec<Vec<u8>> {
         programs(&std::fs::read(folder.join(PROGRAMS)).unwrap()).0
@@ -311,21 +333,26 @@ mod tests {
         let own = folder.join(PIPELINES);
         let lists = [came, own.clone(), folder.join("there is none")];
         let hashes = || created::pipelines(&own).unwrap().iter().map(|p| p.compute.unwrap()).collect::<Vec<_>>();
+        let made = std::cell::RefCell::new(Vec::new());
         let there = Arc::new(pack("met", &[(7, 3, 0, Vec::new(), Vec::new())]));
         let run = |of: &[u64], code: &[(u8, u64, &[u8])]| {
             let met = Met::new(there.clone());
             let mut book = Book::open(&folder, &lists).unwrap();
+            made.borrow_mut().clear();
+            let make = |of: &Pipeline| made.borrow_mut().push(of.compute.unwrap());
             for &hash in of {
                 met.pipeline(&compute(hash));
-                met.look(&mut book);
+                met.look(&mut book, &make);
             }
             code.iter().for_each(|(stage, hash, code)| met.program(*stage, *hash, code));
-            met.look(&mut book);
+            met.look(&mut book, &make);
             met.line()
         };
         let line = run(&[1, 2, 3, 2], &[]);
         assert!(line.starts_with("4 pipelines created, 2 of them in no list so far, 0 programs"), "{line}");
         assert_eq!(hashes(), [2, 3]);
+        // Those are made at once, each of them once.
+        assert_eq!(*made.borrow(), [2, 3]);
         // The next run ended in the middle of a record.
         let have = std::fs::read(&own).unwrap();
         std::fs::write(&own, &have[..have.len() - 1]).unwrap();
@@ -334,12 +361,16 @@ mod tests {
         let line = run(&[2, 3, 4], &[(5, 7, b"has it"), (5, a, b"one"), (5, a, b"one"), (0, b, b"another")]);
         assert!(line.starts_with("3 pipelines created, 2 of them in no list so far, 2 programs"), "{line}");
         assert_eq!(hashes(), [2, 3, 4]);
+        assert_eq!(*made.borrow(), [3, 4]);
         run(&[], &[(5, a, b"one")]);
         assert_eq!(kept(&folder), [b"one".to_vec(), b"another".to_vec()]);
         // Something else under its name.
         std::fs::write(&own, b"something else").unwrap();
         run(&[5], &[]);
         assert_eq!(hashes(), [5]);
+        // After an update of the game there are too many for that.
+        run(&(100..100 + 2 * AT_ONCE).collect::<Vec<_>>(), &[]);
+        assert_eq!((made.borrow().len() as u64, hashes().len() as u64), (AT_ONCE, 1 + 2 * AT_ONCE));
     }
 
     /// What a list of the PC's own has, by the programs' hashes.
@@ -347,12 +378,12 @@ mod tests {
         created::pipelines(&folder.join(PIPELINES)).unwrap().iter().map(|p| p.compute.unwrap()).collect()
     }
 
-    /// One that writes on a thread of its own, as in the game, and has looked once already: by itself it looks again only after [`OFTEN`].
+    /// One that writes on a thread of its own, as in the game, and has looked once already: by itself it looks again only after [`SELDOM`].
     fn at_work(name: &str) -> (Arc<Met>, PathBuf) {
         let folder = folder(name);
         let met = Arc::new(Met::new(Arc::new(pack(name, &[(7, 3, 0, Vec::new(), Vec::new())]))));
         let (theirs, there) = (met.clone(), folder.clone());
-        std::thread::spawn(move || theirs.work(&there, &[]));
+        std::thread::spawn(move || theirs.work(&there, &[], None));
         let began = Instant::now();
         while !folder.join(PIPELINES).exists() {
             assert!(began.elapsed() < Duration::from_secs(20));
@@ -369,7 +400,7 @@ mod tests {
         met.pipeline(&compute(2));
         met.program(5, created::hash(b"one"), b"one");
         assert!(met.written(Duration::from_secs(20)));
-        assert!(began.elapsed() < OFTEN - Duration::from_millis(500), "it was only waited for: {:?}", began.elapsed());
+        assert!(began.elapsed() < SELDOM - Duration::from_millis(500), "it was only waited for: {:?}", began.elapsed());
         assert_eq!((hashes(&folder), kept(&folder)), (vec![2], vec![b"one".to_vec()]));
         // Once more, with something new and with nothing.
         met.pipeline(&compute(3));
@@ -388,7 +419,7 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, b"").unwrap();
         let theirs = met.clone();
-        std::thread::spawn(move || theirs.work(&file, &[]));
+        std::thread::spawn(move || theirs.work(&file, &[], None));
         assert!(!met.written(Duration::from_secs(20)));
         assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
     }
@@ -404,7 +435,7 @@ mod tests {
         });
         std::thread::sleep(Duration::from_millis(300));
         let (theirs, there) = (met.clone(), folder.clone());
-        std::thread::spawn(move || theirs.work(&there, &[]));
+        std::thread::spawn(move || theirs.work(&there, &[], None));
         assert!(ends.into_iter().all(|end| end.join().unwrap()));
         assert_eq!((hashes(&folder), met.looks_for_an_end()), (vec![2], 1));
     }
@@ -465,7 +496,7 @@ mod tests {
         let run = |code: &[u8]| {
             let met = Met::new(there.clone());
             met.program(5, created::hash(code), code);
-            met.look(&mut Book::open(&folder, &[]).unwrap());
+            met.look(&mut Book::open(&folder, &[]).unwrap(), &|_| ());
         };
         run(b"one");
         run(b"cut short");
@@ -493,7 +524,7 @@ mod tests {
             let met = Arc::new(Met::new(Arc::new(pack("met by the child", &[(7, 3, 0, Vec::new(), Vec::new())]))));
             super::super::start::writes(&met);
             let (theirs, there) = (met.clone(), PathBuf::from(folder));
-            std::thread::spawn(move || theirs.work(&there, &[]));
+            std::thread::spawn(move || theirs.work(&there, &[], None));
             std::thread::sleep(Duration::from_millis(500));
             met.pipeline(&compute(2));
             met.program(5, created::hash(b"one"), b"one");

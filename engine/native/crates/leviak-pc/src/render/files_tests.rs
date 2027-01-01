@@ -152,9 +152,10 @@ fn a_texture_is_shown_when_its_last_byte_is_there() {
     // Its view is written before anything is there.
     assert!(matches!(f.view(handle, 40, 3, Some(&view_from(2))), Seen::Nothing));
     let bytes = &file.tiled[..file.layout.bytes_from(2) as usize];
+    assert!(f.line().contains("[left open: levels 2..") && f.line().contains("the engine never said"), "{}", f.line());
     let at = p.read_into(handle, 0, bytes.len() as u64) as usize;
     p.issued(handle);
-    assert!(p.reads_pending(handle));
+    assert!(p.reads_pending(handle) && f.line().contains("to be read: 1 reads not laid out]"), "{}", f.line());
     // Requests elsewhere are none of ours, and one past the end goes nowhere.
     assert!(matches!(p.landing(at - 4096, 16), Landing::There) && matches!(p.landing(at + bytes.len() - 8, 16), Landing::Across));
     b.land(at, bytes, true);
@@ -166,6 +167,7 @@ fn a_texture_is_shown_when_its_last_byte_is_there() {
     b.holds(handle, &file, 2);
     let Seen::Here { what: Some(now), coming: false } = f.view(handle, 42, 1, Some(&[0, 4, 0x1688, 0, 3, 2, 0, 0, 0, 0])) else { panic!("it is there") };
     assert_eq!([0, 4, 5].map(|n| now.words[n]), [98, 1, 2]);
+    assert!(!f.line().contains("left open"), "{}", f.line());
     println!("{}", f.line());
     b.quiet();
 }
@@ -718,6 +720,9 @@ fn a_kept_texture_comes_back_from_gpu_visible_memory_without_a_read() {
         drop(released);
         captures
     };
+    assert_eq!(f.card.snapshot_stats(), (0, 0), "no memory is made while the books are held");
+    // (The books are free again: making room for rows needs them now and then.)
+    let captures: Vec<_> = captures.into_iter().filter_map(|a| f.set_aside(a)).collect();
     assert_eq!(captures.len(), 1, "captured on eviction");
     for capture in captures {
         f.card.send_capture(capture);
@@ -868,6 +873,8 @@ fn p_release_evict(f: &Files, handle: u64) {
         drop(released);
         captures
     };
+    // (The books are free again: making room for rows needs them now and then.)
+    let captures: Vec<_> = captures.into_iter().filter_map(|a| f.set_aside(a)).collect();
     assert!(captures.is_empty());
     for capture in captures {
         f.card.send_capture(capture);
@@ -927,6 +934,8 @@ fn a_restored_texture_released_before_it_is_made_is_not_kept() {
         drop(released);
         captures
     };
+    // (The books are free again: making room for rows needs them now and then.)
+    let captures: Vec<_> = captures.into_iter().filter_map(|a| f.set_aside(a)).collect();
     for capture in captures {
         f.card.send_capture(capture);
     }
@@ -943,6 +952,183 @@ fn a_restored_texture_released_before_it_is_made_is_not_kept() {
     assert_eq!(books.store.kept_bytes, 0);
     assert_eq!(books.store.host.resident_bytes, 0);
     drop(books);
+    b.quiet();
+}
+
+/// A texture that waits for room in RAM counts from the start and only so many bytes may wait; one that is wanted again, or that the cache has no
+/// room for any more, is let go; and cleaning gives no memory back itself.
+#[test]
+fn what_waits_for_its_snapshot_counts_and_is_let_go() {
+    let Some(b) = Bench::new() else { return };
+    let file = File::new(described(3, 256, 256, 1, 9, 98), 14);
+    let f = &b.port;
+    let host_allowed = f.books().store.host.allowed();
+    if host_allowed < file.layout.size {
+        println!("skipped: host cache budget is {host_allowed} bytes");
+        return;
+    }
+    let range = file.range(Kind::Whole, 0, Some(4));
+    let load = || {
+        let handle = f.hand_out(&range);
+        if f.wants_reads(handle) {
+            b.read(handle, 0, &file.tiled, true);
+        }
+        f.issued(handle);
+        f.settle();
+        handle
+    };
+    let evict = |handle: u64| {
+        f.release(handle);
+        f.frame();
+        let evicted = f.books().store.trim(0);
+        assert_eq!(evicted.len(), 1);
+        let mut books = f.books();
+        let allowed = books.store.host.allowed();
+        f.take_evicted(&mut books, evicted, allowed, true, &mut Vec::new())
+    };
+    let waiting = || (f.counts.capturing.load(Relaxed), f.counts.capture_bytes.load(Relaxed));
+    // Too much waits already.
+    f.counts.capture_bytes.store(CAPTURE_PENDING_MAX, Relaxed);
+    assert!(evict(load()).is_empty());
+    f.counts.capture_bytes.store(0, Relaxed);
+    // It counts before anybody has made room, and no longer once it is wanted again.
+    let mut asides = evict(load());
+    assert_eq!((asides.len(), waiting()), (1, (1, asides[0].held)));
+    let again = load();
+    assert!(f.set_aside(asides.remove(0)).is_none());
+    assert_eq!((waiting(), f.card.snapshot_stats()), ((0, 0), (0, 0)));
+    // The limit went down while it waited.
+    let mut asides = evict(again);
+    f.card.snapshot_set_limit(0);
+    assert!(f.set_aside(asides.remove(0)).is_none());
+    assert_eq!((waiting(), f.card.snapshot_stats()), ((0, 0), (0, 0)));
+    f.card.snapshot_set_limit(host_allowed);
+    // One that is kept, until its time is over: cleaning drops it from the cache, and its memory goes later.
+    for a in evict(load()) {
+        f.card.send_capture(f.set_aside(a).expect("room"));
+    }
+    f.settle();
+    assert_eq!((waiting(), f.books().store.host.entries.len()), ((0, 0), 1));
+    let made = f.card.snapshot_stats().0;
+    f.books().store.host.started = Instant::now().checked_sub(2 * HOST_TTL).expect("a PC that runs for a minute");
+    f.trim();
+    assert_eq!((f.books().store.host.entries.len(), f.card.snapshot_stats()), (0, (made, 0)));
+    f.card.snapshot_trim();
+    assert_eq!(f.card.snapshot_stats(), (0, 0));
+    b.quiet();
+}
+
+/// The cache gets smaller by whole chunks, those whose rows are the least loss in front, and what somebody has just now stays.
+#[test]
+fn chunks_with_the_least_to_lose_go_first() {
+    let id = |index| (Name { path: 1, index, first: 0 }, [0u32; 14]);
+    // (Number, chunk, bytes, the second it left the card in.) They stay for 30, and it is second 100.
+    let rows = [
+        (1, 1, 90, 72),  // full of rows about to expire
+        (2, 2, 90, 100), // full of new ones
+        (3, 3, 10, 100), // a few new ones
+        (4, 4, 10, 71),  // the card reads it
+        (5, 5, 10, 71),  // and one whose other rows are not in the cache
+        (6, 1, 5, 72),
+    ];
+    let card = [(1, 100, 95), (2, 100, 90), (3, 100, 10), (4, 100, 10), (5, 100, 60), (6, 50, 0)];
+    let mut chunks = Chunks::default();
+    rows.iter().for_each(|&(index, chunk, bytes, tick)| chunks.add(chunk, id(index), bytes, tick));
+    let order = |chunks: &Chunks| {
+        let mut order: Vec<(u64, usize)> = Vec::new();
+        while let Some((chunk, ids)) = chunks.cheapest(&card, 100, 30, |c, _| order.iter().all(|o| o.0 != c), |i| *i == id(4)) {
+            order.push((chunk, ids.len()));
+        }
+        order
+    };
+    assert_eq!(order(&chunks), [(1, 2), (3, 1), (2, 1)]);
+    // What was about to expire has left the card again: it is worth as much as the new ones.
+    for (index, _, bytes, tick) in rows.into_iter().filter(|r| r.1 == 1) {
+        chunks.remove(1, id(index), bytes, tick);
+        chunks.add(1, id(index), bytes, 100);
+    }
+    assert_eq!(order(&chunks), [(3, 1), (2, 1), (1, 2)]);
+    // Only one of the right size.
+    assert!(chunks.cheapest(&card, 100, 30, |_, bytes| bytes == 50, |_| false).is_none());
+    rows.iter().for_each(|&(index, chunk, bytes, tick)| chunks.remove(chunk, id(index), bytes, if chunk == 1 { 100 } else { tick }));
+    assert!(chunks.0.is_empty());
+}
+
+/// Whole chunks go until the limit is met and no more, books and memory agree afterwards, and one that is being read stays until it is not.
+#[test]
+fn a_lower_limit_clears_whole_chunks() {
+    const MIB: u64 = 1 << 20;
+    let Some(b) = Bench::new() else { return };
+    let f = &b.port;
+    if clear_row_by_row() || f.books().store.host.allowed() < 128 * MIB {
+        println!("skipped: the cache is off, small, or as before");
+        return;
+    }
+    f.card.snapshot_set_limit(128 * MIB);
+    let keep = |index: u32, bytes: u64, tick: u64| {
+        let block = f.card.snapshot_alloc(bytes).expect("room");
+        let piece = super::super::files_card::HostPiece { level: 0, slice: 0, block, at: 0, bytes, padded: bytes, footprint: Default::default() };
+        let snap = HostSnapshot { pieces: vec![piece], bytes };
+        let place = snap.place().expect("a place").0;
+        f.books().store.host.insert(Name { path: 1, index, first: 0 }, [0u32; 14], snap, tick, &mut Vec::new());
+        place
+    };
+    let agree = || {
+        let books = f.books();
+        let rows: u64 = books.store.host.entries.values().map(|e| e.bytes).sum();
+        assert_eq!((books.store.host.bytes, books.store.host.lru.len()), (rows, books.store.host.entries.len()));
+        assert_eq!(f.card.snapshot_stats().1, rows);
+        let chunks = &books.store.host.chunks.0;
+        assert_eq!((chunks.values().map(|c| c.bytes).sum::<u64>(), chunks.values().map(|c| c.ids.len()).sum::<usize>()), (rows, books.store.host.entries.len()));
+    };
+    // Four chunks of four, the first of each the newest, and one of its own.
+    f.books().store.host.started = Instant::now().checked_sub(Duration::from_secs(20)).expect("a PC that runs for a minute");
+    let places: Vec<u64> = (0..16).map(|n| keep(n, 4 * MIB, if n % 4 == 0 { 20 } else { u64::from(10 - n / 4) })).collect();
+    let alone = keep(16, 9 * MIB, 20);
+    assert!(places.chunks(4).all(|c| c.iter().all(|p| *p == c[0])) && !places.contains(&alone));
+    assert_eq!(f.card.snapshot_stats(), (73 * MIB, 73 * MIB));
+    let left = || {
+        let mut all: Vec<u64> = f.card.snapshot_chunks().into_iter().map(|c| c.0).collect();
+        all.sort_unstable();
+        all
+    };
+    // As it may be: nothing goes.
+    f.card.snapshot_set_limit(73 * MIB);
+    f.clear();
+    assert_eq!(f.card.snapshot_stats().0, 73 * MIB);
+    // A byte less: one chunk goes, the one with the oldest rows, though a new one lies in it.
+    f.card.snapshot_set_limit(73 * MIB - 1);
+    f.clear();
+    assert_eq!(left(), [places[0], places[4], places[8], alone]);
+    assert_eq!(f.books().store.host.entries.len(), 13);
+    agree();
+    // Room for new rows in a full cache: the rows of one chunk go, the one with the least to lose, and the new ones lie in it.
+    f.card.snapshot_set_limit(57 * MIB);
+    assert!(f.card.snapshot_alloc(4 * MIB).is_err());
+    assert!(f.make_room(16 * MIB));
+    assert_eq!((left().len(), f.card.snapshot_stats().0, f.books().store.host.entries.len()), (4, 57 * MIB, 9));
+    assert!((0..4).all(|n| keep(20 + n, 4 * MIB, if n == 0 { 20 } else { 8 }) == places[8]));
+    assert_eq!(f.card.snapshot_stats(), (57 * MIB, 57 * MIB));
+    agree();
+    // The next one is being read: the one behind it goes, and it goes itself when it has been.
+    let name = Name { path: 1, index: 21, first: 0 };
+    let read = f.books().store.host.find(name, &[0u32; 14]).expect("kept");
+    let block = read.pieces[0].block.clone();
+    drop(read);
+    f.card.snapshot_set_limit(41 * MIB);
+    f.clear();
+    assert_eq!(left(), [places[0], places[8], alone]);
+    agree();
+    f.card.snapshot_set_limit(0);
+    f.clear();
+    assert_eq!(left(), [places[8]]);
+    agree();
+    f.clear();
+    assert_eq!(left(), [places[8]]);
+    drop(block);
+    f.clear();
+    assert_eq!((f.books().store.host.entries.len(), f.card.snapshot_stats()), (0, (0, 0)));
+    agree();
     b.quiet();
 }
 
@@ -967,4 +1153,22 @@ fn zero_host_budget_never_allocates_snapshots() {
     assert!(f.books().store.host.entries.is_empty());
     assert_eq!(f.card.snapshot_stats(), (0, 0));
     b.quiet();
+}
+
+#[test]
+fn a_wait_for_the_books_is_told_of() {
+    let books = std::sync::Mutex::new(());
+    let told = || super::slow::sums()[super::On::Books as usize];
+    let held = books.lock().unwrap();
+    std::thread::scope(|s| {
+        let waits = s.spawn(|| {
+            let before = told();
+            drop(super::lock_timed(&books));
+            told() - before
+        });
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        drop(held);
+        // (The thread may have begun late: half of it is enough.)
+        assert!(waits.join().unwrap() >= 30_000_000);
+    });
 }

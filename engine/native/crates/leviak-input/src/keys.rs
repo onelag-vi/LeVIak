@@ -35,6 +35,7 @@ pub(crate) struct Keys([u64; 4]);
 
 impl Keys {
     const EVERY: Self = Self([u64::MAX; 4]);
+    pub(crate) const NONE: Self = Self([0; 4]);
 
     pub(crate) const fn has(self, vk: u8) -> bool {
         self.0[(vk / 64) as usize] >> (vk % 64) & 1 != 0
@@ -195,6 +196,40 @@ impl Asked {
     }
 }
 
+/// The keys the window heard were let go, and when. A key that Windows still calls down long after goes on for the player: a car that keeps turning.
+struct Released {
+    keys: Keys,
+    at: [u32; 256],
+    /// So many times the log said so.
+    told: u32,
+}
+
+impl Released {
+    /// Frames and messages are not in step: so long both may differ.
+    const MS: u32 = 200;
+    const MOST: u32 = 30;
+    const NEW: Self = Self { keys: Keys([0; 4]), at: [0; 256], told: 0 };
+
+    fn up(&mut self, vk: u8, at: u32) {
+        self.keys.insert(vk);
+        self.at[usize::from(vk)] = at;
+    }
+
+    /// The keys that are `down` at `now` though they were let go before, each once.
+    fn still(&mut self, down: Keys, now: u32) -> Keys {
+        let still: Keys = self.keys.and(down).iter().filter(|&vk| now.wrapping_sub(self.at[usize::from(vk)]) as i32 > Self::MS as i32).collect();
+        // (What is up is no longer waited for.)
+        self.keys = self.keys.and(down).without(still);
+        still
+    }
+}
+
+static RELEASED: Mutex<Released> = Mutex::new(Released::NEW);
+
+fn released() -> MutexGuard<'static, Released> {
+    RELEASED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 static ASKED: Mutex<Asked> = Mutex::new(Asked::NEW);
 static LATCH: Mutex<Latch> = Mutex::new(Latch::NEW);
 /// The window lost the focus since the last frame.
@@ -231,6 +266,14 @@ pub(crate) fn down() -> Keys {
 pub(crate) fn frame(down: Keys, keep: Keep) -> Keys {
     // SAFETY: a plain query. After `down` was read, so that no press in it is younger than this.
     let now = unsafe { GetTickCount() };
+    let mut released = released();
+    let still = released.still(down, now);
+    if !still.is_empty() && released.told < Released::MOST {
+        released.told += 1;
+        let keys: Vec<_> = still.iter().map(|vk| format!("{vk:#04x}")).collect();
+        tracing::warn!("input: the window heard that keys were let go, and Windows still says that they are down: {}", keys.join(" "));
+    }
+    drop(released);
     let mut held = latch().frame(down, now, keep);
     if !crate::ways::on("game_keyboard") {
         held = held.and(MOUSE);
@@ -290,13 +333,19 @@ pub(crate) fn window_message(message: u32, wparam: usize, lparam: isize) {
             let vk = key(wparam as u8, lparam);
             if GAME_KEYS.has(vk) {
                 asked().known.insert(vk);
+                released().keys.remove(vk);
                 // Only a key that was up before: one held down repeats itself.
                 if lparam & 1 << 30 == 0 && !crate::held_out() {
                     press(vk);
                 }
             }
         }
+        wm::WM_KEYUP | wm::WM_SYSKEYUP => {
+            // SAFETY: a plain query, on the window's thread.
+            released().up(key(wparam as u8, lparam), unsafe { wm::GetMessageTime() } as u32);
+        }
         wm::WM_KILLFOCUS => {
+            released().keys = Keys::default();
             forget_all();
             UNFOCUSED.store(true, Relaxed);
         }
@@ -345,6 +394,18 @@ mod tests {
     /// Frames every `step` ms from `from`, nothing being down: which of them show W.
     fn frames(latch: &mut Latch, from: u32, step: u32, keep: Keep) -> Vec<bool> {
         (0..6).map(|i| latch.frame(Keys::default(), from + i * step, keep).has(b'W')).collect()
+    }
+
+    #[test]
+    fn a_key_that_stays_down_after_it_was_let_go_is_told_once() {
+        let (a, none) = (keys(b"A"), Keys::default());
+        let mut released = Released::NEW;
+        // Let go, and up in the next frame: nothing to tell, also when it is pressed again later.
+        released.up(b'A', 1000);
+        assert_eq!([released.still(none, 1016), released.still(a, 5000)], [none, none]);
+        // The frame is a little behind the message; then it is not.
+        released.up(b'A', 6000);
+        assert_eq!([6016, 6200, 6201, 6300].map(|now| released.still(a, now)), [none, none, a, none]);
     }
 
     #[test]

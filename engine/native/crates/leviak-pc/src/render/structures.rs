@@ -1,28 +1,19 @@
 //! The recorder's part of [`super::super::rays`]: structures are built, brought up to date, made smaller, and bound.
 use super::super::rays::{self, ALLOW_COMPACTION, ALLOW_UPDATE, Built, Geometry, Inputs, NOWHERE, PACKED_HEAD, Program as Step, SMALL_HEAD, TOP};
-use super::super::records;
+use super::super::{handed, records};
 use super::*;
 use crate::system::pieces;
 
-/// Room for builds to work in, at first. A build that needs more gets it.
-const BENCH: u64 = 32 << 20;
 /// Threads of a group of our programs, and what one thread of the unpacking of triangles does.
 const THREADS: u32 = 64;
 const TRIANGLES_A_THREAD: u32 = 2;
 
 /// Memory of the card's for what lies between the engine's data and a structure: unpacked triangles and corners, the builder's own notes, and
-/// the sizes structures can be made smaller to. What one build wrote there is of no use to the next.
+/// the sizes structures can be made smaller to. What one build wrote there is of no use to the next, so recorders for the graphics queue share one: their
+/// lists run one after the other, and each batch waits for all before it ([`Recorder::finish`]). One for a compute queue has its own.
 pub(super) struct Bench {
-    buffer: ID3D12Resource,
-    va: u64,
-    bytes: u64,
+    of: rays::Bench,
     used: u64,
-}
-
-#[cfg(test)]
-thread_local! {
-    /// What this thread records builds in one buffer for all (tests).
-    pub(super) static TEST_ONE_BENCH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// A structure the engine wants built.
@@ -58,14 +49,27 @@ struct Batch {
 
 struct Build {
     to: u64,
+    /// Where it lies. (`to` may be a name: [`rays::Rays::lies`].)
+    at: u64,
     of: Inputs,
     again: bool,
+    /// The engine does not know of it ([`Recorder::again`]).
+    ours: bool,
     /// Instances, where they are on the card.
     instances: u64,
     geometries: Vec<D3D12_RAYTRACING_GEOMETRY_DESC>,
     notes: u64,
     /// Where on the bench its smaller size goes, and the engine's buffer for that.
-    size: Option<(u64, usize)>,
+    size: Option<(u64, SizeTo)>,
+}
+
+/// Who reads how small a structure can be.
+#[derive(Clone)]
+enum SizeTo {
+    /// The engine: a buffer object of its own.
+    Engine(usize),
+    /// We ([`rays::Rays::asks_small`]): a buffer, and where in it.
+    Us(ID3D12Resource, u64),
 }
 
 /// An address on the card as our programs take one: on 16 bytes, and what is left of it.
@@ -98,9 +102,10 @@ impl Recorder {
     /// As [`Self::build`].
     pub(crate) unsafe fn unpack(&mut self, to: &[u64], records: &[usize]) {
         let known = records.iter().zip(to).filter(|(record, to)| **record != 0 && **to != 0);
+        let rays = &self.shared().rays;
         // SAFETY: the caller's.
         let jobs: Vec<Job> =
-            known.map(|(&record, &to)| Job { of: unsafe { get(record + 0x28) }, to, again: false, size_to: 0, of_file: true }).collect();
+            known.map(|(&record, &to)| Job { of: rays.of_file(unsafe { get(record + 0x28) }), to, again: false, size_to: 0, of_file: true }).collect();
         // SAFETY: the caller's.
         unsafe { self.structures(&jobs) };
     }
@@ -132,7 +137,8 @@ impl Recorder {
                     continue;
                 }
                 debug_assert!(room != 0);
-                list.CopyRaytracingAccelerationStructure(to, from, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_COMPACT);
+                let from_there = r.rays.lies(from).map_or(from, |(at, _)| at);
+                list.CopyRaytracingAccelerationStructure(to, from_there, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_COMPACT);
                 r.rays.made_small(from, to);
                 r.rays.counts.made_small.fetch_add(1, Relaxed);
             }
@@ -142,15 +148,22 @@ impl Recorder {
         }
     }
 
-    /// The structure an entry of a table names. One that was never built is one with nothing in it.
+    /// The structure an entry of a table names, and the one a program gets for it: the same, or one we built since. One that was never built is one with
+    /// nothing in it.
     ///
     /// # Safety
     /// As [`Recorder::begin`].
-    pub(super) unsafe fn structure_of(&mut self, n: usize, i: usize, entry: u32) -> u64 {
+    pub(super) unsafe fn structure_of(&mut self, n: usize, i: usize, entry: u32) -> [u64; 2] {
         let r = self.shared();
         // SAFETY: the caller's.
         match unsafe { self.structure_named(n, i, entry) } {
-            Some(at) if r.rays.at(at).is_some_and(|(_, built)| built.is_some()) => at,
+            Some(at) if r.rays.at(at).is_some_and(|(_, built)| built.is_some()) => match r.rays.reads(at) {
+                Some(shown) => [at, shown],
+                None => {
+                    r.why("a structure of instances from long ago");
+                    [r.rays.nothing; 2]
+                }
+            },
             // (Nothing is shown there, or nobody built it. While a world loads the engine's programs name structures it has memory for and has never
             // had built: there is nothing in them.)
             other => {
@@ -163,7 +176,7 @@ impl Recorder {
                         r.why_of("a structure for rays where none has memory", || format!("{at:#x}"));
                     }
                 }
-                r.rays.nothing
+                [r.rays.nothing; 2]
             }
         }
     }
@@ -189,6 +202,7 @@ impl Recorder {
             }
             self.barriers();
             let r = self.shared();
+            self.move_small();
             let mut batch = Batch::default();
             for job in jobs {
                 if let Err(why) = self.prepare(&mut batch, job) {
@@ -206,6 +220,7 @@ impl Recorder {
                     }
                 }
             }
+            self.again(&mut batch);
             self.finish(&mut batch);
             if listing::rays() {
                 for job in jobs.iter().filter(|j| j.of.kind == TOP) {
@@ -247,11 +262,77 @@ impl Recorder {
         }
     }
 
+    /// Structures of files that were built some frames ago and whose smaller size is known are copied to where they stay.
+    ///
+    /// # Safety
+    /// As [`Recorder::begin`], behind it.
+    unsafe fn move_small(&mut self) {
+        let moves = self.shared().rays.moves(self.number);
+        if moves.is_empty() {
+            return;
+        }
+        let list = self.list();
+        self.mark(clock::STRUCTURES, || "structures for rays".into());
+        self.tracker.memory();
+        self.tracker.emit(&list);
+        let at_once = self.shared().rays.at_once();
+        for (i, (from, to)) in moves.into_iter().enumerate() {
+            // (No more beside each other than builds, where cards are lost in long rows of those.)
+            if at_once.is_some_and(|most| i != 0 && i % most == 0) {
+                rays::barrier(&list);
+            }
+            // SAFETY: the caller's list; a structure built for it by a list that ran, and memory of the size the card said.
+            unsafe { list.CopyRaytracingAccelerationStructure(to, from, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_COMPACT) };
+        }
+        rays::barrier(&list);
+        self.tracker.memory();
+        self.worked = true;
+    }
+
+    /// Structures of instances that programs read, but the engine no longer has built, are built again of what is kept of them: files have moved, and their
+    /// old places wait for these. Programs get the new one once the card is through with it.
+    ///
+    /// # Safety
+    /// As [`Recorder::begin`], behind it.
+    unsafe fn again(&mut self, batch: &mut Batch) {
+        let r = self.shared();
+        let all = &r.rays;
+        let old = all.stale();
+        if !old.is_empty() {
+            // (They may name what this batch builds: a file's name is another file's soon after. None is built beside a structure it names.)
+            // SAFETY: the caller's.
+            unsafe { self.finish(batch) };
+        }
+        for stale in old {
+            let Some(of) = all.kept_of(stale) else { continue };
+            let [bytes, notes, _] = all.sizes(&of, &[]);
+            let descriptions = 64 * u64::from(of.count);
+            // SAFETY: the caller's. (Nothing else is built where this one goes.)
+            if unsafe { self.make_room(batch, notes + 512 + descriptions, 0) }.is_err() {
+                continue;
+            }
+            let Some((kept, to)) = all.again_at(stale, bytes, self.number) else { continue };
+            let instances = self.bench(descriptions);
+            batch.unpacking.push(self.descriptions(&kept.of, all.pool() + kept.place, NOWHERE, instances, true));
+            batch.builds.push(Build { to, at: to, of: kept.of, again: false, ours: true, instances, geometries: Vec::new(), notes: self.bench(notes), size: None });
+        }
+    }
+
+    /// Our program that copies descriptions of instances to `to`, without those of structures nobody built. `place`: where in the pool each one's triangles
+    /// are said to be. `there`: with where each structure lies, for a build, or else with its name.
+    fn descriptions(&self, of: &Inputs, from: u64, place: u32, to: u64, there: bool) -> Run {
+        let all = &self.shared().rays;
+        let (table, [low, high, entries, names]) = all.places();
+        let (from, at) = split(from);
+        let words = vec![of.count, at, place, low, high, entries, if there { names } else { 0 }];
+        Run { step: Step::Instances, words, from: [from, table], to: all.pool(), beside: to, groups: of.count.div_ceil(THREADS) }
+    }
+
     /// The card's address of bytes of the engine's (0: they are nowhere).
     fn on_card(&self, address: u64, len: u64) -> u64 {
         let space = &self.shared().space;
         let address = space.title_address(address);
-        if address != 0 && !space.backed(address, len) && pieces::around(address as usize).is_none() {
+        if address != 0 && (!space.backed(address, len) || space.is_copy(address, len)) && pieces::around(address as usize).is_none() {
             // (Streamed memory, and its buffer is gone: see [`Space::copy_for_now`](super::super::space::Space::copy_for_now).)
             if let Err(why) = space.copy_for_now(address, len) {
                 self.shared().why_of("a ray structure's input is gone", || why.clone());
@@ -268,8 +349,8 @@ impl Recorder {
         let b = self.bench.as_mut().expect("a bench");
         let at = b.used;
         b.used = (at + bytes).next_multiple_of(256);
-        debug_assert!(b.used <= b.bytes);
-        b.va + at
+        debug_assert!(b.used <= b.of.bytes);
+        b.of.va + at
     }
 
     /// Adds a job to those that can run beside each other. What is in the way of it runs first.
@@ -277,11 +358,17 @@ impl Recorder {
         let r = self.shared();
         let all = &r.rays;
         let (room, before) = all.at(job.to).ok_or("a structure without memory of ours")?;
+        if job.of_file && all.gets_small(job.to) {
+            return Err("a structure of a file that is there already".into());
+        }
         let top = job.of.kind == TOP;
         // SAFETY: the caller's: geometry the engine has described.
         let geometries = unsafe { job.of.geometries() };
         let sum = job.of.sum(&geometries);
-        let again = job.again && before.is_some_and(|b| b.sum == sum && b.flags & ALLOW_UPDATE != 0 && all.may_be_updated(top, b.flags, job.of.wanted()));
+        let again = job.again
+            && before.is_some_and(|b| {
+                b.sum == sum && b.flags & ALLOW_UPDATE != 0 && all.may_be_updated(top, b.flags, job.of.wanted()) && !rays::instead_of_update(rays::anew(), top, b.small)
+            });
         // (Asked now: what the engine was told once may have been for fewer instances.)
         let sizes = all.sizes(&job.of, &geometries);
         if !again && sizes[0] > room {
@@ -318,11 +405,12 @@ impl Recorder {
         let needs = notes + 512 + descriptions + geometries.iter().map(|g| g.unpacked().iter().sum::<u64>()).sum::<u64>();
         // SAFETY: the caller's.
         unsafe { self.make_room(batch, needs, job.to) }?;
-        let mut build = Build { to: job.to, of: job.of, again, instances, geometries: Vec::with_capacity(geometries.len()), notes: 0, size: None };
+        let mut build = Build { to: job.to, at: all.lies(job.to).map_or(job.to, |(at, _)| at), of: job.of, again, ours: false, instances, geometries: Vec::with_capacity(geometries.len()), notes: 0, size: None };
         let triangles: u32 = geometries.iter().map(Geometry::triangles).sum();
         let kept = if top { 4 * u64::from(job.of.count) } else { 4 * (geometries.len() as u64 + 2) + 36 * u64::from(triangles) };
         let is = Built { flags: job.of.wanted(), sum, small: again && before.is_some_and(|b| b.small) };
-        let place = all.built(job.to, is, kept, top);
+        let descriptions_kept = all.keeps(&job.of);
+        let place = all.built(job.to, is, kept, top.then_some((self.number, descriptions_kept)));
 
         let mut first = 0;
         for (i, (g, &[mut numbers_at, mut corners_at])) in geometries.iter().zip(&places).enumerate() {
@@ -374,16 +462,19 @@ impl Recorder {
             first += g.triangles();
         }
         if top && job.of.count != 0 {
-            let (table, [low, high, entries]) = all.places();
-            let (from, at) = split(instances);
-            let words = vec![job.of.count, at, place, low, high, entries];
-            let beside = self.bench(descriptions);
-            build.instances = beside;
-            batch.unpacking.push(Run { step: Step::Instances, words, from: [from, table], to: all.pool(), beside, groups: job.of.count.div_ceil(THREADS) });
+            build.instances = self.bench(descriptions);
+            batch.unpacking.push(self.descriptions(&job.of, instances, place, build.instances, true));
+            if let Some(kept) = descriptions_kept {
+                batch.unpacking.push(self.descriptions(&job.of, instances, NOWHERE, all.pool() + kept.place, false));
+            }
         }
         build.notes = self.bench(notes);
         if job.size_to != 0 {
-            build.size = Some((self.bench(8), job.size_to));
+            build.size = Some((self.bench(8), SizeTo::Engine(job.size_to)));
+        } else if job.of_file
+            && let Some((buffer, to)) = all.asks_small(job.to, self.number)
+        {
+            build.size = Some((self.bench(8), SizeTo::Us(buffer, to)));
         }
         batch.builds.push(build);
 
@@ -434,57 +525,25 @@ impl Recorder {
         (space.room(space.title_address(address)) + u64::from(at)).min(0xffff_fff0) as u32 & !3
     }
 
-    /// All who record builds work in the same buffer: where there is only the one queue. (`LEVIAK_PC_RENDER_ONE_BENCH=0`: each in its own.)
-    fn one_bench(&self) -> bool {
-        #[cfg(test)]
-        if TEST_ONE_BENCH.get() {
-            return true;
-        }
-        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        !self.compute_queue && *ON.get_or_init(|| crate::engine::threads::one_queue() && super::super::switch("LEVIAK_PC_RENDER_ONE_BENCH", true))
-    }
-
     /// Sees to it that the bench has room for a build. (`to`: what is built there twice is built one after the other.)
     unsafe fn make_room(&mut self, batch: &mut Batch, bytes: u64, to: u64) -> Result<(), String> {
-        let full = self.bench.as_ref().is_none_or(|b| b.used + bytes > b.bytes);
+        let full = self.bench.as_ref().is_none_or(|b| b.used + bytes > b.of.bytes);
         if full || batch.builds.iter().any(|b| b.to == to) {
             // SAFETY: the caller's.
             unsafe { self.finish(batch) };
         }
-        if self.one_bench() {
-            // (With nothing in it since the last barrier: another, larger one may take its place.)
-            if self.bench.as_ref().is_none_or(|b| b.used == 0) {
-                let r = self.shared();
-                let (buffer, bytes) = r.rays.bench(&r.device, bytes)?;
-                // SAFETY: a plain query.
-                let va = unsafe { buffer.GetGPUVirtualAddress() };
-                if self.bench.as_ref().is_none_or(|b| b.va != va)
-                    && let Some(old) = self.bench.replace(Bench { buffer, va, bytes, used: 0 })
-                {
-                    r.rays.no_longer(old.buffer);
-                }
-            }
-        } else if self.bench.as_ref().is_none_or(|b| bytes > b.bytes) {
+        if self.bench.as_ref().is_none_or(|b| bytes > b.of.bytes) {
             let r = self.shared();
-            let bytes = bytes.next_power_of_two().max(BENCH);
-            let buffer = rays::own_buffer(&r.device, bytes)?;
-            // SAFETY: a plain query.
-            let va = unsafe { buffer.GetGPUVirtualAddress() };
-            let counts = &r.rays.counts;
-            counts.bench_bytes.fetch_add(bytes, Relaxed);
-            if let Some(old) = self.bench.replace(Bench { buffer, va, bytes, used: 0 }) {
-                counts.bench_bytes.fetch_sub(old.bytes, Relaxed);
-                r.rays.no_longer(old.buffer);
-            } else {
-                counts.benches.fetch_add(1, Relaxed);
-            }
+            let own = self.bench.as_ref().map(|b| b.of.clone());
+            let of = if self.compute_queue { r.rays.larger_bench(own, bytes, vec![handed::of(self.number)]) } else { r.rays.bench(bytes, self.number) }?;
+            self.bench = Some(Bench { of, used: 0 });
         }
         Ok(())
     }
 
     /// Records everything of a batch.
     unsafe fn finish(&mut self, batch: &mut Batch) {
-        let batch = std::mem::take(batch);
+        let mut batch = std::mem::take(batch);
         if let Some(b) = &mut self.bench {
             b.used = 0;
         }
@@ -519,6 +578,9 @@ impl Recorder {
                 self.sets[1] = Set::default();
             }
             if !batch.unpacking.is_empty() {
+                // (One geometry's triangles and corners after the other's, another program for nearly every run. None waits for another, and each writes
+                // a place of its own.)
+                batch.unpacking.sort_by_key(|r| r.step as u8);
                 run(&batch.unpacking);
                 rays::barrier(&list);
                 r.rays.counts.unpacked.fetch_add(batch.unpacking.iter().filter(|r| r.step != Step::Instances).count() as u64, Relaxed);
@@ -536,29 +598,36 @@ impl Recorder {
                 let flags = if b.again { r.rays.again(b.of.wanted()) } else { b.of.wanted() };
                 let count = if b.of.kind == TOP { b.of.count } else { b.geometries.len() as u32 };
                 let desc = D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC {
-                    DestAccelerationStructureData: b.to,
+                    DestAccelerationStructureData: b.at,
                     Inputs: rays::inputs(b.of.kind, flags, count, b.instances, &b.geometries),
-                    SourceAccelerationStructureData: if b.again { b.to } else { 0 },
+                    SourceAccelerationStructureData: if b.again { b.at } else { 0 },
                     ScratchAccelerationStructureData: b.notes,
                 };
-                let size = b.size.map(|(at, _)| D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC {
+                let size = b.size.as_ref().map(|&(at, _)| D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC {
                     DestBuffer: at,
                     InfoType: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_COMPACTED_SIZE,
                 });
                 list.BuildRaytracingAccelerationStructure(&desc, size.as_ref().map(std::slice::from_ref));
             }
             rays::barrier(&list);
-            // Whether something reads the bench behind that barrier.
-            let mut read = false;
-            for b in batch.builds.iter().filter(|b| b.of.kind == TOP) {
+            for b in batch.builds.iter().filter(|b| b.of.kind == TOP && !b.ours) {
                 if self.take_instances(&list, b.to, b.instances, b.of.count) {
                     self.state = 0;
                     self.sets[1] = Set::default();
-                    read = true;
                 }
             }
             // The engine's processor reads the sizes some frames from now. Until then they say nothing.
-            for (at, object) in batch.builds.iter().filter_map(|b| b.size) {
+            let mut copied = false;
+            for (at, reader) in batch.builds.iter().filter_map(|b| b.size.clone()) {
+                let object = match (reader, &self.bench) {
+                    (SizeTo::Engine(object), _) => object,
+                    (SizeTo::Us(buffer, to), Some(bench)) => {
+                        list.CopyBufferRegion(&buffer, to, &bench.of.buffer, at - bench.of.va, 8);
+                        copied = true;
+                        continue;
+                    }
+                    (SizeTo::Us(..), None) => continue,
+                };
                 let address = r.space.title_address(self.arguments_in(object, 0));
                 self.reach("a ray structure's size", address, 8);
                 if let Some(p) = r.space.pointer(address) {
@@ -568,11 +637,10 @@ impl Recorder {
                     r.why("a structure's smaller size has nowhere to go");
                     continue;
                 };
-                list.CopyBufferRegion(buffer, to, &bench.buffer, at - bench.va, 8);
-                read = true;
+                list.CopyBufferRegion(buffer, to, &bench.of.buffer, at - bench.of.va, 8);
+                copied = true;
             }
-            // (The next batch may be another recorder's, which works in the same buffer.)
-            if read {
+            if copied {
                 rays::barrier(&list);
             }
         }

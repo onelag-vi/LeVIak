@@ -147,6 +147,16 @@ pub mod leviak_pad {
         crate::config::Config::parse(text).1.len()
     }
 
+    /// The code of a name in the file, F13 to F24 and the wheel included.
+    pub fn key_code(name: &str) -> Option<u16> {
+        crate::config::key_code(name)
+    }
+
+    /// The file's name for a key (`vk0x..`: it has none).
+    pub fn key_name(code: u16) -> alloc::string::String {
+        crate::config::key_name(code)
+    }
+
     /// The map is open and drawn.
     pub fn map_open() -> bool {
         crate::worldmap::open(host::sys::now_ms(), 300)
@@ -690,6 +700,7 @@ mod game {
         last: BTreeMap<usize, f32>,
         /// A screen of the game's own, and a dialog of its, over the game.
         screen: [bool; 2],
+        pauses: [bool; 3],
         state: &'static str,
         kind: u8,
         installed: hooks::Installed,
@@ -1202,10 +1213,13 @@ mod game {
     ];
 
     /// The door / safe keypad's buttons: hidden mappings on one D-pad direction each, made when a
-    /// keypad opens (binding ids as above). They go to W / S / A / D instead of the arrows: the
-    /// player can't walk while a keypad is open, and Space presses the digit. Its left (0x2014A)
-    /// would otherwise go with the other D-pad-left-only mappings to the radio menu's key (F15).
-    const KEYPAD_BY_BINDING: [(u32, u16); 4] = [(0x201F6, 0x57), (0x2010E, 0x53), (0x2014A, 0x41), (0x20269, 0x44)];
+    /// keypad opens (binding ids as above). They go to the walk keys (`Config::walk_keys`, as the
+    /// stick prompts do: W / S / A / D, or Z / S / Q / D where the player walks with those) instead
+    /// of the arrows: the player can't walk while a keypad is open, and Space presses the digit.
+    /// Its left (0x2014A) would otherwise go with the other D-pad-left-only mappings to the radio
+    /// menu's key (F15).
+    /// Each entry: binding id, walk direction (up, down, left, right), key when none is bound.
+    const KEYPAD_BY_BINDING: [(u32, usize, u16); 4] = [(0x201F6, 0, 0x57), (0x2010E, 1, 0x53), (0x2014A, 2, 0x41), (0x20269, 3, 0x44)];
 
     /// (Leviak: the hidden mappings have the key their action has now: the phone's hold, the radar's, the wheel's. The player can put those on other
     /// keys while the game runs. The lists are rewritten in place, as for another device.)
@@ -1301,7 +1315,10 @@ mod game {
                         // by-source rules below.
                         let belongs = HIDDEN_BY_BINDING.iter().find(|&&(b, _)| b == binding).map(|&(_, a)| a);
                         let by_binding = belongs.and_then(key_of);
-                        let keypad = KEYPAD_BY_BINDING.iter().find(|&&(b, _)| b == binding).map(|&(_, vk)| vk);
+                        let keypad = KEYPAD_BY_BINDING
+                            .iter()
+                            .find(|&&(b, ..)| b == binding)
+                            .map(|&(_, way, vk)| k.cfg.walk_keys()[way].unwrap_or(vk));
                         let (tag, key) = if by_binding.is_some() {
                             ("DPADMAP", by_binding)
                         } else if keypad.is_some() {
@@ -2105,7 +2122,8 @@ mod game {
         }
         k.device.mouse_stays_out = runtime::mouse_stays_out();
         let switched = if auto && auto_ok {
-            k.device.step(now, keys_down, moved, pad_seen && focus.is_some() || host_presses)
+            let pad = crate::device::pad_counts(pad_seen, focus.is_some(), host::leviak::pads_behind_windows());
+            k.device.step(now, keys_down, moved, pad || host_presses)
         } else {
             k.device.reset()
         };
@@ -2163,6 +2181,13 @@ mod game {
             k.log.line(&alloc::format!("SCREEN over the game: its own {}, a dialog {}", screen[0], screen[1]));
         }
         k.screen = screen;
+        // Which of the pause marks stand while the player still has the pad: the saved games opened from the pause menu set neither mark of
+        // [`crate::menu::screen_flags`], and photo mode pauses as well.
+        let pauses = if own_pad { crate::menu::pause_flags(base) } else { [false; 3] };
+        if pauses != k.pauses {
+            k.log.line(&alloc::format!("PAUSE marks with the player's own pad: user {}, menu {}, system {}", pauses[0], pauses[1], pauses[2]));
+        }
+        k.pauses = pauses;
         // The trigger pressure note, once per load into the world.
         // SAFETY: as above.
         let world = unsafe { !((base + LOCAL_PLAYER) as *const *const u8).read().is_null() };
@@ -2243,6 +2268,9 @@ mod game {
                 crate::worldmap::zoom(if k.cfg.map_wheel_invert { -notches } else { notches });
             }
             let button = held.contains(&0x01);
+            if focus.is_some() && !button && crate::worldmap::picks_from_list(host::os::async_key_down, k.map_pan_keys) {
+                crate::worldmap::reset_cursor();
+            }
             if button && !k.map_button {
                 k.map_moved = 0;
                 k.map_dragging = false;
@@ -2551,6 +2579,7 @@ mod game {
             None
         };
         hooks::learn::set_tracking(hooks::learn::FISHING_READS, k.fishing_active);
+        crate::fishing::LINE_OUT.store(k.fishing_active, core::sync::atomic::Ordering::Relaxed);
         if !k.fishing_active {
             k.fishing_wheel = crate::fishing::FishingWheel::default();
             k.fishing_phase = crate::fishing::FishingPhase::default();
@@ -3057,6 +3086,7 @@ mod game {
         }
         let pressure_key = pressure_live
             && k.cfg.pressure_key.is_some_and(|p| held.contains(&p) || (focus.is_some() && crate::confine::key_down(p)));
+        let pressure_key = k.pressure_toggle.fresh(pressure_key, pressure_live);
         let (pressure_dx, pressure_dy) = if pressure_live && (pressure_key || k.pressure_toggle.latched) {
             camera::NATIVE_ON.store(false, Ordering::Release);
             camera::take()
@@ -4121,6 +4151,7 @@ mod game {
                 wheel_next: 0,
                 last: BTreeMap::new(),
                 screen: [false; 2],
+                pauses: [false; 3],
                 state: "",
                 kind: 0,
                 installed,
@@ -4383,6 +4414,11 @@ mod game {
         pub fn pool_near() -> bool {
             let seen = crate::hooks::POOL_FRAME.load(Ordering::Relaxed);
             seen != 0 && crate::hooks::learn::frame().wrapping_sub(seen) <= 120
+        }
+
+        /// Whether a fishing line is out: the wheel turns the reel then, not the mouse.
+        pub fn fishing() -> bool {
+            crate::fishing::LINE_OUT.load(Ordering::Relaxed)
         }
 
         /// Starts the controls once (from a game thread, after the game's start-up code ran).

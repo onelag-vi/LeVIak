@@ -255,8 +255,43 @@ fn unpacked_at(helps: bool, lane: usize, waited: Duration) -> THREAD_PRIORITY {
     if helps && lane != URGENT && waited < LATE { THREAD_PRIORITY_BELOW_NORMAL } else { THREAD_PRIORITY_NORMAL }
 }
 
+/// So many threads unpack at once, if there is a limit (`LEVIAK_PC_UNPACK_AT_ONCE`, a test): they take a processor each from the game's own.
+struct Turns {
+    free: Mutex<usize>,
+    back: Condvar,
+}
+
+impl Turns {
+    /// Nobody waits longer than this for a turn: then one more unpacks than there should.
+    const PATIENCE: Duration = Duration::from_millis(50);
+
+    fn new(at_once: usize) -> Turns {
+        Turns { free: Mutex::new(at_once), back: Condvar::new() }
+    }
+
+    /// `None`: it had to wait too long, and goes without.
+    fn one(&self) -> Option<Turn<'_>> {
+        let (mut free, late) = self.back.wait_timeout_while(lock(&self.free), Self::PATIENCE, |free| *free == 0).unwrap_or_else(|e| e.into_inner());
+        if late.timed_out() && *free == 0 {
+            return None;
+        }
+        *free -= 1;
+        Some(Turn(self))
+    }
+}
+
+struct Turn<'a>(&'a Turns);
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *lock(&self.0.free) += 1;
+        self.0.back.notify_one();
+    }
+}
+
 /// The threads and what they have to do.
 struct Reads {
+    turns: Option<Turns>,
     lanes: Mutex<Lanes>,
     more: Condvar,
     /// Tells the helpers that at least `help_from` reads wait.
@@ -339,6 +374,7 @@ impl Reads {
     fn new(threads: usize, store: Option<Store>) -> Reads {
         let tables = Tables::builtin().inspect_err(|why| tracing::error!("files: no packed texture can be read: {why:?}")).ok();
         Reads {
+            turns: None,
             lanes: Mutex::default(),
             more: Condvar::new(),
             help: Condvar::new(),
@@ -546,6 +582,7 @@ impl Reads {
                 &*packed
             }
         };
+        let turn = self.turns.as_ref().and_then(Turns::one);
         let began = Instant::now();
         if let Some(at) = *unpacks_at {
             stand(at);
@@ -565,6 +602,7 @@ impl Reads {
         if unpacks_at.is_some() {
             stand(READS_AT);
         }
+        drop(turn);
         let n = n?;
         self.counts.unpacking.fetch_add(began.elapsed().as_micros() as u64, Relaxed);
         if let Some((store, key, file)) = key {
@@ -695,7 +733,11 @@ fn helpers(threads: usize) -> usize {
 /// wait at once while hundreds of reads do (a player's log, 6 cores: 3 threads busy nearly all the time, the longest wait 1.5 s).
 pub(super) fn install(threads: usize, store: Option<Store>) -> Result<(), String> {
     let threads = threads.max(1);
-    if READS.set(Reads::new(threads, store)).is_err() {
+    let at_once = std::env::var("LEVIAK_PC_UNPACK_AT_ONCE").ok().and_then(|n| n.trim().parse().ok()).filter(|&n: &usize| n > 0);
+    if let Some(n) = at_once {
+        tracing::info!("files: {n} threads unpack at once, no more (LEVIAK_PC_UNPACK_AT_ONCE)");
+    }
+    if READS.set(Reads { turns: at_once.map(Turns::new), ..Reads::new(threads, store) }).is_err() {
         return Err("the threads that read are there already".into());
     }
     for i in 0..threads + helpers(threads) {

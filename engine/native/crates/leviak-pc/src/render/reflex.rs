@@ -3,14 +3,15 @@
 //! The driver holds the engine's thread at the start of a tick of the game until the card can take the frame that tick makes, so what the player
 //! does is read as late as it can be. For that it is called there, and it is told where a frame's simulation, its lists and its present begin and end,
 //! each time with the frame's number. While we make pictures between the engine's, the driver takes each present for a frame and never holds a tick: how long
-//! one waits is our own reckoning then ([`lead`]). The number is given at the tick and goes along with the frame:
+//! one waits is our own reckoning then ([`lead`]), and beside parallel compute it always is ([`always`]). The number is given at the tick and goes along with the frame:
 //!
 //! * the tick's thread turns the frame heaps once the frame is built ([`frame_built`]);
 //! * the engine's thread that draws takes it from there as it begins ([`posting`]), and puts it into a queue;
 //! * the thread that feeds the card takes the oldest as its frame begins ([`submit_begin`]), and the present after that carries it.
 //!
 //! A frame no tick built (the loading screen) gets a number of its own. The driver is not loaded before the mode is on, and on a card that is not
-//! NVIDIA's nothing happens but one line in the log. From Darner's `reflex.rs` (GPL-3.0-or-later).
+//! NVIDIA's nothing happens but one line in the log, unless the player chose something else that holds ticks here ([`low_latency`]). From Darner's
+//! `reflex.rs` (GPL-3.0-or-later).
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering::*};
@@ -23,6 +24,7 @@ use windows::core::Interface;
 
 use super::driver_profile::{Driver, NVIDIA};
 use super::lead;
+use super::low_latency;
 use super::streamline;
 use super::xess::Latency;
 
@@ -94,6 +96,8 @@ enum Way {
     Streamline,
     /// Intel's library, while XeSS makes the pictures between the engine's.
     Intel(Arc<Latency>),
+    /// What the player chose for a card that is not NVIDIA's.
+    Chosen,
 }
 
 /// The mode was given by way of Streamline.
@@ -134,12 +138,12 @@ pub(super) fn by_intel(latency: Option<&Arc<Latency>>) {
 fn forget() {
     BUILT.store(0, Relaxed);
     FRAME.store(0, Relaxed);
-    *submitting() = Submitting::new();
+    submitting().forget();
 }
 
 /// Whether anybody is told of the frames.
 fn counts() -> bool {
-    ACTIVE.load(Relaxed) || RESTS.load(Relaxed)
+    ACTIVE.load(Relaxed) || RESTS.load(Relaxed) || low_latency::runs()
 }
 
 /// What the setting says: 0 off, 1 on, 2 on with the card at its highest clock; none: on. Any thread, any time: the engine's next thread that comes by
@@ -164,9 +168,23 @@ pub(super) fn generates(ours: bool) {
     GENERATES.store(ours, Relaxed);
 }
 
+/// Beside the title's async compute ticks wait by our own reckoning whoever makes pictures between the engine's, or nobody. With the driver's or
+/// Streamline's wait it makes frames shorter, but mostly takes longer from a tick until the card is through (`docs/PC_RENDER.md`, "Reflex").
+fn always() -> bool {
+    crate::engine::threads::parallel_compute()
+}
+
+/// The driver behind Streamline was told to hold nobody, and does.
+static HOLDS_NOBODY: AtomicBool = AtomicBool::new(false);
+
 /// Whether ticks wait by our own reckoning.
 pub(super) fn ours() -> bool {
-    ACTIVE.load(Relaxed) && !BY_STREAMLINE.load(Relaxed) && GIVEN.load(Relaxed) & OURS != 0
+    ACTIVE.load(Relaxed) && leads(GIVEN.load(Relaxed), BY_STREAMLINE.load(Relaxed), HOLDS_NOBODY.load(Relaxed))
+}
+
+/// The same, for a mode that is on. Behind Streamline only once the driver there holds nobody: else a tick would wait twice.
+fn leads(given: u8, by_streamline: bool, holds_nobody: bool) -> bool {
+    given & OURS != 0 && (!by_streamline || holds_nobody)
 }
 
 fn mode(value: Option<f64>) -> u8 {
@@ -188,9 +206,25 @@ fn meant(wanted: u8, needed: bool) -> u8 {
     if needed { wanted.max(ON) } else { wanted }
 }
 
-/// A mode that is on, and who sees to the wait.
-fn waited(mode: u8, generates: bool) -> u8 {
-    if mode != OFF && generates { mode | OURS } else { mode }
+/// Whether `LEVIAK_REFLEX_LEAD=1` opts in to our own lead-based wait (`lead.rs`) for Reflex `On` without frame generation (off by default).
+pub(super) fn lead_always() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("LEVIAK_REFLEX_LEAD")
+            .ok()
+            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "on"))
+    })
+}
+
+/// A mode that is on, and who sees to the wait. While generating frames, both `On` and `On + Boost` use our wait; when opted in via
+/// `LEVIAK_REFLEX_LEAD=1` without frame generation, only `On` uses our wait so `On + Boost` keeps the driver's clock boost.
+fn waited(mode: u8, generates: bool, lead_on: bool) -> u8 {
+    let ours = match mode {
+        ON => generates || lead_on,
+        BOOST => generates,
+        _ => false,
+    };
+    if ours { mode | OURS } else { mode }
 }
 
 /// Whether the driver is asked for the card's highest clock. Not beside our own wait: asked for it with the low latency mode off, it held pictures back
@@ -200,7 +234,11 @@ fn boosted(mode: u8, ours: bool) -> bool {
 }
 
 fn api() -> Option<Way> {
-    let wanted = if RESTS.load(Relaxed) { OFF } else { waited(meant(WANTED.load(Relaxed), streamline::needs_reflex()), GENERATES.load(Relaxed)) };
+    let wanted = if RESTS.load(Relaxed) {
+        OFF
+    } else {
+        waited(meant(WANTED.load(Relaxed), streamline::needs_reflex()), GENERATES.load(Relaxed) || always(), lead_always())
+    };
     if GIVEN.load(Acquire) != wanted {
         give(wanted);
     }
@@ -208,7 +246,7 @@ fn api() -> Option<Way> {
         return INTELS.lock().unwrap_or_else(PoisonError::into_inner).clone().map(Way::Intel);
     }
     if !ACTIVE.load(Relaxed) {
-        return None;
+        return low_latency::runs().then_some(Way::Chosen);
     }
     if BY_STREAMLINE.load(Relaxed) { Some(Way::Streamline) } else { Some(Way::Driver(API.get()?.as_ref().ok()?)) }
 }
@@ -234,7 +272,9 @@ fn give(wanted: u8) {
             let answer = streamline::reflex_set(wanted.into());
             let raised = if wanted > WANTED.load(Relaxed) { " (its generated pictures need it, so it is on although the setting says off)" } else { "" };
             tracing::info!("Reflex by Streamline: low latency mode {}{raised}, answer {answer}", ["off", "on", "on, with boost"][usize::from(wanted.min(BOOST))]);
-            on && answer == 0
+            let on = on && answer == 0;
+            HOLDS_NOBODY.store(on && ours && always() && holds_nobody(wanted == BOOST), Relaxed);
+            on
         }
         None => false,
         Some(Err(why)) => {
@@ -276,6 +316,22 @@ fn give(wanted: u8) {
     lead::anew();
     ACTIVE.store(active, Relaxed);
     GIVEN.store(given, Release);
+}
+
+/// Streamline has the mode on, without which it generates nothing; the driver behind it is told to hold nobody, since we do. Its sleep then ends at once.
+/// (`boost` rests as long, see [`boosted`].) `false`: it does not, and Streamline's sleep stays the one that waits.
+#[cold]
+fn holds_nobody(boost: bool) -> bool {
+    let Ok(api) = API.get_or_init(load).as_ref().inspect_err(|why| tracing::warn!("Reflex: the wait stays Streamline's: {why}")) else { return false };
+    let mut mode = SleepMode { version: version::<SleepMode>(), low_latency: 0, boost: 0, least_us: 0, markers: 1, least_queue_time: 0, rest: [0; 30] };
+    // SAFETY: the renderer's device, and a structure of the version it names.
+    let answer = unsafe { (api.set_sleep_mode)(api.device as *mut c_void, &mut mode) };
+    if answer == 0 {
+        tracing::info!("Reflex: the wait is ours, and the driver holds nobody behind Streamline{}", if boost { "; boost rests as long" } else { "" });
+    } else {
+        tracing::warn!("Reflex: the wait stays Streamline's: the driver refuses to hold nobody: {answer}");
+    }
+    answer == 0
 }
 
 fn load() -> Result<Api, String> {
@@ -346,6 +402,13 @@ impl Submitting {
         }
     }
 
+    /// Their numbers mean nothing any more, but the frames on their way keep their places. Else the next that begins would take the number of the one behind it,
+    /// and so would each after it for as long as one always waits, as at a limit of frames: its tick would seem to have begun a frame later than it did.
+    fn forget(&mut self) {
+        self.posted.iter_mut().for_each(|place| *place = (number(), false));
+        self.current = None;
+    }
+
     fn begin(&mut self) -> u64 {
         let next = self.posted.pop_front().unwrap_or_else(|| (number(), false));
         self.current = Some(next);
@@ -382,13 +445,19 @@ fn lately(before: u64, slept: u64) -> u64 {
 /// So many milliseconds each frame waits lately before it begins, while the mode is on. That is where the processor waits for the card then: a
 /// frame that has begun finds the card free. (With a limit of frames a second it waits for that too.)
 pub(crate) fn holds() -> Option<f32> {
-    ACTIVE.load(Relaxed).then(|| LATELY.load(Relaxed) as f32 / 1000.0)
+    (ACTIVE.load(Relaxed) || low_latency::name().is_some()).then(|| LATELY.load(Relaxed) as f32 / 1000.0)
+}
+
+/// Who does, by name.
+pub(crate) fn holder() -> &'static str {
+    low_latency::name().unwrap_or("Reflex")
 }
 
 fn mark(way: &Way, frame: u64, kind: Kind) {
     let answer = match way {
         Way::Streamline => streamline::mark(frame, kind as u32),
         Way::Intel(latency) => latency.mark(frame, kind as u32),
+        Way::Chosen => 0,
         Way::Driver(api) => {
             let mut marker = Marker { version: version::<Marker>(), frame, kind: kind as u32, rest: [0; 8] };
             // SAFETY: the renderer's device, and a structure of the version it names.
@@ -399,16 +468,31 @@ fn mark(way: &Way, frame: u64, kind: Kind) {
 }
 
 fn tick_begins() {
+    let xess = RESTS.load(Relaxed).then(super::xess::sleeps);
+    if low_latency::settle(ACTIVE.load(Relaxed), xess, GENERATES.load(Relaxed)) {
+        forget();
+    }
     let Some(way) = api() else { return };
     let began = Instant::now();
     let (answer, frame) = match &way {
         Way::Intel(latency) => {
             let frame = number();
-            (latency.sleep(frame), frame)
+            let answer = latency.sleep(frame);
+            // (Only where that one was asked not to wait.)
+            low_latency::waits(frame);
+            (answer, frame)
+        }
+        Way::Chosen => {
+            let frame = number();
+            low_latency::waits(frame);
+            (0, frame)
         }
         // (Its sleep is told which frame it is for.)
         Way::Streamline => {
             let frame = number();
+            if ours() {
+                lead::waits(frame);
+            }
             (streamline::reflex_sleep(frame), frame)
         }
         Way::Driver(_) if ours() => {
@@ -424,6 +508,9 @@ fn tick_begins() {
     COUNTS[1].fetch_add(slept, Relaxed);
     COUNTS[2].fetch_max(slept, Relaxed);
     LATELY.store(lately(LATELY.load(Relaxed), slept), Relaxed);
+    if low_latency::runs() {
+        low_latency::held(slept);
+    }
     COUNTS[5].fetch_add((answer != 0).into(), Relaxed);
     TICK.store(frame, Relaxed);
     lead::begins(frame);
@@ -457,16 +544,19 @@ pub(super) fn frame_built() {
 
 /// The thread that feeds the card begins a frame.
 pub(super) fn submit_begin() {
-    let Some(api) = api() else { return };
+    let api = api();
+    // (It leaves its place whether anybody is told or not: see [`posting`].)
     let (frame, ticked) = {
         let mut s = submitting();
         (s.begin(), s.current.is_some_and(|(_, ticked)| ticked))
     };
+    let Some(api) = api else { return };
     FRAME.store(frame, Relaxed);
     if !ticked {
         untold(&api, frame);
     }
     mark(&api, frame, Kind::SubmitStart);
+    low_latency::feeds(frame);
 }
 
 /// The number the next present will have, for who is told of its frame before it (0: nobody is told of any).
@@ -486,6 +576,7 @@ pub(super) fn present_begin() -> u64 {
     let (frame, ticked) = submitting().present();
     FRAME.store(frame, Relaxed);
     COUNTS[if ticked { 3 } else { 4 }].fetch_add(1, Relaxed);
+    low_latency::fed(frame, GENERATES.load(Relaxed));
     mark(&api, frame, Kind::SubmitEnd);
     mark(&api, frame, Kind::PresentStart);
     frame
@@ -500,8 +591,8 @@ pub(super) fn present_end(frame: u64) {
 /// What was counted since the last line; none while the mode is off.
 pub(super) fn line() -> Option<String> {
     let [sleeps, slept, longest, ticked, own, refused] = COUNTS.each_ref().map(|c| c.swap(0, Relaxed));
-    counts().then(|| {
-        let who = if RESTS.load(Relaxed) { "XeLL" } else { "Reflex" };
+    (counts() && !low_latency::looks()).then(|| {
+        let who = if low_latency::runs() { holder() } else if RESTS.load(Relaxed) { "XeLL" } else { "Reflex" };
         let each = slept as f64 / 1000.0 / sleeps.max(1) as f64;
         format!(
             "{who}: {sleeps} sleeps before a tick, {each:.1} ms each, the longest {:.1} ms; {ticked} presents with a tick's number, {own} with one of their own; {refused} calls refused",
@@ -532,8 +623,11 @@ extern "system" fn posting(token: u64) -> u64 {
     let original: extern "system" fn(u64) -> u64 = unsafe { std::mem::transmute(POSTING.load(Acquire)) };
     super::upscaler::frame_begins();
     let built = BUILT.swap(0, Relaxed);
-    if token == 0 && counts() {
-        lead::drawn(built);
+    if token == 0 {
+        if counts() {
+            lead::drawn(built);
+        }
+        // (Also while nobody counts: whoever begins to finds the frames that are on their way then in their places.)
         submitting().post(built);
     }
     original(token)
@@ -562,12 +656,29 @@ pub unsafe fn install(base: usize, hooks: &'static Hooks) {
 /// A tick as the engine has them, whose frame begins to be drawn if `drawn`.
 #[cfg(test)]
 pub(super) fn a_tick(drawn: bool) {
+    a_tick_posts(drawn, || {});
+    if drawn && counts() {
+        submit_begin();
+    }
+}
+
+/// The same on the tick's own thread, with `work` in it: another thread draws its frame, which begins with [`a_frame_begins`]. Its number.
+#[cfg(test)]
+pub(super) fn a_tick_posts(drawn: bool, work: impl FnOnce()) -> u64 {
     tick_begins();
+    work();
     frame_built();
     tick_ends();
     let built = BUILT.swap(0, Relaxed);
     if drawn && counts() {
         submitting().post(built);
+    }
+    built
+}
+
+#[cfg(test)]
+pub(super) fn a_frame_begins() {
+    if counts() {
         submit_begin();
     }
 }
@@ -589,10 +700,25 @@ mod tests {
 
     #[test]
     fn the_wait_is_ours_while_we_make_pictures_and_the_mode_is_on() {
-        assert_eq!([OFF, ON, BOOST].map(|m| waited(m, false)), [OFF, ON, BOOST]);
-        assert_eq!([OFF, ON, BOOST].map(|m| waited(m, true)), [OFF, ON | OURS, BOOST | OURS]);
+        assert_eq!([OFF, ON, BOOST].map(|m| waited(m, false, false)), [OFF, ON, BOOST]);
+        assert_eq!([OFF, ON, BOOST].map(|m| waited(m, true, false)), [OFF, ON | OURS, BOOST | OURS]);
+        assert_eq!([OFF, ON, BOOST].map(|m| waited(m, false, true)), [OFF, ON | OURS, BOOST]);
+        assert_eq!([OFF, ON, BOOST].map(|m| waited(m, true, true)), [OFF, ON | OURS, BOOST | OURS]);
         assert_eq!([OFF, ON, BOOST].map(|m| boosted(m, false)), [false, false, true]);
         assert_eq!([OFF, ON, BOOST].map(|m| boosted(m, true)), [false; 3]);
+    }
+
+    #[test]
+    fn behind_streamline_the_wait_is_ours_only_once_the_driver_holds_nobody() {
+        let given = waited(ON, true, false);
+        assert!(leads(given, false, false) && leads(given, false, true));
+        assert!(!leads(given, true, false) && leads(given, true, true));
+        // The setting is off, but what Streamline generates needs the mode: that wait is ours as well.
+        assert!(leads(waited(meant(OFF, true), true, false), true, true));
+        // Off, or the driver's own: nobody waits by our reckoning.
+        for given in [waited(OFF, true, true), waited(ON, false, false), waited(BOOST, false, true)] {
+            assert!(!leads(given, false, true) && !leads(given, true, true));
+        }
     }
 
     #[test]
@@ -621,6 +747,23 @@ mod tests {
         // Items that never came are dropped, the oldest first.
         (1..=6).for_each(|n| s.post(2000 + n));
         assert_eq!((s.posted.len(), s.begin()), (POSTED, 2003));
+    }
+
+    #[test]
+    fn frames_on_their_way_keep_their_places_when_it_is_counted_anew() {
+        let mut s = Submitting::new();
+        s.post(3001);
+        s.post(3002);
+        assert_eq!(s.begin(), 3001);
+        s.forget();
+        // (One always waits, as at a limit of frames.)
+        s.post(3003);
+        assert!(!s.present().1, "it had begun, and has a number of its own now");
+        assert_ne!(s.begin(), 3003, "the number of the one behind it");
+        assert!(!s.present().1);
+        s.post(3004);
+        assert_eq!((s.begin(), s.present()), (3003, (3003, true)));
+        assert_eq!((s.begin(), s.present()), (3004, (3004, true)));
     }
 
     #[test]

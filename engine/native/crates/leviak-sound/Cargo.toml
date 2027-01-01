@@ -22,11 +22,11 @@ windows = { workspace = true, features = [
     "Win32_System_Variant",
     "Win32_UI_Shell_PropertiesSystem",
 ] }
+windows-core.workspace = true
 
 [dev-dependencies]
 leviak-pe.workspace = true
 windows = { workspace = true, features = ["Win32_Security"] }
-windows-core.workspace = true
 
 [lints]
 workspace = true

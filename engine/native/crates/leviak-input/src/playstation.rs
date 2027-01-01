@@ -699,6 +699,9 @@ fn pick_bar(title: TitleBar, effects: bool, chosen: Option<[u8; 3]>, configured:
 
 /// The light bar to show: dark where the player wants it so, else [`pick_bar`]'s.
 pub(super) fn lightbar() -> Option<[u8; 3]> {
+    if super::pad_mod::lights() {
+        return None;
+    }
     if super::options::chosen(ControllerOption::LightBarColor) == Some(0.0) {
         return Some([0; 3]);
     }
@@ -2416,6 +2419,7 @@ mod host {
             })
         };
         let mut touchpad = super::super::touchpad::TouchpadTracker::new();
+        let mut gyro = crate::sony_gyro::Gyro::new();
         // SAFETY: unnamed manual-reset events; no security attributes.
         let (event, wrote) = unsafe {
             (
@@ -2477,9 +2481,11 @@ mod host {
             }
             carrying = carried;
             // Haptics Boost, the same over USB and Bluetooth.
-            let wanted = if carried { (0, 0) } else { super::motor_speeds(kind, asked, haptics::usb::boost()) };
+            // (A mod's too: motor bytes would stop them.)
+            let others = kind == Sony::DualSense && crate::pad_mod::haptics();
+            let wanted = if carried || others { (0, 0) } else { super::motor_speeds(kind, asked, haptics::usb::boost()) };
             let usb_haptics = carried && !bluetooth;
-            let player = if kind != Sony::DualSense {
+            let player = if kind != Sony::DualSense || crate::pad_mod::lights() {
                 None
             } else {
                 super::wanted_player_lights(stars_since.elapsed())
@@ -2492,7 +2498,7 @@ mod host {
                 lightbar: lightbar().or(told.pad.lightbar.and(Some(super::LIGHTBAR_DEFAULT))),
                 audio: PadAudio::new(
                     speaker::audio(id, told.pad.audio.speaker, false),
-                    carried,
+                    carried || others,
                     speaker::mute_light(told.pad.audio.mute_light, muted),
                 ),
                 player,
@@ -2644,6 +2650,19 @@ mod host {
                     Some(state)
                 })
             };
+            // (Asked for once, when the player wants it: its answer comes from the pad.)
+            let gain = crate::options::chosen(crate::options::ControllerOption::SonyGyroAim).unwrap_or(0.0);
+            crate::sdl::gyro::note(crate::sdl::gyro::SONY, gain != 0.0);
+            match state.flatten() {
+                Some(state) if gain != 0.0 => {
+                    if gyro.is_new() {
+                        let said = full_reports(handle, kind, &mut reports.feature);
+                        gyro.calibrate(if said { &reports.feature } else { &[] });
+                    }
+                    gyro.read(kind, report, bluetooth, state.left_trigger, gain);
+                }
+                _ => gyro.off(),
+            }
             if let Some(state) = state
                 && let Some(asked) = set(state, pulse_update)
             {
@@ -3326,6 +3345,7 @@ mod tests {
     fn a_new_speaker_volume_is_sent_over_both_connections() {
         use super::super::{options, speaker::Audio};
         use super::super::options::ControllerOption;
+        let _routing = super::super::speaker::ROUTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let sent = super::PadAudio::new(Audio::Speaker, false, None);
         assert_eq!(sent.volume, 0x64);
         let silent = super::PadAudio::new(Audio::Untouched, false, None);

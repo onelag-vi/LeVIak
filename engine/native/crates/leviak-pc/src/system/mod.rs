@@ -2,11 +2,13 @@
 mod absent;
 mod aim;
 mod alone;
+mod behind;
 pub mod census;
 pub(crate) mod comfort;
 pub(crate) mod discord;
 pub(crate) mod cores;
 pub(crate) mod ending;
+pub(crate) mod faults;
 mod files;
 mod heap_check;
 mod heap_watch;
@@ -46,6 +48,7 @@ use windows::core::HRESULT;
 
 pub use alone::alone;
 pub use ending::{after_the_one_before, end};
+pub(crate) use files::storage;
 pub(crate) use ending::{again, gone, log_beside, lost};
 pub(crate) use imports::Ours;
 pub(crate) use memory::{Allocate, Free, allocator};
@@ -97,7 +100,7 @@ pub(crate) fn model() -> &'static str {
 
 /// A window of the game's gets the game's own icon (none before there is a game).
 pub(crate) fn iconed(window: windows_sys::Win32::Foundation::HWND) {
-    if let Some(game) = GAME.get() {
+    if GAME.get().is_some() {
         icon::dress(window);
     }
 }
@@ -192,10 +195,11 @@ pub unsafe fn install(hash: &str, base: usize, game: Game) -> Result<(), String>
         store.inspect_err(|why| tracing::warn!("files: textures are unpacked each time, for {} cannot be used: {why}", folder.display())).ok()
     });
     reads::install(reading_threads(), store)?;
+    behind::install(threads::behind());
     let _ = SAYS.set(game.says);
     window::tell(game.messages);
     ending::stops(game.stop);
-    ending::install();
+    ending::install(&game.folder);
     let mut places = imports::places(&own.info, &[ours(base), game.answers.clone()].concat())?;
     places.extend(absent::places(&own.info)?);
     places.extend(movies::places(&own.info, &game.folder, &game.copies, &[memory::imports(base), threads::imports()].concat())?);
@@ -234,7 +238,8 @@ pub(crate) fn frame() {
 /// How the game's memory stands, for the log; nothing if it is not ours.
 pub(crate) fn line() -> Option<String> {
     let trap = heap_check::line().or_else(heap_watch::line).map_or_else(String::new, |trap| format!("; {trap}"));
-    (base() != 0).then(|| format!("system: {}; {}; {}{trap}", streamed::line(), reads::line(), memory::line()))
+    let behind = behind::line().map_or_else(String::new, |behind| format!("; {behind}"));
+    (base() != 0).then(|| format!("system: {}; {}; {}{behind}{trap}", streamed::line(), reads::line(), memory::line()))
 }
 
 static SAYS: OnceLock<fn() -> String> = OnceLock::new();

@@ -37,6 +37,15 @@ fn the_mirrored_edge_is_96_unless_said_otherwise() {
 }
 
 #[test]
+fn an_add_on_that_makes_the_pictures_is_not_told_of_a_turn() {
+    // NVIDIA's own, from the RTX 40 on, is told, and so is one we do not know. On an RTX 20 or 30 it is somebody else's.
+    for (arch, usual) in [(Arch::Blackwell, true), (Arch::Ada, true), (Arch::Other, true), (Arch::AmpereTuring, false)] {
+        assert_eq!([None, Some(true), Some(false)].map(|said| tells(said, arch)), [usual, true, false], "{arch:?}");
+    }
+    assert_eq!([None, Some("x"), Some(" ON "), Some("0")].map(yes_or_no), [None, None, Some(true), Some(false)]);
+}
+
+#[test]
 fn a_wider_picture_has_a_wider_camera() {
     let format = DXGI_FORMAT_R10G10B10A2_UNORM;
     let layout = Layout::new([2560, 1440], format, [1280, 720], 96).unwrap();
@@ -162,6 +171,143 @@ fn the_library_turns_a_picture() {
         if edge > 0 {
             assert!(at(1278, 360)[0] > 700, "{:?}", at(1278, 360));
         }
+    }
+    let said = gpu.complaints();
+    assert!(said.is_empty(), "{}", said.join(" | "));
+}
+
+/// How well DLSS's generated pictures follow turned ones, for each way of saying the turn, against the picture that should be there: far away things seen
+/// by a camera that only turns. By name, alone, with `LEVIAK_DLSS_PATH` naming a folder that has the library.
+#[test]
+#[ignore = "needs a card with DLSS frame generation and NVIDIA's file"]
+fn generated_pictures_follow_a_turned_picture() {
+    use crate::render::dlssg::{Feature, For, Work};
+    let gpu = Gpu::get().unwrap();
+    println!("{:?}", dlss::prepare(&gpu.device, &crate::render::nvidia_files::folders()));
+    const SIZE: [u32; 2] = [1920, 1080];
+    let format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    let render = std::env::var("HUSTLER_RENDER").map_or([1480, 832], |v| if v == "full" { SIZE } else { [1280, 720] });
+    const PITCH: u32 = 1920 * 8;
+    let texture = |size, format| generate::texture(&gpu.device, &generate::plain(size, format, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)).unwrap();
+    let buffer = committed(&gpu.device, D3D12_HEAP_TYPE_DEFAULT, u64::from(PITCH) * 1080, D3D12_RESOURCE_FLAG_NONE);
+    let far = test_view(AT, 0.0, 0.0);
+    // Blocks, stripes and a slow change of colour, fixed in the world.
+    let scene = |[u, v]: [f64; 2]| -> [f64; 3] {
+        let (x, y) = (u * 48.0, v * 27.0);
+        let mut h = (x.floor() as i64 as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (y.floor() as i64 as u64).wrapping_mul(0xc2b2_ae3d_27d4_eb4f);
+        h ^= h >> 29;
+        h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let part = |n: u32| f64::from((h >> n) as u8) / 255.0;
+        let wave = 0.5 + 0.5 * (x * 5.0).sin() * (y * 4.0).cos();
+        [0, 1, 2].map(|i| 0.15 + 0.5 * part(8 * i + 20) + 0.25 * wave)
+    };
+    let drawn = |view: &View| -> Vec<u8> {
+        let mut rows = vec![0u8; PITCH as usize * 1080];
+        for y in 0..1080usize {
+            for x in 0..1920usize {
+                let c = scene(seen_by(view, &far, [(x as f64 + 0.5) / 1920.0, (y as f64 + 0.5) / 1080.0]));
+                let at = y * PITCH as usize + x * 4;
+                rows[at..at + 4].copy_from_slice(&[(c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8, 255]);
+            }
+        }
+        rows
+    };
+    let copies = Arc::new(generate::Copies::for_tests(texture(render, DXGI_FORMAT_R32_FLOAT), texture(render, DXGI_FORMAT_R16G16_FLOAT)));
+    let depths: Vec<u8> = (0..render[1] * PITCH / 4).flat_map(|_| 0.0005f32.to_le_bytes()).collect();
+    gpu.write_buffer(&buffer, 0, &depths);
+    gpu.copy_rows(&copies.depth, &buffer, DXGI_FORMAT_R32_FLOAT, render, PITCH, true);
+    let to_half = |v: f64| -> u16 {
+        let (bits, sign) = ((v.abs() as f32).to_bits(), if v < 0.0 { 0x8000 } else { 0 });
+        let e = (bits >> 23) as i32 - 112;
+        if e <= 0 { sign } else { sign | (e as u16) << 10 | (bits >> 13 & 1023) as u16 }
+    };
+    // By so much the camera turns from frame to frame, and so much further is each picture turned: never twice the same.
+    let step = 0.8f64.to_radians();
+    let further = |n: usize| [0.45f64, 0.2, 0.6, 0.35][n % 4].to_radians();
+    let said = generate::Said { render, vectors_size: render, vectors_scale: [1.0; 2], jitter: [0.0; 2], inverted: true, ..generate::tests::SAID_SMALL };
+    for how in ["not turned", "parts of the picture", "pixels as drawn", "pixels as shown", "not told"] {
+        let mut feature = None;
+        gpu.run(|l| feature = Some(Feature::new(l, For { size: SIZE, format, render }).unwrap()));
+        let feature = feature.unwrap();
+        let (picture, into) = (texture(SIZE, format), [texture(SIZE, format)]);
+        let mut warp = Warp::default();
+        let mut off = Vec::new();
+        for n in 0..7usize {
+            let turned = |n: usize| if how == "not turned" { n as f64 * step } else { n as f64 * step + further(n) };
+            let (view, earlier) = (test_view(AT, n as f64 * step, 0.0), test_view(AT, n.saturating_sub(1) as f64 * step, 0.0));
+            let shown = test_view(AT, turned(n), 0.0);
+            gpu.write_buffer(&buffer, 0, &drawn(&shown));
+            gpu.copy_rows(&picture, &buffer, format, SIZE, PITCH, true);
+            let mut rows = vec![0u8; PITCH as usize * render[1] as usize];
+            for y in 0..render[1] as usize {
+                for x in 0..render[0] as usize {
+                    let uv = [(x as f64 + 0.5) / f64::from(render[0]), (y as f64 + 0.5) / f64::from(render[1])];
+                    let was = seen_by(&view, &earlier, uv);
+                    let at = y * PITCH as usize + x * 4;
+                    for i in 0..2 {
+                        rows[at + 2 * i..at + 2 * i + 2].copy_from_slice(&to_half((was[i] - uv[i]) * f64::from(render[i])).to_le_bytes());
+                    }
+                }
+            }
+            gpu.write_buffer(&buffer, 0, &rows);
+            gpu.copy_rows(&copies.vectors, &buffer, DXGI_FORMAT_R16G16_FLOAT, render, PITCH, true);
+            let mut field = None;
+            if how != "not turned" && how != "not told" {
+                gpu.run(|l| field = Some(warp.said(&gpu.device, l, SIZE, &view, &shown).unwrap()));
+                let by = match how {
+                    "pixels as drawn" => Some(render),
+                    "pixels as shown" => Some(SIZE),
+                    _ => None,
+                };
+                if let (Some(by), Some(f)) = (by, &field) {
+                    gpu.copy_rows(&f.texture, &buffer, DXGI_FORMAT_R16G16B16A16_FLOAT, f.size, PITCH, false);
+                    let mut words = gpu.read_buffer(&buffer, 0, u64::from(PITCH) * u64::from(f.size[1]));
+                    for (i, w) in words.chunks_exact_mut(2).enumerate() {
+                        let v = half(u16::from_le_bytes([w[0], w[1]])) * f64::from(by[i % 2]);
+                        w.copy_from_slice(&to_half(v).to_le_bytes());
+                    }
+                    gpu.write_buffer(&buffer, 0, &words);
+                    gpu.copy_rows(&f.texture, &buffer, DXGI_FORMAT_R16G16B16A16_FLOAT, f.size, PITCH, true);
+                }
+            }
+            let inputs = Inputs { copies: copies.clone(), said, view: Some(view), consumed: ConsumedInput::default() };
+            let field = field.as_ref().map(|f| &f.texture);
+            let reads: Vec<_> = [&picture, &copies.depth, &copies.vectors].into_iter().chain(field).collect();
+            gpu.run(|l| {
+                // SAFETY: textures at home that live until the list has run, which `run` waits for.
+                unsafe {
+                    turn(l, &reads, Lie::Home, Lie::Read);
+                    turn(l, &[&into[0]], Lie::Home, Lie::Written);
+                    Work { feature: &feature, picture: &picture, into: &into, inputs: &inputs, view: &view, earlier: &earlier, reset: n == 0, bright: false, field }.record(l).unwrap();
+                    turn(l, &[&into[0]], Lie::Written, Lie::Home);
+                    turn(l, &reads, Lie::Read, Lie::Home);
+                }
+            });
+            if n < 3 {
+                continue;
+            }
+            gpu.copy_rows(&into[0], &buffer, format, SIZE, PITCH, false);
+            let got = gpu.read_buffer(&buffer, 0, u64::from(PITCH) * 1080);
+            let want = drawn(&test_view(AT, (turned(n) + turned(n - 1)) / 2.0, 0.0));
+            // (What comes into view at an edge nobody can know.)
+            let (mut sum, mut bad, mut count) = (0u64, 0u64, 0u64);
+            for y in 100..980usize {
+                for x in 150..1770usize {
+                    let at = y * PITCH as usize + x * 4;
+                    let d = (0..3).map(|i| u64::from(got[at + i].abs_diff(want[at + i]))).max().unwrap();
+                    (sum, count) = (sum + d, count + 1);
+                    bad += u64::from(d > 40);
+                }
+            }
+            off.push(format!("{:.1} ({:.1} %)", sum as f64 / count as f64, 100.0 * bad as f64 / count as f64));
+            if n == 5
+                && let Ok(folder) = std::env::var("HUSTLER_PICTURES")
+            {
+                let tight: Vec<u8> = (0..1080).flat_map(|y| (0..1920).flat_map(move |x| [0, 1, 2].map(|i| (y * PITCH as usize + x * 4 + i, 0)))).map(|(at, _)| got[at]).collect();
+                std::fs::write(format!("{folder}/{}.ppm", how.replace(' ', "-")), [b"P6 1920 1080 255\n".as_slice(), &tight].concat()).unwrap();
+            }
+        }
+        println!("{how:<22} off by, of 255 (and how much of the picture by more than 40): {}", off.join(", "));
     }
     let said = gpu.complaints();
     assert!(said.is_empty(), "{}", said.join(" | "));

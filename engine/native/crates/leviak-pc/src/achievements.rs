@@ -33,10 +33,13 @@ const NUMBER: u64 = 0x10;
 const PERCENT: u64 = 0x14;
 
 /// How many there are, by number from 1 on, and what each is worth.
-const WORTH: [u32; 54] = [
+const WORTH: [u32; 55] = [
     5, 20, 20, 20, 20, 50, 10, 25, 15, 15, 25, 25, 100, 40, 20, 40, 15, 20, 10, 10, 15, 15, 15, 30, 20, 15, 10, 15, 30, 30, 5, 20, 20, 20, 10, 10, 10,
-    10, 40, 10, 20, 20, 5, 5, 5, 5, 5, 5, 5, 5, 20, 15, 15, 15,
+    10, 40, 10, 20, 20, 5, 5, 5, 5, 5, 5, 5, 5, 20, 15, 15, 15, 0,
 ];
+/// Place of the last, which the console's own service gives for all others together: the game says nothing of it, so it is worked out here and is not
+/// in the file.
+const ALL: usize = WORTH.len() - 1;
 /// Of these the game does not say how they are come by.
 const SECRET: std::ops::RangeInclusive<usize> = 46..=49;
 
@@ -59,12 +62,13 @@ impl Default for Progress {
 impl Progress {
     /// The game says that `number` is at `percent`. Whether it is got by that. (It never goes back.)
     fn apply(&mut self, number: u32, percent: u32, now: u64) -> bool {
-        let Some(entry) = (number as usize).checked_sub(1).and_then(|i| self.0.get_mut(i)).filter(|_| percent <= 100) else { return false };
+        let Some(entry) = (number as usize).checked_sub(1).and_then(|i| self.0[..ALL].get_mut(i)).filter(|_| percent <= 100) else { return false };
         entry.percent = entry.percent.max(percent as u8);
         let first = percent == 100 && entry.got == 0;
         if first {
             entry.got = now.max(1);
         }
+        self.sum();
         first
     }
 
@@ -72,9 +76,17 @@ impl Progress {
         self.0.get((number as usize).checked_sub(1)?).map(|e| if e.got > 0 { 100 } else { e.percent.into() })
     }
 
+    /// Brings the one for all others to where they are: got with the last of them.
+    fn sum(&mut self) {
+        let (others, all) = self.0.split_at_mut(ALL);
+        let got = others.iter().filter(|e| e.got > 0).count();
+        all[0].percent = (got * 100 / ALL) as u8;
+        all[0].got = if got == ALL { others.iter().map(|e| e.got).max().unwrap_or(0) } else { 0 };
+    }
+
     fn text(&self) -> String {
         let mut text = String::from("# id percent unlocked_unix\n");
-        for (i, e) in self.0.iter().enumerate().filter(|(_, e)| **e != Entry::default()) {
+        for (i, e) in self.0[..ALL].iter().enumerate().filter(|(_, e)| **e != Entry::default()) {
             let _ = writeln!(text, "{} {} {}", i + 1, e.percent, e.got);
         }
         text
@@ -86,10 +98,11 @@ impl Progress {
         for line in text.lines() {
             let numbers: Option<Vec<u64>> = line.split_ascii_whitespace().map(|n| n.parse().ok()).collect();
             let Some([number, percent, got]) = numbers.as_deref() else { continue };
-            let Some(e) = usize::try_from(*number).ok().and_then(|n| all.0.get_mut(n.checked_sub(1)?)) else { continue };
+            let Some(e) = usize::try_from(*number).ok().and_then(|n| all.0[..ALL].get_mut(n.checked_sub(1)?)) else { continue };
             e.percent = e.percent.max((*percent).min(100) as u8);
             e.got = if e.got == 0 || *got == 0 { e.got.max(*got) } else { e.got.min(*got) };
         }
+        all.sum();
         all
     }
 
@@ -107,18 +120,67 @@ impl Progress {
             std::fs::create_dir_all(folder)?;
         }
         let new = file.with_extension("tmp");
-        std::fs::write(&new, self.text())?;
+        // (On the disk before it takes the other's place: after a power cut there would be noughts in it, which read as no achievements at all.)
+        let mut out = std::fs::File::create(&new)?;
+        std::io::Write::write_all(&mut out, self.text().as_bytes())?;
+        out.sync_all()?;
+        drop(out);
         std::fs::rename(&new, file)
     }
 }
 
-/// In the program's own folder (`LEVIAK_HOME`), else in the user's.
+/// Where they are: in the program's folder (`LEVIAK_HOME`, else `%LOCALAPPDATA%\leviak`).
 fn file() -> Option<PathBuf> {
-    if let Some(home) = std::env::var_os("LEVIAK_HOME").filter(|folder| !folder.is_empty()) {
-        return Some(PathBuf::from(home).join("Achievements").join("progress.txt"));
+    let of = |name: &str| std::env::var_os(name).filter(|folder| !folder.is_empty()).map(PathBuf::from);
+    places(of("LEVIAK_HOME"), of("LOCALAPPDATA")).0
+}
+
+/// Where they were whatever `LEVIAK_HOME` said, if that is somewhere else.
+fn former() -> Option<PathBuf> {
+    let of = |name: &str| std::env::var_os(name).filter(|folder| !folder.is_empty()).map(PathBuf::from);
+    places(of("LEVIAK_HOME"), of("LOCALAPPDATA")).1
+}
+
+fn places(home: Option<PathBuf>, local: Option<PathBuf>) -> (Option<PathBuf>, Option<PathBuf>) {
+    let in_folder = |folder: PathBuf| folder.join("Achievements").join("progress.txt");
+    let own = local.map(|local| in_folder(local.join("leviak")));
+    match home.map(in_folder) {
+        Some(file) => {
+            let former = own.filter(|own| *own != file);
+            (Some(file), former)
+        }
+        None => (own, None),
     }
-    let local = std::env::var_os("LOCALAPPDATA").filter(|folder| !folder.is_empty())?;
-    Some(PathBuf::from(local).join("leviak").join("Achievements").join("progress.txt"))
+}
+
+/// A file beside them to be read: the one in the program's folder, or where they were before while there is none.
+fn beside(name: impl AsRef<Path>) -> Option<PathBuf> {
+    found(file(), former(), name.as_ref())
+}
+
+fn found(file: Option<PathBuf>, former: Option<PathBuf>, name: &Path) -> Option<PathBuf> {
+    [file, former].into_iter().flatten().filter_map(|f| Some(f.parent()?.join(name))).find(|f| f.is_file())
+}
+
+/// What `file` has together with what `former` has, which stays as it is. Something new of that is written at once: that folder may go some day.
+fn together(file: &Path, former: Option<&Path>) -> std::io::Result<Progress> {
+    let own = Progress::read(file)?;
+    let Some(former) = former else { return Ok(own) };
+    let old = match Progress::read(former) {
+        Ok(old) => old,
+        Err(e) => {
+            tracing::warn!("achievements: those in {} are left out this time: {e}", former.display());
+            return Ok(own);
+        }
+    };
+    let all = Progress::of(&(own.text() + &old.text()));
+    if all != own {
+        match all.write(file) {
+            Ok(()) => tracing::info!("achievements: those in {} are taken over", former.display()),
+            Err(e) => tracing::warn!("achievements: not kept in {}: {e}", file.display()),
+        }
+    }
+    Ok(all)
 }
 
 /// The player chose a language for the program himself (F1, or `LEVIAK_LANGUAGE`); else the game's counts.
@@ -165,7 +227,7 @@ pub(crate) fn text_of(tag: &str, key: &str) -> String {
     i18n::in_language(tag, || i18n::lookup(key)).unwrap_or(key).to_owned()
 }
 
-fn text(key: &str) -> String {
+pub(crate) fn text(key: &str) -> String {
     text_of(language(), key)
 }
 
@@ -250,6 +312,7 @@ fn heard(file: &Path, number: u32, percent: u32) {
     let before = progress.clone();
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let got = progress.apply(number, percent, seconds);
+    let all = progress.0[ALL].got > before.0[ALL].got;
     if *progress == before {
         return;
     }
@@ -261,8 +324,11 @@ fn heard(file: &Path, number: u32, percent: u32) {
     heard_by_launcher(number, percent);
     tell_launcher(file);
     panels::page_changed();
-    // (The launcher says when it is to be shown, and plays its sound.)
-    if got && !launcher::follows() {
+    if launcher::follows() {
+        // (It says when one is to be shown, the last for all others too, and plays its sound.)
+        return;
+    }
+    for number in [got.then_some(number), all.then_some(ALL as u32 + 1)].into_iter().flatten() {
         let name = text(&format!("achievements.{number:02}.name"));
         let line = text("achievements.unlocked.line").replace("{0}", &name).replace("{1}", &WORTH[number as usize - 1].to_string());
         panels::notice_as(panels::Kind::Award, text("achievements.unlocked"), line);
@@ -291,7 +357,7 @@ pub(crate) unsafe fn install(base: usize) {
     }
     let begin = || -> Result<PathBuf, String> {
         let file = file().ok_or("there is no folder for them")?;
-        let progress = Progress::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let progress = together(&file, former().as_deref()).map_err(|e| format!("{}: {e}", file.display()))?;
         let (say, says) = channel();
         let its = file.clone();
         let listen = move || {
@@ -338,6 +404,23 @@ mod tests {
         assert!(![0, 55, u32::MAX].iter().any(|&n| p.apply(n, 100, 1)) && !p.apply(2, 101, 1));
         assert_eq!(Progress::of("x\n0 100 5\n55 100 5\n2 100\n3 50 0 9\n"), Progress::default());
         assert_eq!(Progress::of("5 40 0\n5 100 900\n5 90 300\n").0[4], Entry { percent: 100, got: 300 });
+    }
+
+    /// The last is there once all others are, and comes back by itself: an older version neither knows it nor keeps it.
+    #[test]
+    fn the_last_is_got_with_all_others() {
+        let mut p = Progress::default();
+        assert!(!p.apply(ALL as u32 + 1, 100, 5) && p == Progress::default(), "nobody says it but the others");
+        for n in 1..ALL as u32 {
+            p.apply(n, 100, 1000 + u64::from(n));
+        }
+        assert_eq!(p.0[ALL], Entry { percent: 98, got: 0 });
+        p.apply(ALL as u32, 99, 5000);
+        assert_eq!(p.0[ALL].got, 0);
+        p.apply(ALL as u32, 100, 6000);
+        assert_eq!(p.0[ALL], Entry { percent: 100, got: 6000 });
+        assert!(!p.text().contains("\n55 "));
+        assert_eq!(Progress::of(&p.text()), p);
     }
 
     #[test]
@@ -387,7 +470,54 @@ mod tests {
     }
 
     #[test]
-    fn every_language_has_every_achievement_and_text() {
+    fn they_are_in_leviaks_folder_wherever_that_is() {
+        let of = |folder: &str| Some(PathBuf::from(folder));
+        let file = |folder: &str| Some(Path::new(folder).join("Achievements").join("progress.txt"));
+        assert_eq!(places(None, of("local")), (file("local/leviak"), None));
+        assert_eq!(places(of("home"), of("local")), (file("home"), file("local/leviak")));
+        assert_eq!(places(of("local/leviak"), of("local")), (file("local/leviak"), None));
+        assert_eq!(places(of("home"), None), (file("home"), None));
+        assert_eq!(places(None, None), (None, None));
+    }
+
+    #[test]
+    fn what_was_in_the_other_folder_is_not_lost() {
+        let folder = std::env::temp_dir().join(format!("hustler-achievements-moved-{}", std::process::id()));
+        let file = |of: &str| folder.join(of).join("Achievements").join("progress.txt");
+        let (new, old) = (file("new"), file("old"));
+        // Neither is there: nothing is made.
+        assert_eq!(together(&new, Some(&old)).unwrap(), Progress::default());
+        assert!(!folder.exists());
+        let mut before = Progress::default();
+        before.apply(7, 100, 9);
+        before.apply(8, 40, 1);
+        before.write(&old).unwrap();
+        assert_eq!(together(&new, Some(&old)).unwrap(), before);
+        assert_eq!(Progress::read(&new).unwrap(), before);
+        // Both have some: the better of each, and the other file stays as it is.
+        let mut since = before.clone();
+        since.apply(8, 70, 2);
+        since.apply(9, 100, 20);
+        since.write(&new).unwrap();
+        before.apply(10, 100, 30);
+        before.write(&old).unwrap();
+        let mut both = since;
+        both.apply(10, 100, 30);
+        assert_eq!(together(&new, Some(&old)).unwrap(), both);
+        assert_eq!((Progress::read(&new).unwrap(), Progress::read(&old).unwrap()), (both, before));
+        // Pins and pictures: from there only while there are none here.
+        let pins = |of: &str| file(of).with_file_name("pins.txt");
+        let seen = || found(Some(new.clone()), Some(old.clone()), Path::new("pins.txt"));
+        assert_eq!(seen(), None);
+        std::fs::write(pins("old"), "7").unwrap();
+        assert_eq!(seen(), Some(pins("old")));
+        std::fs::write(pins("new"), "8").unwrap();
+        assert_eq!(seen(), Some(pins("new")));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn every_one_has_its_texts_in_every_language() {
         assert_eq!(WORTH.iter().sum::<u32>(), 1000);
         let english = theirs(FILES[0].1);
         for key in (1..=WORTH.len()).flat_map(|n| [format!("achievements.{n:02}.name"), format!("achievements.{n:02}.desc")]) {

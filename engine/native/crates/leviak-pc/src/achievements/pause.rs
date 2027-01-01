@@ -1,6 +1,7 @@
 //! Three entries in the game's pause menu, before its Settings row: "Achievements" opens their page ([`super::page`]), "Darner menu" the settings',
 //! "Quit game" the same with its "Save and close game" chosen, which waits for a second press.
-//! (Darner's `achievements/pause.rs`, GPL-3.0-or-later.) `BOGDY_PAUSE_ENTRIES=0`: none; without achievements the other two.
+//! (Darner's `achievements/pause.rs`, GPL-3.0-or-later.) `BOGDY_PAUSE_ENTRIES=0`: none; `achievements`: that one alone; without achievements
+//! the other two.
 //!
 //! Each entry is a copy that the engine's own code makes of the Settings row, with its own memory in place of what it shares with that row and its
 //! text key changed to one of ours; the engine's text lookup, looked at on its way in, answers our keys. Two callbacks of the page (pointers in
@@ -15,7 +16,7 @@ use std::collections::HashSet;
 
 use std::ffi::{CString, c_char, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use leviak_input::Look;
@@ -311,6 +312,8 @@ fn swap_slot(at: usize, old: usize, new: usize) -> bool {
 
 /// The program was another one where the entries go, as a mod's changes would make it.
 static CHANGED: AtomicBool = AtomicBool::new(false);
+/// Neither "Darner menu" nor "Quit game" is wanted.
+static ACHIEVEMENTS_ALONE: AtomicBool = AtomicBool::new(false);
 
 /// Whether the entries are missing because of that. (The menu says so.)
 pub(crate) fn changed_by_another() -> bool {
@@ -322,7 +325,9 @@ pub(crate) fn changed_by_another() -> bool {
 /// # Safety
 /// The program of this build is mapped at `base` and nothing of it runs yet.
 pub(crate) unsafe fn install(base: usize) {
-    if !entries_on(std::env::var("LEVIAK_PAUSE_ENTRIES").ok().as_deref()) {
+    let asked = std::env::var("LEVIAK_PAUSE_ENTRIES").ok();
+    ACHIEVEMENTS_ALONE.store(achievements_alone(asked.as_deref()), O);
+    if !entries_on(asked.as_deref()) {
         return tracing::info!("pause menu entries: none (LEVIAK_PAUSE_ENTRIES=0)");
     }
     if !layout_ok(base, crate::scripthook::image_size(base)) {
@@ -389,17 +394,31 @@ unsafe extern "system" fn exit(p: *mut c_void, a: usize, b: usize, c: usize) -> 
     unsafe { forward(1, p, a, b, c) }
 }
 
-/// Our texts in the game's language, with a nought at the end; kept for good, as the game keeps the pointer.
+/// Our texts in the player's language, with a nought at the end; kept for good, for every language that was chosen.
 fn label_text(label: u32) -> *const c_char {
-    static TEXTS: OnceLock<[CString; 3]> = OnceLock::new();
-    let of = |key: &str| CString::new(super::game_text(key).replace('\0', "")).unwrap_or_default();
-    let texts = TEXTS.get_or_init(|| ["achievements.pause_entry", "achievements.pause_menu_entry", "achievements.pause_quit_entry"].map(of));
+    static TEXTS: Mutex<Vec<(&str, &[CString; 3])>> = Mutex::new(Vec::new());
+    let of = |key: &str| CString::new(super::text(key).replace('\0', "")).unwrap_or_default();
+    let language = super::language();
+    let mut all = TEXTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = all.iter().find(|(of, _)| *of == language).map(|&(_, texts)| texts);
+    let texts = known.unwrap_or_else(|| {
+        // (The engine may hold on to them.)
+        let texts: &[CString; 3] = Box::leak(Box::new(["achievements.pause_entry", "achievements.pause_menu_entry", "achievements.pause_quit_entry"].map(of)));
+        all.push((language, texts));
+        texts
+    });
     let at = match label {
         ACH_LABEL => 0,
         MENU_LABEL => 1,
         _ => 2,
     };
     texts[at].as_ptr()
+}
+
+#[cfg(test)]
+pub(crate) fn quit_label() -> String {
+    // SAFETY: a text that is kept for good, with a nought at its end.
+    unsafe { std::ffi::CStr::from_ptr(label_text(QUIT_LABEL)) }.to_str().unwrap().to_owned()
 }
 
 unsafe extern "system" fn text_lookup(ctx: *mut c_void, key: u32, flag: u32) -> *const c_char {
@@ -581,9 +600,7 @@ unsafe fn inspect_page(host: usize) {
             return;
         }
     };
-    // (Without achievements the other two.)
-    let wanted: &[u32] = if super::kept() { &[ACH_LABEL, MENU_LABEL, QUIT_LABEL] } else { &[MENU_LABEL, QUIT_LABEL] };
-    for &label in wanted {
+    for &label in wanted(super::kept(), ACHIEVEMENTS_ALONE.load(O)) {
         if scene.rows.iter().any(|r| r.label == label) || CLONE_DISABLED.load(O) {
             continue;
         }
@@ -1160,6 +1177,20 @@ fn entries_on(value: Option<&str>) -> bool {
     !matches!(value.map(str::trim), Some("0" | "off" | "false"))
 }
 
+fn achievements_alone(value: Option<&str>) -> bool {
+    value.map(str::trim) == Some("achievements")
+}
+
+/// Our entries, by whether achievements are `kept` and whether theirs is wanted `alone`.
+fn wanted(kept: bool, alone: bool) -> &'static [u32] {
+    match (kept, alone) {
+        (true, false) => &[ACH_LABEL, MENU_LABEL, QUIT_LABEL],
+        (false, false) => &[MENU_LABEL, QUIT_LABEL],
+        (true, true) => &[ACH_LABEL],
+        (false, true) => &[],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1177,6 +1208,17 @@ mod tests {
         assert!(entries_on(Some("1")));
         assert!(!entries_on(Some(" 0 ")));
         assert!(!entries_on(Some("off")));
+    }
+
+    #[test]
+    fn the_achievements_entry_can_stand_alone() {
+        assert!(entries_on(Some("achievements")) && achievements_alone(Some(" achievements ")));
+        assert!(!achievements_alone(None) && !achievements_alone(Some("1")) && !achievements_alone(Some("0")));
+        assert_eq!(wanted(true, true), [ACH_LABEL]);
+        assert_eq!(wanted(true, false), [ACH_LABEL, MENU_LABEL, QUIT_LABEL]);
+        // Without achievements nothing of ours is left then.
+        assert!(wanted(false, true).is_empty());
+        assert_eq!(wanted(false, false), [MENU_LABEL, QUIT_LABEL]);
     }
 
     #[test]

@@ -371,7 +371,8 @@ impl Canvas {
         }
     }
 
-    fn pixels(&self) -> &[u8] {
+    /// Its texels: blue, green, red, and one that says nothing.
+    pub(in crate::panels) fn pixels(&self) -> &[u8] {
         // SAFETY: the bitmap's memory (`new`); GDI has finished what it was asked to draw.
         unsafe {
             GdiFlush();

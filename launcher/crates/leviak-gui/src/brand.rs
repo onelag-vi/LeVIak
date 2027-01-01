@@ -7,7 +7,7 @@ pub const WRITTEN: &str = "LeVIak";
 /// The engine this project's is made from.
 pub const ENGINE: &str = "leviak-engine";
 /// This project's own version, of the launcher and its engine together.
-pub const VERSION: &str = "0.2.3";
+pub const VERSION: &str = "0.3.0";
 /// The page its releases come from; empty where there is none, and then nothing is asked.
 pub const HOME: &str = "https://github.com/onelag-vi/LeVIak";
 /// The page that stands in for it, with the same releases; empty where there is none.

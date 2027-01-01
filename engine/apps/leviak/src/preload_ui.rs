@@ -11,10 +11,14 @@
 //! pipeline, not a hang). The lines, printed and logged, are also written to `<Darner folder>\logs\leviak-preload-<time>-<pid>.log`, which a player can
 //! attach to a report.
 //!
+//! Started by the launcher, which says so in [`BY`], the launcher shows all that in the window's place: it reads the same lines in the log and leaves
+//! what the player wishes in a file. Only once it is gone, or that log cannot be written, the window comes up, over the same work.
+//!
 //! Drawn by hand with GDI in the colours, face and shapes of the settings menu, so it needs no manifest and no common controls. It follows Windows'
 //! light or dark app theme (`theme`): chosen when it opens, changed live when the system changes it.
 
 use std::io::{BufRead, BufReader, Write};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::Mutex;
@@ -22,6 +26,10 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use leviak_core::i18n::{format as tr_format, text as tr};
+use windows_sys::Win32::Foundation::{FILETIME, HANDLE, WAIT_OBJECT_0};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+};
 
 /// What the window says of the work it shows, and which of its controls that work has.
 pub(crate) struct Look {
@@ -112,6 +120,8 @@ static PROGRESS: Mutex<Progress> = Mutex::new(Progress::NEW);
 static LOG_PATH: Mutex<String> = Mutex::new(String::new());
 /// The preload's process ended by itself.
 static ENDED: AtomicBool = AtomicBool::new(false);
+/// The log could not be made, or a line did not get into it: the launcher, which has nothing else to go by, cannot show the work.
+static UNLOGGED: AtomicBool = AtomicBool::new(false);
 /// 0: nothing chosen; 1: play now; 2: quit.
 static CHOICE: AtomicU8 = AtomicU8::new(0);
 /// The button under the pointer: 0 none, 1 play now, 2 quit, 8 the box.
@@ -347,17 +357,108 @@ fn log_path() -> Option<PathBuf> {
 
 /// Reads `from` line by line: each line goes to `echo` (the console and the progress), and
 /// to the log file. The preload logs to its stderr only, so both streams go to the file.
-fn read_lines(from: impl std::io::Read, file: Option<&Mutex<std::fs::File>>, mut echo: impl FnMut(&str)) {
+/// `unlogged`: set when a line did not get into it (the disk is full).
+fn read_lines(from: impl std::io::Read, file: Option<&Mutex<std::fs::File>>, unlogged: &AtomicBool, mut echo: impl FnMut(&str)) {
     for line in BufReader::new(from).lines().map_while(Result::ok) {
         echo(&line);
-        if let Some(file) = file {
-            let _ = writeln!(leviak_core::masked::Masked::new(&mut *lock(file)), "{line}");
+        if let Some(file) = file
+            && writeln!(leviak_core::masked::Masked::new(&mut *lock(file)), "{line}").is_err()
+        {
+            unlogged.store(true, Ordering::Relaxed);
         }
     }
 }
 
-/// Runs a process that prints [`step_line`]s and shows its window until it ends or the player chooses. Without a window (none could be made) it runs to
-/// its end.
+/// Set by the launcher for a start whose work it shows itself: `<the number of its process>|<the full path of a file>`. The file is where it leaves what
+/// the player wishes: `play` or `quit`.
+pub(crate) const BY: &str = "LEVIAK_PRELOAD_BY";
+/// How often that file is looked at.
+const WISHES: Duration = Duration::from_millis(200);
+
+/// The launcher that shows the work, and its file.
+struct Launcher {
+    process: OwnedHandle,
+    wish: PathBuf,
+}
+
+impl Launcher {
+    /// The number of its process and its file, as [`BY`] says them.
+    fn read(given: &str) -> Option<(u32, PathBuf)> {
+        let (process, wish) = given.split_once('|')?;
+        Some((process.parse().ok()?, PathBuf::from(wish))).filter(|(_, wish)| wish.is_absolute())
+    }
+
+    /// `None`: nobody said so, it cannot be read, or that launcher is gone.
+    fn of(given: Option<&str>) -> Option<Launcher> {
+        let (id, wish) = Launcher::read(given?)?;
+        let process = older(id)?;
+        // (What was wished in an earlier start or step is not for this one. A file that stays would be taken for it.)
+        match std::fs::remove_file(&wish) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => None,
+            _ => Some(Launcher { process, wish }),
+        }
+    }
+
+    fn gone(&self) -> bool {
+        // SAFETY: a handle of ours, open as long as this is.
+        unsafe { WaitForSingleObject(self.process.as_raw_handle(), 0) == WAIT_OBJECT_0 }
+    }
+
+    /// Waits until the work has `ended` or the player wishes something: what [`CHOICE`] says of it. `play`: whether the game can begin without the rest.
+    /// `None`: the launcher went before that, or can no longer see how far it is (`unlogged`).
+    fn wait(&self, play: bool, ended: &AtomicBool, unlogged: &AtomicBool) -> Option<u8> {
+        loop {
+            // (Before the file: a wish left just before the end, or before the launcher went, counts.)
+            let (over, gone) = (ended.load(Ordering::Relaxed), self.gone() || unlogged.load(Ordering::Relaxed));
+            match std::fs::read_to_string(&self.wish).unwrap_or_default().trim() {
+                "play" if play => return Some(1),
+                "quit" => return Some(2),
+                _ if over => return Some(0),
+                _ if gone => return None,
+                _ => std::thread::sleep(WISHES),
+            }
+        }
+    }
+}
+
+/// The process of that number, if it began before this one, as the launcher that started it did: Windows gives the number of one that is gone to another.
+fn older(id: u32) -> Option<OwnedHandle> {
+    // SAFETY: it asks for a process; the handle, where there is one, is ours alone from here on.
+    let process = unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+        (!process.is_null()).then(|| OwnedHandle::from_raw_handle(process))?
+    };
+    let began = |of: HANDLE| {
+        let mut times = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+        let [began, ended, kernel, user] = &mut times;
+        // SAFETY: a process' handle and four places to write to.
+        let known = unsafe { GetProcessTimes(of, began, ended, kernel, user) } != 0;
+        known.then(|| u64::from(began.dwHighDateTime) << 32 | u64::from(began.dwLowDateTime))
+    };
+    // SAFETY: this process' own, which needs no closing.
+    let own = unsafe { GetCurrentProcess() };
+    (began(process.as_raw_handle())? <= began(own)?).then_some(process)
+}
+
+/// Whether the launcher (`given`: what [`BY`] says) showed the work until it ended or the player chose. If not, the window has to.
+fn by_launcher(given: Option<&str>) -> bool {
+    let Some(launcher) = Launcher::of(given) else { return false };
+    let unlogged = || UNLOGGED.load(Ordering::Relaxed);
+    // (`writeln!` as below.)
+    if !unlogged() {
+        let _ = writeln!(std::io::stdout(), "native         the launcher shows how far it is");
+    }
+    let Some(choice) = launcher.wait(look().play.is_some(), &ENDED, &UNLOGGED) else {
+        let why = if unlogged() { "the log the launcher goes by cannot be written" } else { "the launcher is gone" };
+        let _ = writeln!(std::io::stdout(), "native         {why}: the window shows it from here on");
+        return false;
+    };
+    CHOICE.store(choice, Ordering::Relaxed);
+    true
+}
+
+/// Runs a process that prints [`step_line`]s and shows its window until it ends or the player chooses, unless the launcher does ([`BY`]). Without a window
+/// (none could be made) it runs to its end.
 pub(crate) fn show(mut command: Command, look: &'static Look) -> Outcome {
     *lock(&LOOK) = look;
     *lock(&WHY) = None;
@@ -393,11 +494,12 @@ pub(crate) fn show(mut command: Command, look: &'static Look) -> Outcome {
         .as_ref()
         .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok())
         .map(|f| std::sync::Arc::new(Mutex::new(f)));
+    UNLOGGED.store(file.is_none(), Ordering::Relaxed);
     let err_file = file.clone();
     // `writeln!`, not `println!`: a console that is gone must not end the start.
     let reader = child.stdout.take().map(|out| {
         std::thread::spawn(move || {
-            read_lines(out, file.as_deref(), |line| {
+            read_lines(out, file.as_deref(), &UNLOGGED, |line| {
                 let _ = writeln!(std::io::stdout(), "{line}");
                 note(line, &mut lock(&PROGRESS));
             });
@@ -406,12 +508,14 @@ pub(crate) fn show(mut command: Command, look: &'static Look) -> Outcome {
     });
     let err_reader = child.stderr.take().map(|err| {
         std::thread::spawn(move || {
-            read_lines(err, err_file.as_deref(), |line| {
+            read_lines(err, err_file.as_deref(), &UNLOGGED, |line| {
                 let _ = writeln!(std::io::stderr(), "{line}");
             });
         })
     });
-    window::show();
+    if !by_launcher(std::env::var(BY).ok().as_deref()) {
+        window::show();
+    }
     let choice = CHOICE.load(Ordering::Relaxed);
     // Stopping the child closes stdout and sets ENDED too. Keep the state at the decision.
     let ended = ENDED.load(Ordering::Relaxed);
@@ -1133,6 +1237,142 @@ mod tests {
         assert_eq!(resolve(2, true), Resolved::Quit);
     }
 
+    #[test]
+    fn the_launchers_variable_is_read_or_left_alone() {
+        let read = |given: &str| Launcher::read(given);
+        assert_eq!(read(r"4321|C:\Users\a b\AppData\wish 1.txt"), Some((4321, PathBuf::from(r"C:\Users\a b\AppData\wish 1.txt"))));
+        for bad in ["", "|", "4321", r"C:\wish.txt", "4321|", "4321|wish.txt", r"|C:\wish.txt", r"launcher|C:\wish.txt", r"-4|C:\wish.txt", r"4321 C:\wish.txt"] {
+            assert_eq!(read(bad), None, "{bad:?}");
+        }
+    }
+
+    /// Every line got into the log.
+    static LOGGED: AtomicBool = AtomicBool::new(false);
+
+    /// Another process, for a launcher, and its file in a folder of the test's own.
+    struct Other(std::process::Child, PathBuf);
+
+    impl Other {
+        fn new(name: &str) -> (Other, Launcher) {
+            use std::os::windows::{io::AsHandle, process::CommandExt};
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let at = std::env::temp_dir().join(format!("leviak-preload-ui {name} {}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&at);
+            std::fs::create_dir_all(&at).unwrap();
+            // (It waits for a key that nobody presses.)
+            let child = Command::new("cmd").args(["/c", "pause"]).stdin(Stdio::piped()).stdout(Stdio::null()).creation_flags(CREATE_NO_WINDOW).spawn().unwrap();
+            let launcher = Launcher { process: child.as_handle().try_clone_to_owned().unwrap(), wish: at.join("wish.txt") };
+            (Other(child, at), launcher)
+        }
+
+        fn end(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    impl Drop for Other {
+        fn drop(&mut self) {
+            self.end();
+            let _ = std::fs::remove_dir_all(&self.1);
+        }
+    }
+
+    #[test]
+    fn a_wish_counts_where_the_window_would_offer_it() {
+        let (_other, launcher) = Other::new("wish");
+        let (runs, ended) = (AtomicBool::new(false), AtomicBool::new(true));
+        std::fs::write(&launcher.wish, "play\r\n").unwrap();
+        assert_eq!(launcher.wait(true, &runs, &LOGGED), Some(1));
+        // where nothing can begin yet it is none: the work goes on to its end
+        assert_eq!(launcher.wait(false, &ended, &LOGGED), Some(0));
+        std::fs::write(&launcher.wish, "quit").unwrap();
+        for play in [true, false] {
+            assert_eq!(launcher.wait(play, &runs, &LOGGED), Some(2));
+            // made just before the end it counts, as a click does
+            assert_eq!(launcher.wait(play, &ended, &LOGGED), Some(2));
+        }
+        // a file that is half written says nothing yet
+        std::fs::write(&launcher.wish, "qu").unwrap();
+        assert_eq!(launcher.wait(true, &ended, &LOGGED), Some(0));
+    }
+
+    #[test]
+    fn a_wish_made_while_it_waits_is_heard() {
+        let (_other, launcher) = Other::new("later");
+        let (wish, runs) = (launcher.wish.clone(), AtomicBool::new(false));
+        let player = std::thread::spawn(move || {
+            std::thread::sleep(WISHES);
+            std::fs::write(wish, "quit").unwrap();
+        });
+        assert_eq!(launcher.wait(false, &runs, &LOGGED), Some(2));
+        player.join().unwrap();
+    }
+
+    #[test]
+    fn a_launcher_that_is_gone_leaves_the_work_to_the_window() {
+        let (mut other, launcher) = Other::new("gone");
+        let (runs, ended) = (AtomicBool::new(false), AtomicBool::new(true));
+        assert!(!launcher.gone());
+        other.end();
+        assert!(launcher.gone());
+        assert_eq!(launcher.wait(true, &runs, &LOGGED), None);
+        // (Nothing is left to show.)
+        assert_eq!(launcher.wait(true, &ended, &LOGGED), Some(0));
+        // what it left before it went counts
+        std::fs::write(&launcher.wish, "quit").unwrap();
+        assert_eq!(launcher.wait(true, &runs, &LOGGED), Some(2));
+    }
+
+    #[test]
+    fn a_launcher_that_sees_no_log_leaves_the_work_to_the_window() {
+        let (_other, launcher) = Other::new("unlogged");
+        let (runs, ended, unlogged) = (AtomicBool::new(false), AtomicBool::new(true), AtomicBool::new(true));
+        assert!(!launcher.gone());
+        assert_eq!(launcher.wait(true, &runs, &unlogged), None);
+        // (Nothing is left to show.)
+        assert_eq!(launcher.wait(true, &ended, &unlogged), Some(0));
+        // what it was told before that counts
+        std::fs::write(&launcher.wish, "quit").unwrap();
+        assert_eq!(launcher.wait(true, &runs, &unlogged), Some(2));
+    }
+
+    #[test]
+    fn a_number_given_to_another_program_is_no_launcher() {
+        let (other, launcher) = Other::new("number");
+        assert!(older(std::process::id()).is_some());
+        // (It began after this one.)
+        assert!(older(other.0.id()).is_none());
+        assert!(older(0).is_none());
+        // Then nothing of its file is touched.
+        std::fs::write(&launcher.wish, "quit").unwrap();
+        assert!(!by_launcher(Some(&format!("{}|{}", other.0.id(), launcher.wish.display()))));
+        assert!(launcher.wish.is_file());
+    }
+
+    /// (The only test that takes what all of the start shares.)
+    #[test]
+    fn the_launcher_stands_in_for_the_window_and_an_old_wish_is_none() {
+        let (other, launcher) = Other::new("stands in");
+        let given = |wish: &Path| format!("{}|{}", std::process::id(), wish.display());
+        ENDED.store(true, Ordering::Relaxed);
+        std::fs::write(&launcher.wish, "quit").unwrap();
+        assert!(by_launcher(Some(&given(&launcher.wish))));
+        assert_eq!(CHOICE.load(Ordering::Relaxed), 0);
+        assert!(!launcher.wish.exists());
+        // there is none yet, as in a first start
+        assert!(by_launcher(Some(&given(&launcher.wish))));
+        // one that cannot be taken away would be obeyed: the window shows it (a folder stands for it here)
+        assert!(!by_launcher(Some(&given(&other.1))));
+        assert!(!by_launcher(None));
+        assert!(!by_launcher(Some("")));
+        // while it runs and there is no log the launcher, which is there, has nothing to show
+        ENDED.store(false, Ordering::Relaxed);
+        UNLOGGED.store(true, Ordering::Relaxed);
+        assert!(!by_launcher(Some(&given(&launcher.wish))));
+        UNLOGGED.store(false, Ordering::Relaxed);
+    }
+
     fn after(lines_in: &[&str]) -> Progress {
         let mut p = Progress::NEW;
         for line in lines_in {
@@ -1239,11 +1479,17 @@ mod tests {
         let file = Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(&path).unwrap());
         let text = "2026-12-09T10:00:00.000000Z  INFO leviak: hello\nError: creating C:/cache/shaders\n\nCaused by:\n";
         let mut echoed = 0;
-        read_lines(text.as_bytes(), Some(&file), |_| echoed += 1);
+        let unlogged = AtomicBool::new(false);
+        read_lines(text.as_bytes(), Some(&file), &unlogged, |_| echoed += 1);
         drop(file);
         let log = std::fs::read_to_string(&path).unwrap();
+        assert_eq!((echoed, unlogged.load(Ordering::Relaxed)), (4, false));
+        // A file that takes nothing (one that is only read stands for a full disk): it is noted, and the window still hears every line.
+        let file = Mutex::new(std::fs::File::open(&path).unwrap());
+        read_lines(text.as_bytes(), Some(&file), &unlogged, |_| echoed += 1);
+        drop(file);
         let _ = std::fs::remove_file(&path);
-        assert_eq!(echoed, 4);
+        assert_eq!((echoed, unlogged.load(Ordering::Relaxed)), (8, true));
         assert_eq!(log.lines().count(), 4);
         assert_eq!(log.matches("INFO leviak: hello").count(), 1);
         assert_eq!(log.matches("Error: creating C:/cache/shaders").count(), 1);

@@ -10,6 +10,7 @@
 //! When there is not enough of the card's memory for everybody, Windows puts away what counts least, and what was ever drawn into counts more than all the
 //! rest by itself: so the textures of the files went, which the picture is made of, and the forgotten ones stayed. What is surely over with counts least
 //! instead. Nothing of it is lost, and it counts as before from the moment something is done with it again.
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 use windows::Win32::Graphics::Direct3D12::*;
@@ -67,7 +68,7 @@ pub(super) fn full() -> Option<Go> {
     if !(idle || over) || !now.is_multiple_of(LOOK) {
         return None;
     }
-    which(super::card::memory_used()?, [idle, over], now)
+    which(super::card::memory_to_fill()?, [idle, over], now)
 }
 
 fn which([used, room]: [u64; 2], [idle, over]: [bool; 2], now: u32) -> Option<Go> {
@@ -169,6 +170,55 @@ fn of_the_sun([width, height]: [u64; 2]) -> bool {
     width >= 2048 && height == 4 * width
 }
 
+/// What comes before all the rest when the card has not enough (`LEVIAK_KEEP_ON_CARD`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Keeps {
+    Nothing,
+    /// Pictures of up to 16 MiB that the card writes.
+    Small,
+    /// Those of up to 64 MiB, and the memory of the engine's buffers: what is drawn lies there.
+    More,
+}
+
+fn keeps(said: Option<&str>) -> Keeps {
+    match said.map(str::trim) {
+        Some("1") => Keeps::Small,
+        Some("2") => Keeps::More,
+        _ => Keeps::Nothing,
+    }
+}
+
+fn asked() -> Keeps {
+    static ASKED: OnceLock<Keeps> = OnceLock::new();
+    *ASKED.get_or_init(|| keeps(std::env::var("LEVIAK_KEEP_ON_CARD").ok().as_deref()))
+}
+
+/// Whether a texture of so many bytes with these flags comes before all the rest: the card writes it, and it is not large. Windows ranks what is drawn
+/// into by its size, so the small ones are the first of them to go, and reading them over the bus costs as much.
+pub(super) fn goes_last(bytes: u64, flags: u32) -> bool {
+    comes_first(asked(), bytes, flags)
+}
+
+/// Whether the memory of the engine's buffers comes before all the rest, too.
+pub(super) fn buffers_go_last() -> bool {
+    asked() == Keeps::More
+}
+
+fn comes_first(keeps: Keeps, bytes: u64, flags: u32) -> bool {
+    const WRITTEN: i32 = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET.0 | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0 | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0;
+    let most = match keeps {
+        Keeps::Nothing => return false,
+        Keeps::Small => 16 << 20,
+        Keeps::More => 64 << 20,
+    };
+    flags & WRITTEN as u32 != 0 && bytes <= most
+}
+
+/// These count most.
+pub(super) fn count_most(these: &[&ID3D12Resource]) {
+    rank(these, D3D12_RESIDENCY_PRIORITY_MAXIMUM);
+}
+
 /// One of those that may go beside the card: its bytes, when it was last written, and how often it came back from there.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Idle {
@@ -198,8 +248,12 @@ pub(super) fn go_beside(all: &[Idle], now: u32, surely: bool) -> Vec<usize> {
 
 /// These count least when the card has not enough for everybody, or as much as others that are drawn into.
 pub(super) fn count(these: &[&ID3D12Resource], least: bool) {
+    rank(these, if least { D3D12_RESIDENCY_PRIORITY_MINIMUM } else { D3D12_RESIDENCY_PRIORITY_HIGH });
+}
+
+fn rank(these: &[&ID3D12Resource], how: D3D12_RESIDENCY_PRIORITY) {
     let Some(one) = these.first() else { return };
-    let how = vec![if least { D3D12_RESIDENCY_PRIORITY_MINIMUM } else { D3D12_RESIDENCY_PRIORITY_HIGH }; these.len()];
+    let how = vec![how; these.len()];
     let all: Vec<Option<ID3D12Pageable>> = these.iter().map(|r| r.cast().ok()).collect();
     let mut device: Option<ID3D12Device1> = None;
     // SAFETY: live textures with memory of their own; both lists live for the call. (If it fails they count as they did.)
@@ -229,6 +283,21 @@ mod tests {
         assert_eq!((which([line, room], [false, true], 30), which([line + 1, room], [false, true], 30)), (None, Some(Go::Over(30))));
         assert_eq!(which([room, room], [false, false], 30), None);
         assert_eq!((which([line + 1, room], [true, true], 30), which([room, room], [true, true], 30)), (Some(Go::Over(30)), Some(Go::Idle(30))));
+    }
+
+    #[test]
+    fn pictures_the_card_writes_come_first_on_trial() {
+        assert_eq!([None, Some("0"), Some(" 1 "), Some("2"), Some("3")].map(keeps), [Keeps::Nothing, Keeps::Nothing, Keeps::Small, Keeps::More, Keeps::Nothing]);
+        const MIB: u64 = 1 << 20;
+        let [target, depth, unordered] = [1, 2, 4];
+        for flags in [target, depth, unordered, target | unordered] {
+            let first = |keeps| [MIB / 16, 16 * MIB, 17 * MIB, 64 * MIB, 65 * MIB].map(|bytes| comes_first(keeps, bytes, flags));
+            assert_eq!(first(Keeps::Nothing), [false; 5]);
+            assert_eq!(first(Keeps::Small), [true, true, false, false, false]);
+            assert_eq!(first(Keeps::More), [true, true, true, true, false]);
+        }
+        // What is only read (8: no shader reads it).
+        assert!(!comes_first(Keeps::More, MIB, 0) && !comes_first(Keeps::More, MIB, 8));
     }
 
     #[test]

@@ -14,9 +14,19 @@ pub(super) const NVIDIA: u32 = 0x10de;
 
 const SETTING: u32 = 0x001a_bc0f;
 const ENOUGH: u32 = 1 << 30;
+/// What the driver keeps where nothing is set.
+const UNSET: u32 = 512 << 20;
 /// Whether the driver keeps on disk what it compiled, and the most MiB of it (NVIDIA's own list has both: PS_SHADERDISKCACHE and its MAX_SIZE).
 const ON_DISK: u32 = 0x0019_8fff;
 const ON_DISK_MIB: u32 = 0x00ac_8497;
+/// Whether the driver holds the pictures by the screen, whatever a program asks for, and its own limit of frames a second (NVIDIA's own list:
+/// VSYNCMODE and FRL_FPS).
+const BY_THE_SCREEN: u32 = 0x00a8_79cf;
+const MOST_FRAMES: u32 = 0x1083_5002;
+/// How finely the driver reads textures (NVIDIA's own list: QUALITY_ENHANCEMENTS), and whether it may use Resizable BAR for a program (in no public
+/// list). Another program that changes them for the game's name changes them for this one too: a player's frames came unevenly for that.
+const FILTERING: u32 = 0x00ce_2691;
+const RESIZABLE_BAR: u32 = 0x000f_00ba;
 /// The profile a program without one gets: the one `darner nv-profile` makes too (`apps/darner/src/nvprofile.rs`), whose `--remove` takes it away.
 const PROFILE: &str = "Leviak (shader heap)";
 
@@ -156,12 +166,51 @@ pub(super) fn busy() -> Option<f32> {
     (answer == 0 && states.parts[0][0] & 1 != 0).then_some(states.parts[0][1] as f32)
 }
 
+/// What the driver's word for a screen's variable refresh (G-Sync) comes to: `NV_GET_VRR_INFO`'s bits.
+fn refresh_says(bits: u32) -> &'static str {
+    let [ENABLED, POSSIBLE, ASKED, IN_IT]: [u32; 4] = [1, 2, 4, 16];
+    match bits {
+        b if b & (ENABLED | IN_IT) != 0 => "on: the screen follows the pictures (G-Sync)",
+        b if b & ASKED != 0 => "asked for, but not in use now",
+        b if b & POSSIBLE != 0 => "off, though the screen can do it",
+        _ => "not to be had on this screen",
+    }
+}
+
+/// Whether the screen `name` (as Windows calls it, `\\.\DISPLAY1`) refreshes when a picture is there, by NVIDIA's driver. None: it does not say.
+pub(super) fn follows_the_pictures(name: &str) -> Option<&'static str> {
+    #[repr(C)]
+    struct Said {
+        version: u32,
+        bits: u32,
+        more: [u32; 4],
+    }
+    type Find = unsafe extern "C" fn(*const std::ffi::c_char, *mut u32) -> i32;
+    type Ask = unsafe extern "C" fn(u32, *mut Said) -> i32;
+    static ASKS: OnceLock<Option<(Find, Ask)>> = OnceLock::new();
+    // SAFETY: the driver's functions as its header has them.
+    let functions = || Driver::load().and_then(|driver| unsafe { Ok((driver.get::<Find>(0xae45_7190)?, driver.get::<Ask>(0xdf8f_da57)?)) }).ok();
+    let &(find, ask) = ASKS.get_or_init(functions).as_ref()?;
+    let name = std::ffi::CString::new(name).ok()?;
+    let (mut screen, mut said) = (0, Said { version: size_of::<Said>() as u32 | 1 << 16, bits: 0, more: [0; 4] });
+    // SAFETY: a name that ends, and room for both answers; the structure says its size.
+    let answered = unsafe { find(name.as_ptr(), &mut screen) == 0 && ask(screen, &mut said) == 0 };
+    answered.then(|| refresh_says(said.bits))
+}
+
 /// A path as the driver knows programs: without the mark (`\\?\`) of one that Windows is to take as it stands.
 fn plain(path: &str) -> &str {
     path.strip_prefix(r"\\?\").filter(|rest| rest.as_bytes().get(1) == Some(&b':')).unwrap_or(path)
 }
 
-/// Sees to it that this program's profile has [`ENOUGH`], or `exactly` that. The value there was, and the one there is now.
+/// The setting's value after a start that found `before` (nought: nothing is set) and is content with `least`.
+fn at_least(before: u32, least: u32) -> u32 {
+    let has = if before == 0 { UNSET } else { before };
+    if has >= least { before } else { least }
+}
+
+/// Sees to it that this program's profile has [`ENOUGH`] (or what the player chose, if that is less), or `exactly` that. The value there was, and the
+/// one there is now.
 fn set(exactly: Option<u32>) -> Result<(u32, u32), Refused> {
     let path = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut whole = path.to_str().map(plain).and_then(text).ok_or("the program's path is too long for the driver")?;
@@ -196,6 +245,12 @@ unsafe fn in_session(driver: &Driver, all: Handle, whole: &mut Text, name: Text,
         let mut profile: Handle = std::ptr::null_mut();
         let found = find(all, whole.as_mut_ptr(), &mut profile, &mut *empty::<Program>());
         let new = found == NO_SUCH_PROGRAM;
+        let least = if cfg!(test) { ENOUGH } else { super::driver_room::least(ENOUGH) };
+        // (Nothing is set, and the player wants no more: no profile is made for that.)
+        if new && exactly.is_none() && at_least(0, least) == 0 {
+            crate::session::room_for_programs(0);
+            return Ok((0, 0));
+        }
         if new {
             let mut ours = text(PROFILE).ok_or("a name")?;
             let there = by_name(all, ours.as_mut_ptr(), &mut profile);
@@ -229,7 +284,15 @@ unsafe fn in_session(driver: &Driver, all: Handle, whole: &mut Text, name: Text,
         tracing::info!("PC renderer: the driver's profile for this program is {named:?}, with {} MiB for its programs", before >> 20);
         crate::advice::driver_profile(named);
         tracing::info!("PC renderer: the driver's own files of compiled programs: {}", on_disk(driver, all, profile));
-        let now = exactly.unwrap_or_else(|| before.max(ENOUGH));
+        let (said, less) = held_back(value(driver, all, profile, BY_THE_SCREEN), value(driver, all, profile, MOST_FRAMES));
+        if less {
+            tracing::warn!("PC renderer: the driver holds the frames back, whatever is chosen here: {said}");
+        } else {
+            tracing::info!("PC renderer: the driver's own hold on the frames: {said}");
+        }
+        let others = set_by_others(value(driver, all, profile, FILTERING), value(driver, all, profile, RESIZABLE_BAR));
+        tracing::info!("PC renderer: the driver's other settings for this program: {others}");
+        let now = exactly.unwrap_or_else(|| at_least(before, least));
         if now != before {
             let mut setting = empty::<Setting>();
             (setting.id, setting.value[0]) = (SETTING, now);
@@ -260,20 +323,65 @@ unsafe fn name_of(driver: &Driver, all: Handle, profile: Handle) -> String {
     String::from_utf16_lossy(&info.name[..end])
 }
 
+/// What a setting is for a profile, or for all programs where the profile says nothing of its own; none: nobody set it.
+///
+/// # Safety
+/// As [`on_disk`].
+unsafe fn value(driver: &Driver, all: Handle, profile: Handle, id: u32) -> Option<u32> {
+    // SAFETY: as in `set`.
+    unsafe {
+        let read: unsafe extern "C" fn(Handle, Handle, u32, *mut Setting) -> i32 = driver.get(0x73bf_8338).ok()?;
+        let mut setting = empty::<Setting>();
+        (read(all, profile, id, &mut *setting) == 0).then_some(setting.value[0])
+    }
+}
+
+/// How the driver holds frames back by itself, and whether that is less than the screen could show. (With half the screen's rate, generated pictures
+/// count: 58 shown on a screen of 120 Hz are 29 of the game's own, with the card half idle, and nothing in our menu changes it.)
+fn held_back(screen: Option<u32>, most: Option<u32>) -> (String, bool) {
+    let (how, part) = match screen {
+        None | Some(0x6092_5292) => ("vertical sync as the game asks".to_owned(), false),
+        Some(0x0841_6747) => ("vertical sync off".to_owned(), false),
+        Some(0x4781_4940) => ("vertical sync on".to_owned(), false),
+        Some(0x3261_0244) => ("vertical sync at HALF the screen's rate".to_owned(), true),
+        Some(0x7127_1021) => ("vertical sync at a THIRD of the screen's rate".to_owned(), true),
+        Some(0x1324_5256) => ("vertical sync at a QUARTER of the screen's rate".to_owned(), true),
+        Some(0x1888_8888) => ("vertical sync \"fast\"".to_owned(), false),
+        Some(other) => (format!("vertical sync {other:#010x}"), false),
+    };
+    match most {
+        None | Some(0) => (format!("{how}; no limit of its own"), part),
+        Some(most) => (format!("{how}; a limit of its own of {most} frames a second, generated ones too"), true),
+    }
+}
+
+/// What the driver was told of textures and Resizable BAR, read and never written.
+fn set_by_others(filtering: Option<u32>, bar: Option<u32>) -> String {
+    let textures = match filtering {
+        None => "nothing set".to_owned(),
+        Some(0xffff_fff6) => "high quality".to_owned(),
+        Some(0) => "quality (the usual)".to_owned(),
+        Some(10) => "PERFORMANCE".to_owned(),
+        Some(20) => "HIGH PERFORMANCE".to_owned(),
+        Some(other) => format!("{other:#x}"),
+    };
+    let bar = match bar {
+        None => "nothing set".to_owned(),
+        Some(0) => "OFF".to_owned(),
+        Some(1) => "on".to_owned(),
+        Some(other) => format!("{other:#x}"),
+    };
+    format!("textures: {textures}; Resizable BAR: {bar}")
+}
+
 /// What the driver's settings say about its files, read and never written. (Without them every start compiles everything again, a hundred milliseconds
 /// for a program instead of a few, though what Direct3D gave us to keep is there.)
 ///
 /// # Safety
 /// `all` is an open session with its settings loaded, `profile` one of its profiles.
 unsafe fn on_disk(driver: &Driver, all: Handle, profile: Handle) -> String {
-    let read = |id| {
-        // SAFETY: as in `set`.
-        unsafe {
-            let read: unsafe extern "C" fn(Handle, Handle, u32, *mut Setting) -> i32 = driver.get(0x73bf_8338).ok()?;
-            let mut setting = empty::<Setting>();
-            (read(all, profile, id, &mut *setting) == 0).then_some(setting.value[0])
-        }
-    };
+    // SAFETY: the caller's.
+    let read = |id| unsafe { value(driver, all, profile, id) };
     let on = match read(ON_DISK) {
         Some(0) => {
             crate::advice::driver_keeps_no_files();
@@ -313,7 +421,7 @@ pub(super) fn ask_for_room(memory: u64) {
         return;
     }
     match set(None) {
-        Ok((before, now)) if before == now => tracing::info!("PC renderer: the driver keeps {} MiB for this program's programs", now >> 20),
+        Ok((before, now)) if before == now => tracing::info!("PC renderer: the driver keeps {} MiB for this program's programs", if now == 0 { UNSET } else { now } >> 20),
         Ok((before, now)) => {
             tracing::info!("PC renderer: the driver is to keep {} MiB for this program's programs ({} MiB before); from the next start on for certain", now >> 20, before >> 20);
         }
@@ -362,6 +470,16 @@ mod tests {
     }
 
     #[test]
+    fn a_start_raises_the_heap_only_to_what_the_player_wants() {
+        let mib = |n: u32| n << 20;
+        // Nobody chose: 1 GiB at least, and more is left alone.
+        assert_eq!([0, 512, 768, 1024, 2048].map(|n| at_least(mib(n), ENOUGH) >> 20), [1024, 1024, 1024, 1024, 2048]);
+        // Chosen: 512, set or not, stays as it is; and 768 is raised to only from less.
+        assert_eq!([0, 512, 768, 2048].map(|n| at_least(mib(n), mib(512)) >> 20), [0, 512, 768, 2048]);
+        assert_eq!([0, 512, 768, 1024].map(|n| at_least(mib(n), mib(768)) >> 20), [768, 768, 768, 1024]);
+    }
+
+    #[test]
     fn the_driver_gets_a_path_as_it_keeps_them() {
         assert_eq!(plain(r"\\?\C:\Games\native\leviak.exe"), r"C:\Games\native\leviak.exe");
         assert_eq!(plain(r"C:\Games\leviak.exe"), r"C:\Games\leviak.exe");
@@ -377,6 +495,34 @@ mod tests {
     }
 
     #[test]
+    fn what_the_driver_holds_back_by_itself_is_named() {
+        assert_eq!(held_back(None, None), ("vertical sync as the game asks; no limit of its own".to_owned(), false));
+        let (said, less) = held_back(Some(0x3261_0244), Some(0));
+        assert!(less && said.contains("HALF"), "{said}");
+        let (said, less) = held_back(Some(0x4781_4940), Some(58));
+        assert!(less && said.contains("vertical sync on") && said.contains("58"), "{said}");
+        assert!(!held_back(Some(0x4781_4940), None).1);
+    }
+
+    #[test]
+    fn what_another_program_told_the_driver_is_named() {
+        assert_eq!(set_by_others(None, None), "textures: nothing set; Resizable BAR: nothing set");
+        assert_eq!(set_by_others(Some(10), Some(0)), "textures: PERFORMANCE; Resizable BAR: OFF");
+        assert_eq!(set_by_others(Some(-10i32 as u32), Some(1)), "textures: high quality; Resizable BAR: on");
+        assert!(set_by_others(Some(7), Some(9)).contains("0x7; Resizable BAR: 0x9"));
+    }
+
+    #[test]
+    fn a_screen_that_follows_the_pictures_is_told_from_one_that_only_could() {
+        for (bits, begins) in [(0b1_0111, "on"), (0b0_0001, "on"), (0b0_0110, "asked"), (0b0_1010, "off"), (0b0_1000, "not"), (0, "not")] {
+            assert!(refresh_says(bits).starts_with(begins), "{bits:#b}: {}", refresh_says(bits));
+        }
+        assert_eq!(follows_the_pictures("no screen"), None);
+        // (Whichever this PC has: only asked.)
+        println!("{:?}", follows_the_pictures(r"\\.\DISPLAY1"));
+    }
+
+    #[test]
     fn the_driver_says_what_it_keeps_on_disk() {
         let Ok(driver) = Driver::load() else { return };
         // SAFETY: as in `set`; everything here only reads.
@@ -388,6 +534,7 @@ mod tests {
             let (mut all, mut profile): (Handle, Handle) = (std::ptr::null_mut(), std::ptr::null_mut());
             assert_eq!((open(&mut all), load(all), everybodys(all, &mut profile)), (0, 0, 0));
             let said = on_disk(&driver, all, profile);
+            println!("{:?}", held_back(value(&driver, all, profile, BY_THE_SCREEN), value(&driver, all, profile, MOST_FRAMES)));
             let name = name_of(&driver, all, profile);
             println!("everybody's profile: {name}");
             assert!(!name.is_empty() && name != "a profile without a name");

@@ -65,6 +65,32 @@ fn a_small_processor_has_helpers_enough_for_its_drive() {
 }
 
 #[test]
+fn no_more_unpack_at_once_than_may_and_nobody_waits_for_good() {
+    let turns = Turns::new(2);
+    let (now, most) = (AtomicU64::new(0), AtomicU64::new(0));
+    std::thread::scope(|all| {
+        for _ in 0..6 {
+            all.spawn(|| {
+                for _ in 0..20 {
+                    let turn = turns.one();
+                    if turn.is_some() {
+                        most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+                        std::thread::yield_now();
+                        now.fetch_sub(1, SeqCst);
+                    }
+                }
+            });
+        }
+    });
+    assert!((1..=2).contains(&most.load(SeqCst)), "{most:?}");
+    let (_one, two) = (turns.one().unwrap(), turns.one().unwrap());
+    let began = Instant::now();
+    assert!(turns.one().is_none() && began.elapsed() >= Turns::PATIENCE / 2, "it goes without after a while");
+    drop(two);
+    assert!(turns.one().is_some(), "a turn comes back");
+}
+
+#[test]
 fn what_is_late_is_not_unpacked_behind_the_game() {
     let (soon, late) = (LATE - Duration::from_millis(1), LATE);
     assert_eq!([SOON, SOMETIME].map(|lane| unpacked_at(true, lane, soon)), [THREAD_PRIORITY_BELOW_NORMAL; 2]);

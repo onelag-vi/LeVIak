@@ -154,6 +154,8 @@ struct Reader {
     reports: Vec<(u64, PadState)>,
     /// The pads whose motors turn.
     motors: Vec<MotorTarget>,
+    /// When a pad was used last.
+    pad_at: Option<Instant>,
     /// A pad was used: from then on a keyboard without bindings is a keyboard, and no stand-in for a pad.
     pad_used: bool,
     hotkeys: Hotkeys,
@@ -175,6 +177,13 @@ struct Pads {
     used: Option<LastInput>,
 }
 
+/// Whether the pads' motors rest: the keyboard and mouse are in use, and no pad was so lately (`since`) that both are used together, as a trigger held
+/// while the mouse aims. (A PlayStation pad sees to it itself: `pad::playstation_aside`.)
+fn motors_rest(last: Option<LastInput>, since: Option<Duration>) -> bool {
+    const TOGETHER: Duration = Duration::from_secs(1);
+    last == Some(LastInput::KeyboardMouse) && since.is_none_or(|since| since >= TOGETHER)
+}
+
 impl Reader {
     fn new(script: Option<Scripted>) -> Self {
         Self {
@@ -186,6 +195,7 @@ impl Reader {
             nintendo: [false; PADS],
             reports: Vec::new(),
             motors: Vec::new(),
+            pad_at: None,
             pad_used: false,
             hotkeys: Hotkeys::from_env(),
             bound: Router::default(),
@@ -232,6 +242,16 @@ impl Reader {
         let nintendo = self.nintendo;
         let used = select_host_pads(mode, &mut pads, active, hid, &nintendo);
         Pads { all: joined_input(mode, &pads, hid), used }
+    }
+
+    /// Leaves out the pads that are to lie still: `used`: a pad is, in this frame; `last`: what was before it.
+    fn rest_motors(&mut self, used: bool, last: Option<LastInput>, now: Instant) {
+        if used {
+            self.pad_at = Some(now);
+        }
+        if motors_rest(last, self.pad_at.map(|at| now.saturating_duration_since(at))) {
+            self.motors.retain(|motor| matches!(motor, MotorTarget::Hid(_)));
+        }
     }
 
     /// What the pads' buttons do that is not the game's, and what is left of them for it or for a panel of ours (`out`).
@@ -284,6 +304,7 @@ pub(crate) fn next() -> Keys {
     crate::pad::note_other_pad(reader.pads.iter().any(Option::is_some));
     let now = reader.began.elapsed().as_micros() as u64;
     let Pads { all, used } = reader.pads_of_frame(focused, out, now, playstation::pads_into);
+    reader.rest_motors(used.is_some(), crate::pad::last_input(), Instant::now());
     rumble::route(&reader.motors);
     let (all, asked) = reader.asks(out, all, Instant::now());
     *lock(&PADS_NOW) = all;
@@ -387,12 +408,18 @@ pub(crate) fn next() -> Keys {
     keyboard
 }
 
-/// Enter or Space while the keyboard and the mouse are a mod's: neither TrueKeys nor `typed` has them then. (Not the click: nobody here knows whether
-/// the mod's pointer is over that entry.)
+/// Enter, Space or the left button while the keyboard and the mouse are a mod's: neither TrueKeys nor `typed` has them then. (Nobody here knows where
+/// the mod's pointer is. But whatever it is over has the highlight, as a player of JF PC Native Controls saw, and a press only counts while an entry of
+/// ours has that: a click on another entry is the game's.)
 fn confirms_for_a_mod(held: Keys) -> bool {
+    crate::library::controls_are_a_mods() && confirms_there(held)
+}
+
+fn confirms_there(held: Keys) -> bool {
     const ENTER: u8 = 0x0D;
     const SPACE: u8 = 0x20;
-    crate::library::controls_are_a_mods() && (held.has(ENTER) || held.has(SPACE))
+    const LEFT_BUTTON: u8 = 0x01;
+    held.has(ENTER) || held.has(SPACE) || held.has(LEFT_BUTTON)
 }
 
 /// This frame's input was for an entry of ours in the game's menu.
@@ -432,6 +459,15 @@ mod tests {
 
     fn frame(reader: &mut Reader, focused: bool, now: u64, reports: &[(u64, PadState)]) -> PadState {
         reader.pads(Mode::Auto, focused, now, |out| out.extend_from_slice(reports)).all
+    }
+
+    #[test]
+    fn a_mods_click_confirms_like_its_keys_do() {
+        let held = |keys: &[u8]| keys.iter().copied().collect::<Keys>();
+        assert!([0x0D, 0x20, 0x01].iter().all(|&key| confirms_there(held(&[key]))), "Enter, Space, the left button");
+        // The right button goes back, and the letters and the arrows do not choose.
+        assert!([0x02, 0x04, b'E', 0x26, 0x1B].iter().all(|&key| !confirms_there(held(&[key]))) && !confirms_there(Keys::default()));
+        assert!(!confirms_for_a_mod(held(&[0x0D, 0x01])), "no mod has the controls here");
     }
 
     #[test]
@@ -512,6 +548,31 @@ mod tests {
             assert_eq!(frame(&mut reader, true, 83_333).0, there);
             assert!(!reader.motors.is_empty());
         }
+    }
+
+    #[test]
+    fn a_pad_lies_still_while_the_keyboard_and_mouse_are_in_use() {
+        use LastInput::{KeyboardMouse, Pad};
+        use MotorTarget::{Hid, Host};
+        let mut reader = Reader::new(None);
+        let began = Instant::now();
+        let mut left = |used, last, ms| {
+            reader.motors = vec![Host(0), Host(4), Hid(1)];
+            reader.rest_motors(used, last, began + Duration::from_millis(ms));
+            reader.motors.clone()
+        };
+        let all = [Host(0), Host(4), Hid(1)];
+        // Nobody touched anything yet; then the keyboard alone. (A PlayStation pad's own part sees to it.)
+        assert_eq!(left(false, None, 0), all);
+        assert_eq!(left(false, Some(KeyboardMouse), 10), [Hid(1)]);
+        // A pad is used, and the mouse beside it: both are in use for a second after the pad's last.
+        assert_eq!(left(true, Some(KeyboardMouse), 20), all);
+        assert_eq!(left(false, Some(KeyboardMouse), 900), all);
+        assert_eq!(left(false, Some(KeyboardMouse), 1020), [Hid(1)]);
+        // Put down without anything else being used it goes on, as in a scene; and it comes back at its first press.
+        assert_eq!(left(false, Some(Pad), 60_000), all);
+        assert_eq!(left(false, Some(KeyboardMouse), 61_000), [Hid(1)]);
+        assert_eq!(left(true, Some(KeyboardMouse), 61_010), all);
     }
 
     #[test]

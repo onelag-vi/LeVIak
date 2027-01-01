@@ -12,6 +12,10 @@ use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerf
 const PLACES: usize = 32;
 /// How often it is said.
 const EVERY: Duration = Duration::from_secs(10);
+/// So many pictures are looked at for whether they come in heaps: some two seconds.
+const STRETCH: usize = 240;
+/// Each is held against so many around it: two frames' at 4x.
+const NEAR: usize = 8;
 /// Longer than this apart, something else happened (a load, a menu): not counted.
 const APART: f64 = 200.0;
 
@@ -31,6 +35,9 @@ pub(super) struct Even {
     /// How many of them the card was not through with when they were handed over.
     late: usize,
     said: Instant,
+    /// The same as `gaps` over a stretch of [`STRETCH`], and what [`heaped`] says of those that are over.
+    lately: Vec<f64>,
+    heaps: Vec<usize>,
 }
 
 /// A picture whose list is on its way.
@@ -84,6 +91,8 @@ impl Even {
                 gaps: Vec::new(),
                 late: 0,
                 said: Instant::now(),
+                lately: Vec::with_capacity(STRETCH),
+                heaps: Vec::with_capacity(2),
             };
             even.compares()?;
             Ok(even)
@@ -143,6 +152,11 @@ impl Even {
                 let gap = (at - last).max(0.0);
                 if gap < APART {
                     self.gaps.push(gap);
+                    self.lately.push(gap);
+                    if self.lately.len() == STRETCH {
+                        self.heaps.push(heaped(&self.lately));
+                        self.lately.clear();
+                    }
                 }
             }
         }
@@ -158,6 +172,11 @@ impl Even {
                 self.last = None;
             }
         }
+    }
+
+    /// After each two stretches: so many of a hundred came right behind the one before, in both of them.
+    pub(super) fn crowded(&mut self) -> Option<usize> {
+        if self.heaps.len() < 2 { None } else { self.heaps.drain(..).min() }
     }
 
     /// How far apart they came, in milliseconds.
@@ -178,13 +197,26 @@ impl Even {
     }
 }
 
+/// How many of a hundred came less than half a step behind the one before.
+fn close(gaps: &[f64]) -> usize {
+    let mean = gaps.iter().sum::<f64>() / gaps.len() as f64;
+    gaps.iter().filter(|&&gap| gap < mean / 2.0).count() * 100 / gaps.len()
+}
+
+/// The same with the step of the moment: the game may have gone twice as fast half of the time, and that is no heap.
+fn heaped(gaps: &[f64]) -> usize {
+    let parts = gaps.chunks(NEAR);
+    let all = parts.len();
+    parts.map(close).sum::<usize>() / all
+}
+
 /// None: too few to say.
 fn said(gaps: &mut [f64]) -> Option<String> {
     if gaps.len() < 20 {
         return None;
     }
     let mean = gaps.iter().sum::<f64>() / gaps.len() as f64;
-    let close = gaps.iter().filter(|&&gap| gap < mean / 2.0).count() * 100 / gaps.len();
+    let close = close(gaps);
     gaps.sort_by(f64::total_cmp);
     let at = |part: usize| gaps[(gaps.len() - 1) * part / 100];
     Some(format!(
@@ -206,5 +238,15 @@ mod tests {
         let pairs = line(&[2.0, 24.4]);
         assert!(pairs.contains("13.2 ms apart") && pairs.contains("less than 2.0 ms") && pairs.contains("; 50 of 100"), "{pairs}");
         assert_eq!(said(&mut [5.0; 19]), None);
+    }
+
+    #[test]
+    fn a_game_that_goes_faster_for_a_while_is_no_heap() {
+        // Half of the time at 100 pictures a second and half at 30, all at even steps.
+        let two_speeds = [[10.0; 120], [33.0; 120]].concat();
+        assert_eq!((close(&two_speeds), heaped(&two_speeds)), (50, 0));
+        // Four to a frame of 40 ms: all at once, two and two, at even steps, at nearly even ones.
+        let four = |gaps: [f64; 4]| heaped(&gaps.repeat(STRETCH / 4));
+        assert_eq!([four([0.2, 0.2, 0.2, 39.4]), four([1.0, 19.0, 1.0, 19.0]), four([10.0; 4]), four([7.0, 13.0, 8.0, 12.0])], [75, 50, 0, 0]);
     }
 }

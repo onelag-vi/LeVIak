@@ -176,7 +176,9 @@ pub(crate) fn to_fetch() -> bool {
 /// Has them fetched, which takes as long as the download does. The game knows of them from its next start on.
 pub(crate) fn fetch() -> Result<(), String> {
     fetched_by(&fetcher().ok_or("leviak.exe was not found")?, "get-xess", PATIENCE)?;
-    files::first(&files::places_of_intels(files::home().as_deref())).map(|_| ()).map_err(|looked| format!("they are not there: {looked}"))
+    let home = files::home();
+    let all = [files::places_of_intels(home.as_deref()), files::places_of_intels_upscaler(home.as_deref())];
+    all.iter().try_for_each(|places| files::first(places).map(|_| ())).map_err(|looked| format!("they are not there: {looked}"))
 }
 
 /// How long a download may take.
@@ -295,6 +297,31 @@ impl Drop for Context {
     }
 }
 
+/// Whether a tick waits as long as XeLL says. `LEVIAK_PC_XELL_SLEEP=0`: on AMD's cards it does not, and XeLL has its mode and its markers alone, which
+/// the generator needs. HIIkatsu/vodka-rdna2 (`1f54172`, after Tequila 3.1.1, GPL-3.0-or-later) says of single waits of 120 to 132 ms there; not
+/// measured here, so it waits by itself.
+pub(super) fn sleeps() -> bool {
+    static NOT: OnceLock<bool> = OnceLock::new();
+    let not = *NOT.get_or_init(|| {
+        let not = without_sleep(super::card::radeon().is_some(), std::env::var("LEVIAK_PC_XELL_SLEEP").ok().as_deref());
+        if not {
+            tracing::info!("frame generation: no tick waits for XeLL (LEVIAK_PC_XELL_SLEEP=0)");
+        }
+        not
+    });
+    !not
+}
+
+fn without_sleep(amd: bool, asked: Option<&str>) -> bool {
+    amd && asked.is_some_and(|v| v.trim() == "0")
+}
+
+#[test]
+fn a_tick_waits_for_xell_unless_an_amd_card_is_asked_not_to() {
+    assert_eq!([None, Some("1"), Some(""), Some(" 0 ")].map(|asked| without_sleep(true, asked)), [false, false, false, true]);
+    assert!(!without_sleep(false, Some("0")));
+}
+
 /// Its low latency (XeLL), which holds a tick of the game back and is told where a frame's parts begin and end: [`super::reflex`] sees to both, on the
 /// threads that do them.
 pub(super) struct Latency {
@@ -310,6 +337,9 @@ unsafe impl Sync for Latency {}
 impl Latency {
     /// Before anything of `frame` begins: returns when it may.
     pub(super) fn sleep(&self, frame: u64) -> i32 {
+        if !sleeps() {
+            return 0;
+        }
         // SAFETY: a context of ours.
         unsafe { (self.api.xell_sleep)(self.of.0, frame as u32) }
     }
@@ -409,7 +439,7 @@ impl Proxy {
                 return Err("it makes no pictures on this card".into());
             }
             HERE.store(properties.most.min(generate::MOST), Relaxed);
-            tracing::info!("frame generation: the window's buffers are XeSS's, which makes up to {} to a frame here and shows them itself", properties.most);
+            tracing::info!("frame generation: the window's buffers are XeSS's, which makes up to {} for each of the engine's here and shows them itself", properties.most);
             let now = Now { id: 0, last: 0, count: 0, on: false, troubles: 0, trouble: String::new(), first: true, told: None, figures: Default::default() };
             Ok((swap.cast().map_err(crate::d3d::err("XeSS's swap chain"))?, Proxy { api, flags, now: RefCell::new(now), fg, xell }))
         }

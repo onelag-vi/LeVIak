@@ -1,9 +1,10 @@
 //! What the bench kit (`tools/bench-kit`) drives a run nobody plays with: Classic's remote block ([`remote`]), its flight along the city route
-//! ([`route`]) and a row for every frame ([`record`]). Only in a program built with the feature `bench-remote`, and there only while the kit asks
-//! for it (`LEVIAK_REMOTE`, `LEVIAK_BENCH_CSV`); nobody else has any of this.
+//! ([`route`]), a row for every frame ([`record`]) and the same hour and weather in every run ([`sky`]). Only in a program built with the feature `bench-remote`, and there only while the kit asks
+//! for it (`LEVIAK_REMOTE`, `LEVIAK_BENCH_CSV`, `LEVIAK_BENCH_CLOCK`, `LEVIAK_BENCH_WEATHER`); nobody else has any of this.
 mod record;
 mod remote;
 mod route;
+mod sky;
 
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -50,6 +51,13 @@ pub(crate) fn begins(base: usize, size: usize) {
     }
 }
 
+/// The title's script update is hooked: with the remote block open, the kit's hour and weather can be held.
+pub(crate) fn scripts_hooked() {
+    if KIT.get().is_some() {
+        sky::install();
+    }
+}
+
 /// The kit's pads over what the PC has.
 fn over(pads: &mut [Option<PadState>; PADS]) {
     laid_over(pads, *SLOTS.lock().unwrap_or_else(PoisonError::into_inner));
@@ -90,12 +98,57 @@ pub(crate) fn shown(n: u64, took: Duration, drawn: u64, memory: fn() -> Option<[
         block.presented_at(n, record::unix_us(), drawn);
         tags = block.tags(n);
     }
+    if let Some((_, tags)) = tags {
+        FLIGHT.lock().unwrap_or_else(PoisonError::into_inner).takes(tags, Instant::now());
+    }
     record::frame(n, took, drawn, tags, memory);
+}
+
+/// Where the kit's flight is: the last record of its tags, and since when it is that.
+#[derive(Default)]
+struct Flight(Option<(remote::Tags, Instant)>);
+
+/// A flight whose tags have not changed for so long is over.
+const OVER: Duration = Duration::from_secs(2);
+
+impl Flight {
+    fn takes(&mut self, tags: remote::Tags, now: Instant) {
+        if self.0.is_none_or(|(last, _)| last[0] != tags[0]) {
+            self.0 = Some((tags, now));
+        }
+    }
+
+    fn at(&self, now: Instant) -> Option<([f32; 2], u32)> {
+        let (tags, _) = self.0.filter(|&(_, since)| now.saturating_duration_since(since) < OVER)?;
+        Some(([f32::from_bits(tags[2]), f32::from_bits(tags[3])], tags[1]))
+    }
+}
+
+static FLIGHT: Mutex<Flight> = Mutex::new(Flight(None));
+
+/// The kit's flight under way, as it says itself: x and y in the world, and the part of the route (from 1; 0 between them).
+pub(crate) fn flight() -> Option<([f32; 2], u32)> {
+    FLIGHT.lock().unwrap_or_else(PoisonError::into_inner).at(Instant::now())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flight_is_where_its_last_tags_say_until_no_more_come() {
+        let (mut flight, start) = (Flight::default(), Instant::now());
+        let tags = |seq: u32, x: f32, part| [seq, part, x.to_bits(), (-5f32).to_bits(), 0, 0, 0, 0];
+        let after = |ms| start + Duration::from_millis(ms);
+        assert_eq!(flight.at(start), None);
+        flight.takes(tags(2, 10.0, 1), start);
+        assert_eq!(flight.at(after(100)), Some(([10.0, -5.0], 1)));
+        flight.takes(tags(4, 11.0, 2), after(1_000));
+        assert_eq!(flight.at(after(2_900)), Some(([11.0, -5.0], 2)));
+        // The same record again at every frame: the kit has gone.
+        flight.takes(tags(4, 11.0, 2), after(2_900));
+        assert_eq!(flight.at(after(3_000)), None);
+    }
 
     #[test]
     fn the_kits_pads_take_the_places_it_names_and_leave_the_others() {

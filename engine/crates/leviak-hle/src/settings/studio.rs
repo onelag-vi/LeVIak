@@ -957,7 +957,7 @@ fn entries(s: &State, page: PageId) -> Vec<(String, String)> {
         }
         PageId::About => vec![
             row("Leviak", leviak_gpu::build_name()),
-            row("Project", "leviak.xyz"),
+            row("Project", "github.com/onelag-vi/LeVIak"),
             row("Back", ""),
         ],
         PageId::Rename => vec![row("Profile name", &format!("{}|", u.typing))],

@@ -48,7 +48,9 @@ const JOINED: u8 = 2;
 /// A program for a driver that refuses its usual form.
 const PLAIN: u8 = 3;
 /// A pixel program that leaves pixels out by their depth ([`super::by_depth`]).
-const BY_DEPTH: u8 = 4;
+const BY_DEPTH: u8 = 5;
+/// Half of a mesh and pixel pair whose unpacked `f16` attributes are packed into `i32`.
+const PACKED: u8 = 4;
 
 /// The end of the name of the file beside a pack that came to harm (`apps/darner`'s `making.rs` looks for it).
 const DAMAGED: &str = "damaged";
@@ -324,6 +326,12 @@ impl Pack {
         of.entry((hash, stage, BY_DEPTH)).map(|e| of.code(e))
     }
 
+    /// The half-pair packed code of program `hash` (`leviak_pack::PACKED`).
+    pub(super) fn packed(&self, hash: u64, stage: Stage) -> Option<Code> {
+        let of = self.behind((hash, stage, PACKED)).unwrap_or(self);
+        of.entry((hash, stage, PACKED)).map(|e| of.code(e))
+    }
+
     /// Whether what lies in the file for `entry`, of which something is wrong, is what was written there; if it is not, the word goes beside
     /// the file.
     fn look(&self, entry: &Entry) {
@@ -397,7 +405,7 @@ fn index(file: &[u8]) -> Result<Vec<Entry>, String> {
         let Some(&stage) = STAGES.get(usize::from(stage)) else {
             return Err(format!("program {hash:016x} of stage number {stage}"));
         };
-        if [USUAL, JOINED, PLAIN, BY_DEPTH].contains(&form) {
+        if [USUAL, JOINED, PLAIN, PACKED, BY_DEPTH].contains(&form) {
             let mark = *file[e + 24..].first_chunk().expect("inside a row");
             out.push(Entry { hash, stage, form, at: at as usize, bindings, code, mark, read: OnceLock::new() });
         }
@@ -468,6 +476,7 @@ pub(crate) mod tests {
                 (7, 2, 1, vec![1], b"another form".to_vec()),
                 (7, 2, 2, vec![], b"joined".to_vec()),
                 (7, 2, 3, vec![], b"plain".to_vec()),
+                (9, 4, 4, vec![], b"packed".to_vec()),
                 (3, 4, 0, Data::of(MESH).written(), b"a mesh".to_vec()),
                 (4, 1, 0, Data::of(PIXEL).written(), b"says pixel".to_vec()),
                 (5, 1, 0, b"VSH5 and nonsense".to_vec(), b"x".to_vec()),
@@ -479,7 +488,8 @@ pub(crate) mod tests {
         assert_eq!(&pack.find(3, Stage::Mesh).unwrap().code[..], b"a mesh");
         assert_eq!(&pack.joined(7, Stage::Pixel).unwrap()[..], b"joined");
         assert_eq!(&pack.plain(7, Stage::Pixel).unwrap()[..], b"plain");
-        assert!(pack.joined(3, Stage::Mesh).is_none() && pack.plain(3, Stage::Mesh).is_none() && pack.find(3, Stage::Vertex).is_none());
+        assert_eq!(&pack.packed(9, Stage::Mesh).unwrap()[..], b"packed");
+        assert!(pack.joined(3, Stage::Mesh).is_none() && pack.plain(3, Stage::Mesh).is_none() && pack.packed(3, Stage::Mesh).is_none() && pack.find(3, Stage::Vertex).is_none());
         assert_eq!(pack.program(3, Stage::Vertex).err().unwrap(), "no finished vertex program 0000000000000003 in the pack");
         assert!(pack.program(4, Stage::Vertex).err().unwrap().contains("that of a pixel program"));
         assert!(pack.program(5, Stage::Vertex).err().unwrap().contains("digest"));
@@ -601,7 +611,7 @@ pub(crate) mod tests {
         let _ = std::fs::remove_file(&file);
     }
 
-    /// The one program of ours that has a raw form is also one of those a newer usual form runs in the place of ([`super::super::renewed`]).
+    /// A newer usual form ([`super::super::renewed`]) stays out of the raw pack, whatever program is in that. (Ours have no raw form today; packs before had this one.)
     #[test]
     fn a_newer_program_does_not_take_the_place_of_a_raw_form() {
         const HASH: u64 = 0xf0c9_1b4d_2578_f5bf;

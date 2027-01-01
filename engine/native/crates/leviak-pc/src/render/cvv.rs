@@ -47,6 +47,8 @@ type Query = unsafe extern "C" fn(*mut c_void, *mut u64, *mut u64) -> i32;
 type CreateHeap = unsafe extern "C" fn(*mut c_void, *const D3D12_HEAP_DESC, *const Params, *const GUID, *mut *mut c_void) -> i32;
 
 static ASKED: AtomicBool = AtomicBool::new(false);
+/// Windows was asked for them, and gives none ([`ask_windows`]).
+static REFUSED: AtomicBool = AtomicBool::new(false);
 /// How heaps are made, once a card gets them this way.
 static MAKES: OnceLock<CreateHeap> = OnceLock::new();
 /// How much of it there is, asked again while the game runs ([`left`]).
@@ -85,9 +87,18 @@ pub(super) fn ask_windows() {
         // SAFETY: one feature, which takes no settings, before any device.
         match unsafe { D3D12EnableExperimentalFeatures(1, &ON_OLDER_WINDOWS, None, None) } {
             Ok(()) => tracing::info!("PC renderer: Windows (build {build}) is asked for memory of the card the processor writes in place"),
-            Err(e) => tracing::info!("PC renderer: Windows (build {build}) gives no memory of the card the processor writes in place: its developer mode is off ({:#010x})", e.code().0),
+            Err(e) => {
+                REFUSED.store(true, Relaxed);
+                tracing::info!("PC renderer: Windows (build {build}) gives no memory of the card the processor writes in place: its developer mode is off ({:#010x})", e.code().0);
+            }
         }
     });
+}
+
+/// `LEVIAK_PC_RENDER_GPU_UPLOAD=buffers`: only the buffers are written in place, and the frames' data lies beside the card. Where a picture is wrong with
+/// both in place and right with neither, this says which of them it is.
+pub(super) fn buffers_alone() -> bool {
+    std::env::var("LEVIAK_PC_RENDER_GPU_UPLOAD").is_ok_and(|v| v.trim() == "buffers")
 }
 
 /// What Windows says of such heaps on this card.
@@ -153,7 +164,13 @@ fn enough(all: u64) -> bool {
 
 /// What a player whose card has none of it could do.
 pub(super) fn advice(vendor: u32) -> &'static str {
-    if vendor == NVIDIA && !ASKED.load(Relaxed) { "; if it is on, `nvapi_cvv = on` in settings.ini gets it from NVIDIA's driver" } else { "" }
+    if vendor == NVIDIA && !ASKED.load(Relaxed) {
+        "; if it is on, `nvapi_cvv = on` in settings.ini gets it from NVIDIA's driver"
+    } else if REFUSED.load(Relaxed) {
+        "; if it is on, the reason is this Windows: before 11 24H2 it has none without its developer mode"
+    } else {
+        ""
+    }
 }
 
 /// How much of the card's memory the driver shows the processor. From here on it can make heaps of it, if that is [`enough`].

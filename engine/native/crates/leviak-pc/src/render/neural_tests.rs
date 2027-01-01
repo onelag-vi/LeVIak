@@ -35,6 +35,18 @@ fn each_pass_reads_what_the_one_before_gave_and_the_last_gives_the_picture() {
 }
 
 #[test]
+fn the_log_says_why_the_model_is_made_anew() {
+    let was = key(SIZE, 28, false);
+    assert!(was.why_anew(None).starts_with("for the first time"));
+    assert_eq!(Key { epoch: 1, ..was }.why_anew(Some(was)), "its preset changed");
+    // Another number of passes counts as a change of the options too: it is named alone.
+    assert_eq!(Key { epoch: 1, passes: 2, ..was }.why_anew(Some(was)), "its passes changed");
+    assert_eq!(Key { laid: true, ..was }.why_anew(Some(was)), "its colours or lights changed");
+    assert_eq!(Key { work: [2, 2], hdr: true, ..was }.why_anew(Some(was)), "the picture's format, the size it works at changed");
+    assert_eq!(was.why_anew(Some(was)), "for the same as before");
+}
+
+#[test]
 fn a_bright_picture_has_ten_bits() {
     assert_eq!(seen_as(23, true), Some(DXGI_FORMAT_R10G10B10A2_UNORM));
     assert_eq!(seen_as(28, true), None);

@@ -28,7 +28,7 @@ fn native_or_less(resolution: &str) -> &'static str {
 /// Ultra is the best picture that fits an RX 9070 XT: some 40 frames a second at 3840x2160 while driving. What costs it
 /// frames without a difference anyone saw, by day or by night, stays below its top; so does the ground's surface, and
 /// the trees' tessellation is left out, as both flicker there.
-const ROWS: [(&str, [&str; 4]); 65] = [
+const ROWS: [(&str, [&str; 4]); 62] = [
     ("engine.upscaler", ["fsr"; 4]),
     (MODE, ["performance", "balanced", "quality", NATIVE]),
     // The mode puts every row of its own back to default, so it comes before those a level sets. Full leaves them to the title.
@@ -51,10 +51,6 @@ const ROWS: [(&str, [&str; 4]); 65] = [
     ("engine.particle_quality", only_ultra("ultra")),
     ("engine.subsurface_scatter_quality", only_ultra("ultra")),
     ("engine.tessellation", only_ultra("ultra")),
-    // Ultra here and in the volumes' lighting, with the raymarch at full size, takes 0.2 ms more of every 4K frame for no
-    // difference seen, at dawn, noon, dusk or night.
-    ("engine.volumetrics_quality", only_ultra("high")),
-    ("engine.water_quality", only_ultra("ultra")),
     ("engine.alpha_transmission", only_ultra("ultra")),
     // Ultra here takes 1.5 ms more for no difference seen.
     ("engine.bvh_quality", ["default"; 4]),
@@ -77,6 +73,8 @@ const ROWS: [(&str, [&str; 4]); 65] = [
     ("engine.shadow_soft_shadows", only_ultra("ultra")),
     ("engine.tree_quality", only_ultra("ultra")),
     ("engine.imposter_quality", only_ultra("ultra")),
+    // Ultra here, with the raymarch at full size, takes 0.2 ms more of every 4K frame for no difference seen, at dawn, noon,
+    // dusk or night.
     ("engine.volumetrics_lighting_quality", only_ultra("high")),
     ("engine.water_lighting_quality", only_ultra("ultra")),
     ("engine.water_simulation_quality", only_ultra("ultra")),
@@ -104,8 +102,6 @@ const ROWS: [(&str, [&str; 4]); 65] = [
     ("engine.water_reflection_res_x", only_ultra("2048")),
     ("engine.water_reflection_res_y", only_ultra("1024")),
     ("engine.water_reflection_ssr", only_ultra("on")),
-    // Fewer shades where the picture is flat: a little faster, and no difference seen standing or driving.
-    ("engine.vrs_enabled", only_ultra("on")),
 ];
 
 /// The game's own value below Ultra.

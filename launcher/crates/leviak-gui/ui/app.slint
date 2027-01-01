@@ -1061,7 +1061,8 @@ component FilesButton inherits DockButton {
         key-pressed(event) => { if event.text == Key.Escape { gone.running = false; root.leaving = false; if Ink.active-popup == root.popup-token { Ink.active-popup = 0; } menu-window.close(); return accept; } reject }
         TouchArea { clicked => { root.leave(); } }
         menu-card := MenuCard {
-            width: 276px; height: self.preferred-height;
+            // Wide enough for the longest name with what it says while there is no such file, in Portuguese too.
+            width: 400px; height: self.preferred-height;
             x: round(root.absolute-position.x / 1px) * 1px; y: round((root.absolute-position.y - self.height - Ink.space-2) / 1px) * 1px;
             grow-x: Ink.space-6; grow-y: self.height; leaving: root.leaving;
             TouchArea {}

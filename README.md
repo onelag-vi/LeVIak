@@ -1,6 +1,6 @@
 <p align="center"><img src="launcher/marca/icones/red.png" alt="LeVIak" width="160"></p>
 
-# LeVIak v0.2.3
+# LeVIak v0.3
 
 Roda, no Windows, o jogo de Xbox Series X|S que você já tem, em placas **AMD Radeon**, com Direct3D 12. São duas partes:
 
@@ -53,7 +53,7 @@ pwsh launcher/scripts/montar-windows.ps1 -Folder 'D:\Jogos\LeVIak'
 ```
 
 Depois abra `LeVIak.exe` na pasta escolhida e mostre onde está a sua cópia do jogo. A primeira abertura prepara os gráficos e
-demora bastante (20 a 30 minutos); as seguintes são rápidas.
+demora bastante (cerca de 30 minutos num Ryzen 7 5800X, mais em processadores menores); as seguintes são rápidas.
 
 ## Teclas
 

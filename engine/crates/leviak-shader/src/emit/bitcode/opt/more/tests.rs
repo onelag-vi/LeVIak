@@ -2327,6 +2327,51 @@ fn places_in_a_heap_are_read_of_the_first_lane_and_bounded_behind_that() {
     assert_eq!(first_lanes(true, true), (0, vec![]));
 }
 
+/// A buffer's size is asked for by a place that is an instruction of its own, with the same value; the reads keep theirs, and where nothing reads the
+/// buffer by the same place nothing changes.
+#[test]
+fn the_size_of_a_buffer_is_asked_by_a_place_of_its_own() {
+    let made = |read_too: bool| {
+        let mut s = Shader::new(false);
+        s.threads = Some([64, 1, 1]);
+        let b = s.entry;
+        let (i32t, void, res_ret) = (s.t.i32, s.t.void, s.t.res_ret);
+        let dims = s.m.named_struct("dx.types.Dimensions", vec![i32t; 4]);
+        let (undef, m1, k0, k4, last) = (s.m.undef(i32t), s.m.i8(1), s.m.i32(0), s.m.i32(4), s.m.i32(999_999));
+        let (table, out) = (s.root_srv_handle(0), s.root_uav_handle(1));
+        let r = s.op(b, "rawBufferLoad.i32", Attr::ReadOnly, res_ret, 139, &[table, k0, undef, m1, k4]);
+        let word = s.m.extract(b, r, 0);
+        let place = s.op(b, "binary.i32", Attr::ReadNone, i32t, 40, &[word, last]);
+        let sized = s.heap_handle(b, place, false, true, (11, 0));
+        let size = s.op(b, "getDimensions", Attr::ReadOnly, dims, 72, &[sized, undef]);
+        let mut got = s.m.extract(b, size, 0);
+        if read_too {
+            let view = s.heap_handle(b, place, false, false, (11, 0));
+            let r = s.op(b, "rawBufferLoad.i32", Attr::ReadOnly, res_ret, 139, &[view, got, undef, m1, k4]);
+            got = s.m.extract(b, r, 0);
+        }
+        s.op(b, "rawBufferStore.i32", Attr::NoUnwind, void, 140, &[out, k0, undef, got, undef, undef, undef, m1, k4]);
+        s.m.terminate(b, Term::Ret);
+        let n = s.m.sizes_by_a_place_of_their_own();
+        let body = &s.m.blocks[b].body;
+        let places: Vec<V> = body
+            .iter()
+            .filter_map(|&i| match &s.m.insts[i as usize].op {
+                Op::Call(f, args) if s.m.funcs[*f as usize].name == "dx.op.createHandleFromHeap" => Some(args[1]),
+                _ => None,
+            })
+            .collect();
+        // (Each stands before the view that takes it, and bounds the same word alike.)
+        let bounds: Vec<_> = places.iter().map(|&p| s.m.umin_limit(s.m.op_of(p).unwrap())).collect();
+        assert!(bounds.iter().all(|b| *b == Some((word, 999_999))));
+        let at = |v: V| body.iter().position(|&i| V::Inst(i) == v).unwrap();
+        assert!(places.iter().all(|&p| body[at(p)..].iter().any(|&i| matches!(&s.m.insts[i as usize].op, Op::Call(_, args) if args.get(1) == Some(&p)))));
+        (n, places.len(), places.windows(2).all(|p| p[0] != p[1]))
+    };
+    assert_eq!(made(true), (1, 2, true));
+    assert_eq!(made(false), (0, 1, true));
+}
+
 /// Behind the first lane's read an index of 16 bits is cut to them once more, before its bound; a wider one is not (our issue 751).
 #[test]
 fn an_index_of_16_bits_is_cut_again_behind_the_first_lanes_read() {

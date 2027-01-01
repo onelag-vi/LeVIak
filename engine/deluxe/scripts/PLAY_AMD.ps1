@@ -44,6 +44,11 @@ try {
     foreach ($folder in $title, $CacheDirectory, $logs) { [void](New-Item -ItemType Directory -Force -Path $folder) }
     # A first start has the shipped settings; a file that is there is never changed.
     $settings = Join-Path $title 'settings.ini'
+    # A power cut can leave nothing but noughts in it, which the engine neither reads nor changes: no setting would ever be kept again.
+    if (Test-Path -LiteralPath $settings -PathType Leaf) {
+        $bytes = [IO.File]::ReadAllBytes($settings)
+        if ($bytes.Length -gt 0 -and -not ($bytes -ne 0)) { Move-Item -LiteralPath $settings -Destination "$settings.damaged" -Force }
+    }
     if (-not (Test-Path -LiteralPath $settings -PathType Leaf)) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'default-settings.ini') -Destination $settings }
 } catch { Stop-Start "The folders cannot be written: $_" 32 }
 

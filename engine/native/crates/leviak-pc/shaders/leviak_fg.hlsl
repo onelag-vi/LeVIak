@@ -15,6 +15,8 @@ cbuffer Frame : register(b0) {
     // PIECES below; HDR: the picture has numbers above one.
     uint pieces;
     row_major float4x4 from_earlier;
+    // From this picture's screen to that at `t`: what makes x, y and w there.
+    float4 to_then[3];
 };
 #define FLOW 1u
 #define OCCLUSION 2u
@@ -22,6 +24,8 @@ cbuffer Frame : register(b0) {
 #define STILL 8u
 #define SHARP 16u
 #define CUTS 32u
+#define CURVE 64u
+#define SHADE 128u
 #define LINEAR 256u
 
 SamplerState smooth : register(s0);
@@ -41,6 +45,40 @@ float luma(float3 c) {
 
 bool inside(float2 uv) {
     return all(uv >= 0) && all(uv <= 1);
+}
+
+float4 on_screen(float2 uv, float near) {
+    return float4(uv.x * 2 - 1, 1 - uv.y * 2, near * z.y - z.x, 1);
+}
+
+// Where what stands still is at `t`, by where this picture has it.
+float2 then_at(float4 now) {
+    return float2(dot(now, to_then[0]), dot(now, to_then[1])) / dot(now, to_then[2]) * float2(0.5, -0.5) + 0.5;
+}
+
+// Where what stands still at `uv` was, and one by its distance then.
+float3 stood(float2 uv, float near) {
+    float4 was = mul(on_screen(uv, near), to_earlier);
+    if (was.w <= 0)
+        return float3(0, 0, near);
+    return float3((was.xy / was.w * float2(0.5, -0.5) + 0.5 - uv) * float2(shown), max((was.z / was.w + z.x) / z.y, 0));
+}
+
+// A camera that turns or goes ahead moves nothing in a straight line at an even pace: how far from that a place of the grid is at `t`, in pixels. With few
+// frames that is much: at the sides a turn of 7 degrees makes it nine pixels of 2560. (What was found by its looks goes straight: nobody knows what it is.)
+// What does not stand still goes evenly in the world from where it was, as far off as it is now: what goes along with the camera (one's own car, what is
+// in the hand) then stays where it is on the screen.
+float2 bends(float2 at, float4 field) {
+    if (!(pieces & CURVE) || field.z < 0)
+        return 0;
+    float2 uv = (at + 0.5) / float2(grid);
+    float4 place = on_screen(uv, field.z);
+    if (field.w <= 0)
+        place = lerp(mul(on_screen(uv + field.xy / float2(shown), field.z), from_earlier), place, t);
+    if (dot(place, to_then[2]) <= 0)
+        return 0;
+    float2 by = (then_at(place) - uv) * float2(shown) - (1 - t) * field.xy;
+    return length(by) < 4 + 0.3 * length(field.xy) ? by : 0;
 }
 
 // ---- light: the picture at half its size, as light alone ------------------------------------------------------------------------------------
@@ -63,8 +101,7 @@ RWTexture2D<float> shrink_out : register(u0);
 
 [numthreads(8, 8, 1)]
 void shrink(uint3 id : SV_DispatchThreadID) {
-    uint2 size = (grid + 3) / 4;
-    if (any(id.xy >= size))
+    if (any(id.xy >= (grid + 3) / 4))
         return;
     float2 at = float2(id.xy) * 4 + 2;
     float all_of = 0;
@@ -77,14 +114,6 @@ void shrink(uint3 id : SV_DispatchThreadID) {
 Texture2D<float> prepare_depth : register(t0);
 Texture2D<float2> prepare_vectors : register(t1);
 RWTexture2D<float4> prepare_out : register(u0);
-
-// Where what stands still at `uv` was, and one by its distance then.
-float3 stood(float2 uv, float near) {
-    float4 was = mul(float4(uv.x * 2 - 1, 1 - uv.y * 2, near * z.y - z.x, 1), to_earlier);
-    if (was.w <= 0)
-        return float3(0, 0, near);
-    return float3((was.xy / was.w * float2(0.5, -0.5) + 0.5 - uv) * float2(shown), max((was.z / was.w + z.x) / z.y, 0));
-}
 
 [numthreads(8, 8, 1)]
 void prepare(uint3 id : SV_DispatchThreadID) {
@@ -128,6 +157,19 @@ float differs_coarse(float2 at, float2 by) {
     return sum / 16;
 }
 
+// The places of a block four at a time.
+float4 four(Texture2D<float> from, float2 at, uint part) {
+    return from.GatherRed(smooth, (at + float2(part & 1, part >> 1) * 2 - 1) / float2((grid + 3) / 4));
+}
+
+// The same as `differs_coarse` for a movement of whole places, with an eighth of the looks.
+float differs_whole(float4 now[4], float2 at, float2 by) {
+    float sum = 0;
+    for (uint part = 0; part < 4; part++)
+        sum += dot(abs(now[part] - four(coarse_before, at + by, part)), 1);
+    return sum / 16;
+}
+
 [numthreads(8, 8, 1)]
 void coarse(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= (grid + 7) / 8))
@@ -150,6 +192,34 @@ void coarse(uint3 id : SV_DispatchThreadID) {
                         found = by;
                     }
                 }
+        }
+    }
+    // (Nowhere near: with few frames things go a tenth of the picture from one to the next. Every other place, then those around the best.)
+    if (best > FITS * 2 && (pieces & FLOW)) {
+        int step = max(2, (int(grid.y) + 180) / 360);
+        float4 now[4] = { four(coarse_now, at, 0), four(coarse_now, at, 1), four(coarse_now, at, 2), four(coarse_now, at, 3) };
+        float2 from = found;
+        float least = best * 0.6;
+        for (int y = -5; y <= 5; y++)
+            for (int x = -14; x <= 14; x++) {
+                float2 by = float2(x, y) * step;
+                float d = differs_whole(now, at, by) + 0.0002 * length(by - engines);
+                if (d < least) {
+                    least = d;
+                    from = by;
+                }
+            }
+        if (least < best * 0.6) {
+            best = least;
+            found = from;
+            for (int i = 0; i < 9; i++) {
+                float2 by = from + float2(i % 3 - 1, i / 3 - 1);
+                float d = differs_whole(now, at, by) + 0.0002 * length(by - engines);
+                if (d < best) {
+                    best = d;
+                    found = by;
+                }
+            }
         }
     }
     coarse_out[id.xy] = float4(found * 8, best, first);
@@ -258,10 +328,25 @@ void choose(uint3 id : SV_DispatchThreadID) {
         if (first > FITS) {
             float best = first * CLEARLY - 0.004;
             float2 found = moved;
-            if (pieces & FLOW) {
+            // (What lies still in the picture itself: only its own places. Before the blocks: with those first, letters that stand still came out at 33.2 dB
+            // with 3x, and so at 35.5: `25: letters stay` in the tests, at 1440.)
+            bool rests = false;
+            if ((pieces & STILL) && abs(choose_now.Load(int3(id.xy, 0)) - choose_before.Load(int3(id.xy, 0))) < FITS) {
+                float d = differs(at, 0);
+                if (d < best) {
+                    best = d;
+                    found = 0;
+                    rests = true;
+                }
+            }
+            if ((pieces & FLOW) && !rests) {
                 int2 blocks = int2((grid + 7) / 8), corner = int2(floor((at - 3.5) / 8));
                 for (uint i = 0; i < 4; i++) {
-                    float2 by = choose_flow.Load(int3(clamp(corner + int2(i & 1, i >> 1), 0, blocks - 1), 0)).xy;
+                    float4 its = choose_flow.Load(int3(clamp(corner + int2(i & 1, i >> 1), 0, blocks - 1), 0));
+                    // (All of its block has to fit better by that too: nine texels fit by chance somewhere.)
+                    if (its.z > its.w * 0.5)
+                        continue;
+                    float2 by = its.xy;
                     float d = differs(at, by);
                     if (d < best) {
                         best = d;
@@ -269,15 +354,9 @@ void choose(uint3 id : SV_DispatchThreadID) {
                     }
                 }
             }
-            // (What lies still in the picture itself: only its own places.)
-            if ((pieces & STILL) && abs(choose_now.Load(int3(id.xy, 0)) - choose_before.Load(int3(id.xy, 0))) < FITS) {
-                float d = differs(at, 0);
-                if (d < best) {
-                    best = d;
-                    found = 0;
-                }
-            }
-            field.xy = found;
+            // (Below nought: found by its looks, at the distance of what is behind it.)
+            if (any(found != moved))
+                field = float4(found, -max(field.z, 1e-6), field.w);
         }
     }
     choose_out[id.xy] = field;
@@ -299,15 +378,15 @@ void scatter(uint3 id : SV_DispatchThreadID) {
     if (any(id.xy >= grid))
         return;
     float4 field = scatter_field.Load(int3(id.xy, 0));
-    float2 to = float2(id.xy) + (1 - t) * field.xy / 2, low = floor(to), part = to - low;
-    // From 65 km away to 1.5 cm, in 13 bits; how far away it came from in 9 each.
-    uint near = 1 + uint(saturate((log2(max(field.z, 1.6e-5)) + 16) / 22) * 8190);
+    float2 to = float2(id.xy) + ((1 - t) * field.xy + bends(float2(id.xy), field)) / 2, low = floor(to), part = to - low;
+    // From 65 km away to 1.5 cm, in 12 bits; how far away it came from in 10 each.
+    uint near = 1 + uint(saturate((log2(max(abs(field.z), 1.6e-5)) + 16) / 22) * 4094);
     for (uint i = 0; i < 4; i++) {
         int2 there = int2(low) + int2(i & 1, i >> 1), from = int2(id.xy) - there;
         float weight = (i & 1 ? part.x : 1 - part.x) * (i >> 1 ? part.y : 1 - part.y);
-        if (weight < 0.1 || any(there < 0) || any(there >= int2(grid)) || any(abs(from) > 255))
+        if (weight < 0.1 || any(there < 0) || any(there >= int2(grid)) || any(abs(from) > 511))
             continue;
-        InterlockedMax(scatter_out[there], near << 18 | uint(from.x + 256) << 9 | uint(from.y + 256));
+        InterlockedMax(scatter_out[there], near << 20 | uint(from.x + 512) << 10 | uint(from.y + 512));
     }
 }
 
@@ -316,17 +395,55 @@ Texture2D<uint> resolve_from : register(t0);
 Texture2D<float4> resolve_field : register(t1);
 Texture2D<float> resolve_now : register(t2);
 Texture2D<float> resolve_earlier : register(t3);
+Texture2D<float> resolve_light : register(t4);
+Texture2D<float> resolve_light_before : register(t5);
 RWTexture2D<float4> resolve_out : register(u0);
+// How far from the straight line it is ([`bends`]).
+RWTexture2D<float2> resolve_bend : register(u1);
 
-bool found_at(int2 at, out float4 field) {
+bool found_at(int2 at, out float4 field, out int2 of) {
     field = 0;
+    of = at;
     if (any(at < 0) || any(at >= int2(grid)))
         return false;
     uint from = resolve_from.Load(int3(at, 0));
     if (from == 0)
         return false;
-    field = resolve_field.Load(int3(at + int2(from >> 9 & 511, from & 511) - 256, 0));
+    of = at + int2(from >> 10 & 1023, from & 1023) - 512;
+    field = resolve_field.Load(int3(of, 0));
     return true;
+}
+
+// How much lighter this picture is there than the one before, whatever is painted on it.
+float lighter(float2 now, float2 before) {
+    static const float2 AROUND[4] = { float2(-1.5, -0.5), float2(0.5, -1.5), float2(1.5, 0.5), float2(-0.5, 1.5) };
+    float2 one = 1 / float2(grid), both = 0;
+    for (uint i = 0; i < 4; i++)
+        both += float2(resolve_light.SampleLevel(smooth, now + AROUND[i] * one, 0), resolve_light_before.SampleLevel(smooth, before + AROUND[i] * one, 0));
+    return log2((both.x + 0.04) / (both.y + 0.04));
+}
+
+// The shadow of what goes past lies on what stands still: that does not move, and its light changes at once, sooner here and later there. How far each of
+// the two pictures shows the light there is at `t`: the change goes along with whatever moves nearby.
+float2 shade(int2 at, float4 field, float2 now, float2 before) {
+    float here = lighter(now, before);
+    if (abs(here) < 0.12)
+        return 1;
+    static const int2 WAYS[7] = { int2(0, -2), int2(-1, -2), int2(1, -2), int2(-2, -1), int2(2, -1), int2(-2, 0), int2(2, 0) };
+    for (int far = max(int(grid.y) / 180, 1); far <= int(grid.y) / 11; far *= 2)
+        for (uint i = 0; i < 7; i++) {
+            float4 there;
+            int2 of;
+            if (!found_at(at + WAYS[i] * far, there, of) || there.w >= 0)
+                continue;
+            float2 goes = (field.xy - there.xy) / float2(shown);
+            if (length(goes * float2(shown)) < 4)
+                continue;
+            float2 ahead = (1 - t) * goes, back = -t * goes;
+            float2 same = saturate(float2(lighter(now + ahead, before + ahead), lighter(now + back, before + back)) / here * 1.5 - 0.25);
+            return same.x + same.y > 0.5 ? same / max(same.x, same.y) : 1;
+        }
+    return 1;
 }
 
 [numthreads(8, 8, 1)]
@@ -335,7 +452,8 @@ void resolve(uint3 id : SV_DispatchThreadID) {
         return;
     int2 at = int2(id.xy);
     float4 field;
-    bool hole = !found_at(at, field);
+    int2 of;
+    bool hole = !found_at(at, field, of);
     if (hole) {
         // (Nothing of this picture is here at `t`: what is behind, which the one before still shows.)
         field = float4(resolve_field.Load(int3(at, 0)));
@@ -343,47 +461,61 @@ void resolve(uint3 id : SV_DispatchThreadID) {
             static const int2 WAYS[8] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1), int2(1, 1), int2(-1, 1), int2(1, -1), int2(-1, -1) };
             float farthest = 1e9;
             uint left = 255;
-            for (int far = 1; far <= 64 && left; far += max(far / 2, 1))
+            for (int far = 1; left && far <= (left == 255 ? 200 : 64); far += max(far / 2, 1))
                 for (uint i = 0; i < 8; i++) {
                     float4 there;
-                    if ((left & 1u << i) && found_at(at + WAYS[i] * far, there)) {
+                    int2 its;
+                    if ((left & 1u << i) && found_at(at + WAYS[i] * far, there, its)) {
                         left &= ~(1u << i);
                         // (Of two as far away the closer one.)
-                        if (there.z < farthest * 0.9) {
-                            farthest = there.z;
+                        if (abs(there.z) < farthest * 0.9) {
+                            farthest = abs(there.z);
                             field = there;
+                            of = its;
                         }
                     }
                 }
         }
     }
+    float2 bend = bends(float2(of), field);
     if (hole && (pieces & FILL) && field.w > 0) {
         // (What stands still goes by where the picture before has it: that also knows what has left the picture since.)
-        float2 place = (float2(at) + 0.5) / float2(grid), moved = field.xy / float2(shown), was = 0;
+        float2 place = (float2(at) + 0.5) / float2(grid), was = place + (t * field.xy - bend) / float2(shown), moved = 0, by = 0, off = 1;
         float near = field.w, there = field.z;
         for (uint i = 0; i < 8; i++) {
-            was = place + t * moved;
             if (!inside(was))
                 break;
             near = resolve_earlier.Load(int3(was * float2(grid), 0));
-            float4 now_at = mul(float4(was.x * 2 - 1, 1 - was.y * 2, near * z.y - z.x, 1), from_earlier);
+            float4 now_at = mul(on_screen(was, near), from_earlier);
             if (now_at.w <= 0)
                 break;
             there = max((now_at.z / now_at.w + z.x) / z.y, 0);
             moved = was - (now_at.xy / now_at.w * float2(0.5, -0.5) + 0.5);
+            by = (pieces & CURVE) ? then_at(now_at) - (was - moved) - (1 - t) * moved : 0;
+            off = place - (was - t * moved + by);
+            // (What is close grows from one to the next: whole steps would go too far, there and back.)
+            was += off * 0.65;
         }
-        if (all(abs(place + t * moved - was) * float2(shown) < 3) && near < field.w * 1.5)
+        // (What is in front of what is behind belongs elsewhere, unless this picture does not have it any more: it went past the edge.)
+        if (all(abs(off) * float2(shown) < 3) && (near < field.w * 1.5 || !inside(was - moved))) {
             field = float4(moved * float2(shown), there, near);
+            bend = by * float2(shown);
+        }
     }
-    float2 uv = (float2(at) + 0.5) / float2(grid), step = field.xy / float2(shown), now = uv - (1 - t) * step, before = uv + t * step;
+    float2 uv = (float2(at) + 0.5) / float2(grid), step = field.xy / float2(shown), aside = bend / float2(shown);
+    float2 now = uv - (1 - t) * step - aside, before = uv + t * step - aside;
     float sees_now = inside(now), sees_before = inside(before);
     if (pieces & OCCLUSION) {
-        if (sees_now && resolve_now.Load(int3(now * float2(grid), 0)) > field.z * 1.1 + 1e-5)
+        if (sees_now && resolve_now.Load(int3(now * float2(grid), 0)) > abs(field.z) * 1.1 + 1e-5)
             sees_now = 0;
         if (sees_before && resolve_earlier.Load(int3(before * float2(grid), 0)) > abs(field.w) * 1.1 + 1e-5)
             sees_before = 0;
     }
-    resolve_out[id.xy] = float4(field.xy, sees_now, sees_before);
+    float2 sees = float2(sees_now, sees_before);
+    if ((pieces & SHADE) && field.w > 0 && field.z >= 0 && sees_now > 0 && sees_before > 0)
+        sees = shade(at, field, now, before);
+    resolve_out[id.xy] = float4(field.xy, sees);
+    resolve_bend[id.xy] = bend;
 }
 
 // ---- picture ------------------------------------------------------------------------------------------------------------------------------------------
@@ -391,6 +523,7 @@ Texture2D<float4> picture_now : register(t0);
 Texture2D<float4> picture_before : register(t1);
 Texture2D<float4> picture_field : register(t2);
 Texture2D<uint> picture_counts : register(t3);
+Texture2D<float2> picture_bend : register(t4);
 RWTexture2D<float4> picture_out : register(u0);
 
 // Catmull-Rom of nine texels' weight by five looks.
@@ -427,15 +560,20 @@ void picture(uint3 id : SV_DispatchThreadID) {
     // The grid's own, evened out with those around that go the same way.
     int2 own = int2(id.xy / 2), last = int2(grid) - 1, side = int2(id.xy & 1) * 2 - 1;
     float4 field = picture_field.Load(int3(min(own, last), 0)), sum = field * 9;
+    float2 bend = picture_bend.Load(int3(min(own, last), 0)) * 9;
     float weight = 9;
     for (uint i = 1; i < 4; i++) {
-        float4 other = picture_field.Load(int3(clamp(own + side * int2(i & 1, i >> 1), 0, last), 0));
+        int3 there = int3(clamp(own + side * int2(i & 1, i >> 1), 0, last), 0);
+        float4 other = picture_field.Load(there);
         float w = (i == 3 ? 1 : 3) * (all(abs(other.xy - field.xy) < 1) ? 1 : 0);
         sum += other * w;
+        bend += picture_bend.Load(there) * w;
         weight += w;
     }
     field = sum / weight;
-    float4 now = sharp(picture_now, at - (1 - t) * field.xy), before = sharp(picture_before, at + t * field.xy);
+    bend /= weight;
+    float2 now_at = at - (1 - t) * field.xy - bend, before_at = at + t * field.xy - bend;
+    float4 now = sharp(picture_now, now_at), before = sharp(picture_before, before_at);
     float2 sees = field.zw;
     if (sees.x + sees.y < 0.01)
         sees = 1;
@@ -452,8 +590,8 @@ void picture(uint3 id : SV_DispatchThreadID) {
                 return;
             }
             float2 one = 1 / float2(shown);
-            bool now_is = abs(luma(picture_before.SampleLevel(smooth, (at - (1 - t) * field.xy) * one, 0).rgb) - luma(now.rgb)) < 0.012;
-            bool before_is = abs(luma(picture_now.SampleLevel(smooth, (at + t * field.xy) * one, 0).rgb) - luma(before.rgb)) < 0.012;
+            bool now_is = abs(luma(picture_before.SampleLevel(smooth, now_at * one, 0).rgb) - luma(now.rgb)) < 0.012;
+            bool before_is = abs(luma(picture_now.SampleLevel(smooth, before_at * one, 0).rgb) - luma(before.rgb)) < 0.012;
             if (now_is != before_is && both)
                 weights = now_is ? float2(0, 1) : float2(1, 0);
         }

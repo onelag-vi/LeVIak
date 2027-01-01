@@ -60,7 +60,7 @@ const TELEPORT_RETRY_TICKS: u32 = 60;
 const FALL_MOST_MS: u128 = 30_000;
 const FELL_THROUGH: f32 = -100.0;
 /// The player's middle is this far above its feet.
-const MIDDLE: f32 = 1.03;
+pub(super) const MIDDLE: f32 = 1.03;
 /// After arriving the player stands still until the place has loaded:
 /// collision around the player, and (when the title's count of reads of
 /// texture memory not yet shown is known) fewer than `LOAD_QUIET_UNSHOWN` of

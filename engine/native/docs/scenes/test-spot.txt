@@ -8,7 +8,7 @@
 #                               pictures from a camera of the scene's own there (degrees; heading 0 is north, 90 west; field of view 50)
 #                               until the next `go` or `camera off`: the same view in every run, for comparing two builds
 #   clock H:MM                  the world clock
-#   weather NAME                a weather by the title's name, like am_sunny
+#   weather NAME                a weather by the title's name, like am_sunny, or by its number, like 0x614a1f91
 #   wait SECONDS                nothing for that long
 #   ready SECONDS               until the PC renderer has every pipeline it asked for, at most that long
 #   measure NAME SECONDS        how many frames a second those seconds have (1 to 60), in the log
@@ -19,6 +19,19 @@
 #   key NAME [TIMES]            presses a key as the player would (up, down, left, right, enter, escape, tab, pageup, pagedown, delete, f9,
 #                               f10): for the panels over the picture, which alone hear of it while a scene runs
 #   set KEY VALUE               one of the settings of settings.ini gets another value while the title runs; the file stays as it is
+#   explode X Y Z [COUNT [SCALE [KIND]]]
+#                               so many explosions at once (1 to 16; the first there, the others 5 m around it), so many times as strong
+#                               (1; 0.1 to 10), of the title's kind of that number (55, the trainer's; 0 to 55, what the others look like is not
+#                               known here). Cars and people there are hurt: the scene is refused unless the data folder (LEVIAK_DATA_DIR) holds a
+#                               file named test-copy.txt, which says that nobody plays on its saves
+#   flight X Y [METRES [PART]]  until the bench kit's flight is so near to there (20), in that part of its route or in any; ten minutes at most. Only
+#                               in a build with the feature bench-remote. In such a flight the scene leaves the stick alone; no `go` or `camera`
+#   menu SECONDS                the title's pause menu, opened by a press of Menu and closed by another so long (0.5 to 600) after the title was
+#                               paused; the log says how long each took. One that does not open or close loses the run
+#   trainer NAME VALUE          one of the trainer's switches (on, off) or held values, by its name in trainer.ini, until the scene ends: then all are
+#                               as they were. weather (sunny, light_overcast, heavy_rain ...), weather_rain (10 to 100 %), wind (2.5 to 25 m/s),
+#                               waves (0 to 12), sea_level (-100 to 2 m), each also `own`. Nothing that happens once: no money, no teleports.
+#                               The trainer's weather wins over the step `weather`. It wants the file test-copy.txt too
 #   empty [on|off]              no pedestrians or traffic: those within 300 m go, and no new ones come. Only at a scene's beginning: later, beside
 #                               another script of the title's, it has crashed the title once
 # Whoever sits there can take over at any time: pads, keys and the mouse always reach the title. From the first touch to

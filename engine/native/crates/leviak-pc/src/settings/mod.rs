@@ -20,9 +20,10 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use leviak_core::patience::Patience;
+use leviak_game::generation;
 use leviak_game::hooks::SettingsManager;
 use leviak_game::presets::{Profiles, RT_FULL, RT_MODES, rt_mode};
-use leviak_game::settings::{BLOCK_SIZE, Kind, Light, Ours, SETTINGS, ScreenEffect, Setting, Target, When, anothers_key, anothers_value, size, size_of, value_today};
+use leviak_game::settings::{BLOCK_SIZE, Kind, Light, Ours, Page, SETTINGS, ScreenEffect, Setting, Target, When, anothers_key, anothers_value, size, size_of, value_today};
 
 use crate::engine;
 
@@ -40,6 +41,11 @@ struct Opt {
 }
 
 impl Opt {
+    /// What the file says, or is to say.
+    fn word(&self) -> &'static str {
+        self.pick.map_or("default", |i| self.def.choices[i].text)
+    }
+
     fn value(&self) -> Option<f64> {
         self.env.or_else(|| self.pick.map(|i| self.def.choices[i].value)).or(self.preset)
     }
@@ -67,7 +73,7 @@ impl Opt {
 /// The row of the engine's own temporal anti-aliasing ([`Opt::for_engine`]).
 const TAA: &str = "taa";
 
-/// Whether DLSS or FSR upscales, as far as the player's choice goes (nothing chosen: one of them does).
+/// Whether DLSS, FSR or XeSS upscales, as far as the player's choice goes (nothing chosen: one of them does).
 fn upscaled(opts: &[Opt]) -> bool {
     opts.iter().find(|o| o.def.target == Target::Upscaler).and_then(Opt::value) != Some(0.0)
 }
@@ -79,8 +85,12 @@ struct State {
     /// What was turned off because the card was lost with it, and what to say of that.
     turned_off: Option<(Vec<&'static str>, String)>,
     opts: Vec<Opt>,
+    /// What the file notes beside who makes the generated pictures ([`generation::NOTE`]), if it has the line.
+    of_two: Option<String>,
     /// The size of the pictures the engine makes, once its first settings are current.
     output: Option<(u32, u32)>,
+    /// The interface has a picture of its own at every size, for Frame Warp to leave alone: as it was at the start, for the engine makes its pictures once.
+    layered: bool,
     /// What of the engine's own the player changed, and the engine has not heard of.
     changed: Vec<&'static str>,
     /// Last `object_detail_distance` written into a settings block, restored if world LOD init resets it to `1.0`.
@@ -187,7 +197,7 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
         let at = format!("{} line {}", path.display(), e.line);
         let Some(o) = opts.iter_mut().find(|o| o.def.key == e.key) else {
             if anothers_key(e.key) {
-                tracing::debug!("settings: {at}: {} is another program's, and stays as it is", e.key);
+                tracing::debug!("settings: {at}: {} is no option here, and stays as it is", e.key);
             } else {
                 tracing::warn!("settings: {at}: nobody knows `{}`", e.key);
             }
@@ -202,7 +212,22 @@ fn options(path: &Path, file: &file::File) -> Vec<Opt> {
             None => tracing::warn!("settings: {at}: {} is one of {}, not `{}`", e.key, file::values(o.def), e.value),
         }
     }
+    unless_the_file_says(&mut opts);
     opts
+}
+
+/// What stands beside who makes the generated pictures. (Of several such lines the last counts, as of any.)
+fn note(file: &file::File) -> Option<String> {
+    file.entries().filter(|e| e.key == generation::NOTE).last().map(|e| e.value.to_owned())
+}
+
+/// The start script says to leave out the first films whenever it runs without the launcher's `-Intro`. That is what the row is where the file has nothing
+/// about it, and no lock: else nobody who starts that way could change it in the menu, and what the file says would not count.
+fn unless_the_file_says(opts: &mut [Opt]) {
+    let films = opts.iter_mut().find(|o| o.def.target == Target::Ours(Ours::SkipIntro));
+    if let Some((o, said)) = films.and_then(|o| o.env.take().map(|said| (o, said))) {
+        o.pick = o.pick.or_else(|| o.def.choices.iter().position(|c| c.value == said));
+    }
 }
 
 /// How long somebody else may have the file for himself.
@@ -243,10 +268,23 @@ fn write(path: &Path, before: Option<&str>, text: &str) -> std::io::Result<()> {
 /// Writes what is chosen for one option into the file. One after the other, and each what is chosen by then: of two changes in quick succession the last
 /// one stands there.
 fn keep_chosen(path: &Path, of: &'static Setting) -> Result<(), String> {
+    keep_all_chosen(path, &[of.key])
+}
+
+/// The same for several lines that go together: all of them are there afterwards, or none.
+fn keep_all_chosen(path: &Path, keys: &[&'static str]) -> Result<(), String> {
     let _one = one_writes();
-    let pick = state().as_ref().and_then(|s| s.opts.iter().find(|o| o.def.key == of.key)?.pick);
-    let kept = keep(path, of, pick.map_or("default", |i| of.choices[i].text));
-    kept.map_err(|e| format!("it counts until the game ends; it is not kept: {e}"))
+    let lines: Vec<_> = state().as_ref().map(|s| keys.iter().map(|key| line_of(s, key)).collect()).ok_or("there are no settings")?;
+    let lines: Vec<_> = lines.iter().map(|(key, value, section): &(_, String, _)| (*key, value.as_str(), *section)).collect();
+    keep_lines(path, &lines).map_err(|e| format!("it counts until the game ends; it is not kept: {e}"))
+}
+
+/// A line as the file is to have it: the key, its value and its section.
+fn line_of(s: &State, key: &'static str) -> (&'static str, String, &'static str) {
+    match s.opts.iter().find(|o| o.def.key == key) {
+        Some(o) => (key, o.word().into(), file::section(o.def.page)),
+        None => (key, s.of_two.clone().unwrap_or_else(|| generation::NOBODY.into()), file::section(Page::Picture)),
+    }
 }
 
 /// Changes of the file go one after the other.
@@ -261,9 +299,13 @@ fn keep(path: &Path, of: &Setting, value: &str) -> std::io::Result<()> {
 }
 
 fn keep_line(path: &Path, key: &str, value: &str, section: &str) -> std::io::Result<()> {
+    keep_lines(path, &[(key, value, section)])
+}
+
+fn keep_lines(path: &Path, lines: &[(&str, &str, &str)]) -> std::io::Result<()> {
     let before = read(path)?;
     let mut file = file::File::parse(&before.clone().unwrap_or_else(file::default_text));
-    file.set(key, value, section);
+    lines.iter().for_each(|(key, value, section)| file.set(key, value, section));
     write(path, before.as_deref(), &file.text())
 }
 
@@ -290,12 +332,14 @@ pub fn load(path: PathBuf) {
     leviak_input::pad_bindings::load(file.entries().map(|e| (e.key, e.value)));
     controller::keys_of_the_program(&file);
     let mut opts = options(&path, &file);
+    let of_two = note(&file);
     let turned_off = without_what_lost_the_card(&path, &mut opts);
     crate::render::crawl::beside(&path);
     // (Under Wine the record has nothing in it, and each draw takes four times as long.)
     if watched_start(&path) && !crate::panels::on_wine() {
         crate::render::watch_the_card();
-        tracing::info!("the card was lost lately: this start alone writes down what it is at, and the card needs about a fifth longer for a frame; the next one is as fast as ever (LEVIAK_D3D12_DRED=0: not)");
+        let _ = IS_WATCHED.set(watch(&path));
+        tracing::info!("the card was lost lately: this start writes down what it is at, and the card needs about a fifth longer for a frame; once the world was there, the next one is as fast as ever (LEVIAK_D3D12_DRED=0: not)");
     }
     let set = opts.iter().filter(|o| o.value().is_some());
     let (later, now): (Vec<_>, Vec<_>) = set.partition(|o| idle(o.def));
@@ -314,7 +358,8 @@ pub fn load(path: PathBuf) {
     }
     let (people, cars) = profiles.crowds();
     engine::crowds::set_fps(people, cars);
-    *state() = Some(State { path, unread, turned_off, opts, output: None, changed: Vec::new(), applied_lod: None, profiles });
+    let layered = apart(crate::render::warp::meant(), crate::render::generate::meant());
+    *state() = Some(State { path, unread, turned_off, opts, of_two, output: None, layered, changed: Vec::new(), applied_lod: None, profiles });
 }
 
 /// The profiles of this run from what is chosen now; what they make of our own options goes into those nobody else says.
@@ -359,13 +404,24 @@ fn loss(path: &Path) -> PathBuf {
 }
 
 /// The card's device is gone, and an option that is on or raised may be why: the next start turns it off, or has it at its default where it has no
-/// "off". Each of `rows` names some that go together, and only those of the first row with one that is on or raised count. (The program ends now.)
-pub(crate) fn off_after_loss(rows: &[&str]) {
+/// "off". `named`: the card's own report says so, otherwise it is only a precaution. Each of `rows` names some that go
+/// together, and only those of the first row with one that is on or raised count. (The program ends now.)
+pub(crate) fn off_after_loss(rows: &[&str], named: bool) {
     // (Whoever has the settings now may never give them back.)
     let Some(path) = STATE.try_lock().ok().and_then(|s| s.as_ref().map(|s| loss(&s.path))) else { return };
+    let why = lost_with(rows, named);
     match std::fs::write(&path, rows.join("\n")) {
-        Ok(()) => tracing::warn!("settings: the card was lost at something that only {} can bring: the next start is without what is on or raised of it", rows.join(", or ")),
-        Err(e) => tracing::warn!("settings: the card was lost at something that only {} can bring, which the next start does not know: {e}", rows.join(", or ")),
+        Ok(()) => tracing::warn!("settings: {why}: the next start is without what is on or raised of it"),
+        Err(e) => tracing::warn!("settings: {why}, which the next start does not know: {e}"),
+    }
+}
+
+fn lost_with(rows: &[&str], named: bool) -> String {
+    let rows = rows.join(", or ");
+    if named {
+        format!("the card was lost at something that only {rows} can bring")
+    } else {
+        format!("the card was lost while {rows} was on, and nothing says at what (a precaution, not a cause)")
     }
 }
 
@@ -390,19 +446,39 @@ fn watch(path: &Path) -> PathBuf {
 ///
 /// One start alone: the card needs about a fifth more for a frame with it (four players' runs with it and without: 8 to 50 % more, 21 in the middle). It
 /// was three, and who had lost the card once had a slower game for as long, whatever was tried. A card that is lost again has the next one, too.
+/// A start that never comes to the world does not count, or somebody who only looks at the menu has used it up: [`TRIED`] of them at the most.
 pub(crate) fn watch_next_start() {
     let Some(path) = STATE.try_lock().ok().and_then(|s| s.as_ref().map(|s| watch(&s.path))) else { return };
-    if let Err(e) = std::fs::write(&path, "1") {
+    if let Err(e) = std::fs::write(&path, TRIED.to_string()) {
         tracing::warn!("settings: the next start does not know that the card was lost: {e}");
     }
 }
 
-/// Whether this start is that one. (Versions before wrote how many were to come: that counts as one, too.)
+/// So many starts may be that one and never come to the world.
+const TRIED: u32 = 3;
+/// Where it says that this start is that one.
+static IS_WATCHED: OnceLock<PathBuf> = OnceLock::new();
+
+/// The world is there for the first time: the next start is not watched, unless the card is lost again.
+pub(crate) fn world_came() {
+    if let Some(path) = IS_WATCHED.get()
+        && let Err(e) = std::fs::remove_file(path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("settings: the next start will write down what the card is at, too: {e}");
+    }
+}
+
+/// Whether this start is that one. (What is written is how many may still be, if none comes to the world.)
 fn watched_start(path: &Path) -> bool {
     let path = watch(path);
     let Some(left) = std::fs::read_to_string(&path).ok().and_then(|text| text.trim().parse::<u32>().ok()) else { return false };
-    // (If it can't go, no start is one: it would never end.)
-    std::fs::remove_file(&path).is_ok() && left > 0
+    // (If it can't change, no start is one: it would never end.)
+    let less = match left.min(TRIED) {
+        0 | 1 => std::fs::remove_file(&path),
+        left => std::fs::write(&path, (left - 1).to_string()),
+    };
+    less.is_ok() && left > 0
 }
 
 /// Turns off what the last run lost the card with, in the file too: which, and what to say of it.
@@ -457,12 +533,14 @@ fn tell(o: &Opt) {
         Target::SharperTextures => engine::finer::want(value == Some(1.0)),
         Target::TextureDetail => engine::leave_out_levels(value.unwrap_or(0.0) as u32),
         Target::FirstPerson => engine::first_person::set(value == Some(1.0)),
+        Target::FirstPersonPrompt => engine::first_person::offer(value == Some(1.0)),
         Target::Fov(view) => engine::view_angle::set(view, engine::view_angle::Asked::from_setting(view, value)),
         Target::CrowdDensity => engine::crowds::set_people(value.map(|v| v as f32)),
         Target::TrafficDensity => engine::crowds::set_cars(value.map(|v| v as f32)),
         Target::CarDetailDistance => engine::car_detail::set(value.map(|v| v as f32)),
         Target::Hdr => crate::render::hdr::set(value == Some(1.0)),
         Target::Reflex => crate::render::reflex::set(value),
+        Target::LowLatency => crate::render::low_latency::set(value),
         Target::FrameWarp => crate::render::warp::ask(value == Some(1.0)),
         Target::FrameWarpReach => crate::render::warp::ask_reach(value),
         Target::NvapiCvv => crate::render::cvv::ask(value == Some(1.0)),
@@ -505,10 +583,10 @@ fn tell_ours(what: Ours, value: Option<f64>) {
         Ours::SpeakerVolume => leviak_sound::set_echo(value.unwrap_or(1.0) as f32),
         Ours::PreloadWorkers => crate::render::set_compile_threads(value.unwrap_or(0.0) as u32),
         Ours::Stretch => crate::render::canvas::set_stretch(value == Some(1.0)),
+        Ours::SteadyLight => crate::render::renewed::ask(value == Some(1.0)),
         Ours::PauseBars => crate::render::canvas::set_pause_bars(value != Some(0.0)),
         Ours::HdrWhite => crate::render::hdr::set_white(value.map(|v| v as f32)),
         Ours::HdrPeak => crate::render::hdr::set_peak(value.map(|v| v as f32)),
-        Ours::SteadyLight => crate::render::renewed::ask(value == Some(1.0)),
         Ours::CutsceneBars => {
             // (Before the engine is there its code is not known yet: `install` asks again.)
             crate::engine::cutscene_bars::show(value != Some(0.0));
@@ -516,7 +594,7 @@ fn tell_ours(what: Ours, value: Option<f64>) {
         Ours::FsrVersion => crate::render::fsr::ask_version(value.unwrap_or(0.0)),
         Ours::VSync => crate::render::refresh::set_vsync(value),
         Ours::Oled => crate::render::oled::set(value == Some(1.0)),
-        Ours::BackgroundRate => crate::render::frames::limit_away(value.unwrap_or(0.0) as u32),
+        Ours::BackgroundRate => crate::render::behind::limit(value.map(|v| v as u32).filter(|&most| most > 0)),
         Ours::Volume => crate::system::volume::set_volume(value.map(|v| v as f32)),
         Ours::MuteAway => crate::system::volume::set_mute_away(value == Some(1.0)),
         Ours::ScreenshotFolder | Ours::AspectRatio | Ours::Supersampling | Ours::DlcOwned | Ours::FastSim => {}
@@ -545,6 +623,11 @@ pub fn screenshot_folder() -> &'static str {
 
 pub(crate) fn wanted(target: Target) -> Option<f64> {
     state().as_ref()?.opts.iter().find(|o| o.def.target == target)?.value()
+}
+
+/// The player wants nothing on the engine's async compute queues (`async_compute_enabled`; without a choice the engine keeps them).
+pub(crate) fn no_async_compute() -> bool {
+    state().as_ref().and_then(|s| s.opts.iter().find(|o| o.def.key == "async_compute_enabled")?.value()) == Some(0.0)
 }
 
 /// Whether one of the engine's effects of the screen stays.
@@ -611,12 +694,16 @@ pub(crate) struct Shown {
 /// All options that do something here and can be chosen while the game runs.
 pub(crate) fn shown() -> Vec<Shown> {
     let guard = state();
-    let output = guard.as_ref().and_then(|s| s.output);
-    let there = |o: &&Opt| !(o.def.ini_only() || idle(o.def) || output.is_some_and(|size| in_vain(o.def.target, size)));
+    let output = guard.as_ref().and_then(|s| Some((s.output?, s.layered)));
+    let there = |o: &&Opt| !(o.def.ini_only() || idle(o.def) || output.is_some_and(|(size, layered)| in_vain(o.def.target, size, layered)));
     let all = guard.iter().flat_map(|s| &s.opts).filter(there).map(|o| Shown {
         def: o.def,
         usual: match o.def.key {
             "scaling_mode" => crate::scale::unsaid(o.def.choices.iter().map(|c| c.text)).unwrap_or_default().to_owned(),
+            "upscaler_mode" => {
+                let unasked = crate::render::upscaler::part_unsaid();
+                o.def.choices.iter().find(|c| (c.value - unasked).abs() < 1e-4).map_or("", |c| c.text).to_owned()
+            }
             "sync_interval" => crate::render::refresh::unsaid().to_string(),
             "vsync" => crate::render::refresh::vsync_unsaid().to_owned(),
             // (There the interface is laid out for the whole picture.)
@@ -629,13 +716,13 @@ pub(crate) fn shown() -> Vec<Shown> {
     all.collect()
 }
 
-/// It changes nothing in a picture of this size.
-fn in_vain(target: Target, (width, height): (u32, u32)) -> bool {
+/// It changes nothing in a picture of this size, whose interface is a picture of its own at any size (`layered`) or not.
+fn in_vain(target: Target, (width, height): (u32, u32), layered: bool) -> bool {
     match target {
         // (The interface is as wide as such a picture.)
         Target::HudPlacement => u64::from(width) * 9 <= u64::from(height) * 16,
         // (It has no picture of its own then: [`interface`].)
-        Target::HudScale => (width, height) == (3840, 2160) || engine::budget::narrow().is_some(),
+        Target::HudScale => (width, height) == INTERFACE && !layered || engine::budget::narrow().is_some(),
         // (On a card that has none of it.)
         Target::FrameWarp | Target::FrameWarpReach => !crate::render::warp::offered(),
         _ => false,
@@ -652,7 +739,17 @@ fn idle(_of: &Setting) -> bool {
 /// does not, or that it only counts until the game ends.
 ///
 /// Who chooses a ray-tracing mode wants all of it: what stood in its rows by hand goes. What is changed there afterwards goes before the mode again.
+///
+/// And who asks for 3x or 4x gets Leviak FG with it, and whoever made the 2x before that with 2x or off ([`generation::besides`]).
 pub(crate) fn choose(key: &str, pick: Option<usize>) -> Result<(), String> {
+    if [generation::TIMES, generation::BY].contains(&key) {
+        let (path, lines) = {
+            let mut guard = state();
+            let s = guard.as_mut().ok_or("there are no settings")?;
+            (s.path.clone(), generation_chosen(s, key, pick)?)
+        };
+        return keep_all_chosen(&path, &lines);
+    }
     let (path, def) = take(key, pick)?;
     let mut kept = keep_chosen(&path, def);
     if def.target == Target::RtPreset {
@@ -665,6 +762,41 @@ pub(crate) fn choose(key: &str, pick: Option<usize>) -> Result<(), String> {
         }
     }
     kept
+}
+
+/// The one row of frame generation, or the one of who makes its 2x, gets another value, and what goes with it counts at once too. Which lines of the file
+/// are others then.
+fn generation_chosen(s: &mut State, key: &str, pick: Option<usize>) -> Result<Vec<&'static str>, String> {
+    let word = |key: &str| s.opts.iter().find(|o| o.def.key == key).map_or("default", Opt::word);
+    let (times, by, note) = (word(generation::TIMES), word(generation::BY), s.of_two.clone());
+    let def = taken(s, key, pick)?;
+    let chosen = pick.map_or("default", |i| def.choices[i].text);
+    let more = generation::besides(
+        generation::Has { times, by, note: note.as_deref() },
+        (key == generation::TIMES).then_some(chosen),
+        (key == generation::BY).then_some(chosen),
+    );
+    let mut lines = vec![def.key];
+    if let Some(who) = more.by
+        && let Some(o) = s.opts.iter_mut().find(|o| o.def.key == generation::BY)
+        && o.word() != who
+    {
+        // (Where a variable says who does it, that goes on counting: only the file is another.)
+        o.pick = choice(o.def, who).flatten();
+        tracing::info!("settings: {} = {who}, with {} = {chosen}", o.def.key, def.key);
+        tell(o);
+        lines.push(generation::BY);
+    }
+    if let Some(who) = more.note {
+        s.of_two = Some(who.into());
+        lines.push(generation::NOTE);
+    }
+    Ok(lines)
+}
+
+/// What the file notes beside who makes the generated pictures ([`generation::NOTE`]).
+pub(crate) fn generation_note() -> Option<String> {
+    state().as_ref()?.of_two.clone()
 }
 
 /// Whether some row of the ray-tracing mode is by the player's hand (or a variable's) another than the mode has it.
@@ -699,6 +831,11 @@ pub(crate) fn named(key: &str, value: &str) -> Result<Option<usize>, String> {
 fn take(key: &str, pick: Option<usize>) -> Result<(PathBuf, &'static Setting), String> {
     let mut guard = state();
     let s = guard.as_mut().ok_or("there are no settings")?;
+    let def = taken(s, key, pick)?;
+    Ok((s.path.clone(), def))
+}
+
+fn taken(s: &mut State, key: &str, pick: Option<usize>) -> Result<&'static Setting, String> {
     let o = s.opts.iter_mut().find(|o| o.def.key == key).ok_or("nobody knows it")?;
     if let Some(by) = o.def.env.filter(|_| o.env.is_some()) {
         return Err(format!("{by} in the environment says it"));
@@ -724,7 +861,7 @@ fn take(key: &str, pick: Option<usize>) -> Result<(PathBuf, &'static Setting), S
         *PICKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         CHANGED.store(true, Release);
     }
-    Ok((s.path.clone(), def))
+    Ok(def)
 }
 
 /// Whether words over the picture name the view when it changes.
@@ -927,7 +1064,7 @@ unsafe fn applying(s: &mut State, block: Block) -> Option<String> {
             let chosen = chosen(&s.opts).map(|(shape, _)| shape.output);
             let (w, h) = *s.output.get_or_insert_with(|| chosen.unwrap_or_else(|| shape::listed((w, h))));
             block.takes(o.def.target, size(w, h));
-            interface(block, (w, h));
+            interface(block, (w, h), s.layered);
             ours.push(format!("the picture is {w}x{h}"));
         }
     }
@@ -997,17 +1134,43 @@ unsafe fn rate(block: Block) -> Option<u32> {
     unsafe { block.has(def.target) }.map(|v| v as u32)
 }
 
-/// Keep the interface dimensions in agreement with the back buffer allocation.
+/// The output whose picture is as large as the engine's usual interface.
+const INTERFACE: (u32, u32) = (3840, 2160);
+
+/// Whether the interface must lie apart from the scene at any size: Frame Warp would turn it with the scene, and generated pictures would smear the radar
+/// and the texts along with what moves behind them.
+fn apart(warp: bool, generated: bool) -> bool {
+    warp || generated
+}
+
+/// Whether the row `key` (Frame Warp or frame generation) takes the interface along with the scene until the next start, because it was turned on after
+/// this one.
+pub(crate) fn interface_waits(key: &str) -> bool {
+    let on = match key {
+        "frame_warp" => crate::render::warp::meant(),
+        "frame_generation" => crate::render::generate::meant(),
+        _ => false,
+    };
+    let at_start = state().as_ref().map(|s| (s.output, s.layered));
+    at_start.is_some_and(|(output, layered)| is_late(output, layered, on))
+}
+
+fn is_late(output: Option<(u32, u32)>, layered: bool, on: bool) -> bool {
+    on && !layered && output == Some(INTERFACE)
+}
+
+/// Keep the interface dimensions in agreement with the back buffer allocation. An output of [`INTERFACE`] has no picture for the interface alone
+/// unless Frame Warp or frame generation was on at the start (`layered`: [`apart`]).
 ///
 /// # Safety
 /// As for [`applying`].
-unsafe fn interface(block: Block, output: (u32, u32)) {
+unsafe fn interface(block: Block, output: (u32, u32), layered: bool) {
     const OWN: usize = 0x638;
     const WIDTH: usize = 0x63C;
     const HEIGHT: usize = 0x640;
     // SAFETY: by contract; read in the engine's code.
     unsafe {
-        if output == (3840, 2160) {
+        if output == INTERFACE && !layered {
             block.put(OWN, Kind::Bool, 0.0);
         } else {
             block.put(OWN, Kind::Bool, 1.0);
@@ -1063,14 +1226,14 @@ extern "system" fn apply(manager: usize, block: *mut u8, flag: u32) -> u64 {
         // (How long a frame takes is the renderer's. The engine counts its time by this field from now on, and not from when the player chose: before
         // the world is there that can be long ago, and with more frames than the field says its time would run too fast.)
         crate::render::frames::limit(rate);
-        (said, s.output.filter(|_| !given))
+        (said, s.output.filter(|_| !given).map(|size| (size, s.layered)))
     });
     if let Some((Some(said), output)) = told {
         tracing::info!("settings: the engine's first ones: {said}");
         // (A size it kept itself is not known before.)
-        if let (Some((w, h)), Some(&base)) = (output, BASE.get()) {
+        if let (Some(((w, h), layered)), Some(&base)) = (output, BASE.get()) {
             // SAFETY: the program of this build, which makes its pictures after this.
-            if let Err(why) = unsafe { engine::budget::fit(base, w, h) } {
+            if let Err(why) = unsafe { engine::budget::fit(base, w, h, layered) } {
                 tracing::error!("{why}");
             }
         }
@@ -1079,6 +1242,118 @@ extern "system" fn apply(manager: usize, block: *mut u8, flag: u32) -> u64 {
     unsafe {
         let original: extern "system" fn(usize, *mut u8, u32) -> u64 = std::mem::transmute(ORIGINAL.load(Relaxed));
         original(manager, block, flag)
+    }
+}
+
+/// The engine's own HDR black level (0 to 100) in its settings.
+const BLACK_LEVEL: usize = 0x488;
+/// Its gamma (0 to 30, 15 at first) there.
+const GAMMA: usize = 0x490;
+
+/// Whether the renderer, which goes by the gamma `has`, missed that the settings have `level`. At its start it takes what is current (+0x1e77a3c) and
+/// only a good deal later begins to listen for changes (+0x1e77b69), in a job of its own: when the settings the game saved become current between
+/// the two, the picture keeps the gamma of 15 until something changes. (Half a step is as near as it must be; what no level makes is somebody else's.)
+fn gamma_missed(has: f32, level: u32) -> bool {
+    let made = |level: u32| level as f32 * 0.053_333_34 + 1.6;
+    level <= 30 && (made(0) - 0.02..=made(30) + 0.02).contains(&has) && (has - made(level)).abs() > 0.026
+}
+
+/// The engine works out its HDR picture (how bright, how dark, the peak) only when one of these settings changes: +0x25f3140 compares what was with
+/// what is. What it works out at the start is lost, so the picture stays too dark until the player moves one of the sliders in its menu, while that
+/// shows the saved values. Once the world is there, the black level therefore goes one step off and back. (The engine takes it in steps of five: that
+/// is not seen.) That such a step is what helps was found by VODKA.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum HdrStep {
+    Waits,
+    /// The level it had, and the one the engine was given.
+    Off { from: u32, to: u32 },
+    Done,
+}
+
+impl HdrStep {
+    /// What comes next with the engine at `level`, and what it is to be given for that.
+    fn next(self, level: u32) -> (HdrStep, Option<u32>) {
+        match self {
+            // (What cannot be is left alone.)
+            HdrStep::Waits if level > 100 => (HdrStep::Done, None),
+            HdrStep::Waits => {
+                // (Within the same five, for that is all the engine sees; 100 has no other.)
+                let to = if level % 5 == 4 || level == 100 { level - 1 } else { level + 1 };
+                (HdrStep::Off { from: level, to }, Some(to))
+            }
+            HdrStep::Off { from, to } if level == to => (HdrStep::Done, Some(from)),
+            // The player was at it meanwhile, which does the same; or the engine did not take it.
+            HdrStep::Off { .. } | HdrStep::Done => (HdrStep::Done, None),
+        }
+    }
+
+    /// Whether there is something to do: with HDR once in any case, else only if the renderer missed the gamma. What was begun is finished: the level
+    /// would stay one off.
+    fn is_due(self, hdr: bool, missed: bool) -> bool {
+        match self {
+            HdrStep::Waits => hdr || missed,
+            HdrStep::Off { .. } => true,
+            HdrStep::Done => false,
+        }
+    }
+}
+
+/// Has the engine work out its HDR picture, once ([`HdrStep`]). The same function of the engine's makes the gamma, with HDR and without: a renderer that
+/// missed it ([`gamma_missed`]) gets it so too.
+///
+/// # Safety
+/// As for [`hand_over`].
+unsafe fn hdr_takes_its_settings(manager: usize, m: &SettingsManager) {
+    static STEP: Mutex<HdrStep> = Mutex::new(HdrStep::Waits);
+    static SEEN: OnceLock<Instant> = OnceLock::new();
+    let mut step = STEP.lock().unwrap_or_else(PoisonError::into_inner);
+    if *step == HdrStep::Done || !crate::render::frames::world_drawn() {
+        return;
+    }
+    // SAFETY: by contract; the field is this build's, and so is the renderer's float, aligned in the program's own data.
+    let missed = BASE.get().and_then(|base| unsafe {
+        let level = Block((manager + m.current_at) as *mut u8).get(GAMMA, Kind::U32) as u32;
+        let has = ((base + m.gamma) as *const f32).read_volatile();
+        (*step == HdrStep::Waits && gamma_missed(has, level)).then_some((has, level))
+    });
+    if !step.is_due(crate::render::hdr::on(), missed.is_some()) {
+        return;
+    }
+    // SAFETY: by contract.
+    if SEEN.get_or_init(Instant::now).elapsed() < Duration::from_secs(2) || unsafe { waits(manager, m) } {
+        return;
+    }
+    // SAFETY: by contract; the field is this build's.
+    let level = unsafe { Block((manager + m.current_at) as *mut u8).get(BLACK_LEVEL, Kind::U32) } as u32;
+    let (next, given) = step.next(level);
+    *step = next;
+    drop(step);
+    if let Some((has, level)) = missed {
+        tracing::info!("settings: the renderer missed the gamma of the game's own settings: it has {has:.3}, and they have {level}; it is told again");
+    }
+    let Some(to) = given else {
+        tracing::info!("settings: the engine's HDR black level is {level} now, and stays");
+        return;
+    };
+    // SAFETY: by contract; the field is this build's.
+    let took = unsafe { give(manager, m, |block| block.put(BLACK_LEVEL, Kind::U32, to.into())) };
+    tracing::info!("settings: the engine works out its picture anew: HDR black level {level} -> {to}{}", if took { "" } else { " (it has that already)" });
+}
+
+/// Gives the engine a copy of its current settings with something else in it. Whether it changes them.
+///
+/// # Safety
+/// As for [`hand_over`].
+unsafe fn give(manager: usize, m: &SettingsManager, other: impl FnOnce(Block)) -> bool {
+    let mut copy = vec![0u128; BLOCK_SIZE.div_ceil(16)];
+    let block = copy.as_mut_ptr().cast::<u8>();
+    // SAFETY: as many bytes on both sides, and the copy is ours alone; the function in the keeper's own table, which copies the block.
+    unsafe {
+        std::ptr::copy_nonoverlapping((manager + m.current_at) as *const u8, block, BLOCK_SIZE);
+        other(Block(block));
+        let table = (manager as *const usize).read();
+        let take: extern "system" fn(usize, *const u8) -> u8 = std::mem::transmute(((table + m.set_slot) as *const usize).read());
+        take(manager, block) & 1 != 0
     }
 }
 
@@ -1158,7 +1433,10 @@ extern "system" fn asked(manager: usize) -> u64 {
     }
     if let Some(m) = engine::places().ok().and_then(|places| places.settings.as_ref()) {
         // SAFETY: as above.
-        unsafe { look(manager, m) };
+        unsafe {
+            hdr_takes_its_settings(manager, m);
+            look(manager, m);
+        }
     }
     // SAFETY: the engine's function, with its own argument.
     let original: extern "system" fn(usize) -> u64 = unsafe { std::mem::transmute(ASKED.load(Relaxed)) };
@@ -1219,9 +1497,9 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
     let f = &manager.apply;
     // SAFETY: by contract; the bytes are compared.
     unsafe {
-        let chosen = state().as_ref().and_then(|s| chosen(&s.opts));
-        if let Some((shape::Shape { output: (w, h), smaller }, why)) = chosen {
-            engine::budget::fit(base, w, h)?;
+        let chosen = state().as_ref().and_then(|s| Some((chosen(&s.opts)?, s.layered)));
+        if let Some(((shape::Shape { output: (w, h), smaller }, why), layered)) = chosen {
+            engine::budget::fit(base, w, h, layered)?;
             engine::shapes::fit(base, w, h)?;
             if engine::budget::wide() {
                 engine::wide_interface::install(base)?;
@@ -1258,6 +1536,50 @@ mod tests {
     use super::*;
     use std::os::windows::fs::OpenOptionsExt as _;
 
+    #[test]
+    fn the_hdr_picture_is_worked_out_anew_once_and_the_level_comes_back() {
+        for level in 0..=100 {
+            let (off, Some(to)) = HdrStep::Waits.next(level) else { panic!("{level}: nothing is given") };
+            assert!(to != level && to <= 100, "{level} -> {to}");
+            assert!(to / 5 == level / 5 || level == 100, "{level} -> {to} is seen");
+            assert_eq!(off.next(to), (HdrStep::Done, Some(level)));
+            // The engine did not take it, or the player moved the slider: it is left alone.
+            assert_eq!(off.next(level), (HdrStep::Done, None));
+            assert_eq!(off.next(if level < 50 { 80 } else { 20 }), (HdrStep::Done, None));
+        }
+        assert_eq!(HdrStep::Waits.next(4_000_000), (HdrStep::Done, None));
+        assert_eq!(HdrStep::Done.next(50), (HdrStep::Done, None));
+    }
+
+    #[test]
+    fn a_gamma_the_renderer_missed_is_seen_and_no_other() {
+        let Target::Field { at, kind } = setting("gamma").target else { panic!("gamma is a field") };
+        assert_eq!((at, kind), (GAMMA, Kind::U32), "the one F1 has");
+        // (As the engine works it out: one multiplication with an addition, rounded once.)
+        let made = |level: u32| (level as f32).mul_add(0.053_333_34, 1.6);
+        for level in 0..=30 {
+            for other in 0..=30 {
+                assert_eq!(gamma_missed(made(other), level), other != level, "it has that of {other}, the settings have {level}");
+            }
+        }
+        assert!(gamma_missed(2.4, 8), "the renderer kept its first one");
+        // What is none, or no level's, is left alone.
+        for has in [0.0, 1.0, 2.2e9, -2.4, f32::NAN, f32::INFINITY] {
+            assert!(!gamma_missed(has, 8), "{has}");
+        }
+        assert!(!gamma_missed(2.4, 31) && !gamma_missed(2.4, u32::MAX));
+    }
+
+    #[test]
+    fn without_hdr_the_engine_is_told_again_only_of_a_missed_gamma_and_to_the_end() {
+        assert!(!HdrStep::Waits.is_due(false, false), "nothing is lost: nothing is done");
+        assert!(HdrStep::Waits.is_due(false, true) && HdrStep::Waits.is_due(true, false));
+        let (off, _) = HdrStep::Waits.next(50);
+        // The first change brings the gamma back, so nothing is missed any more: the black level goes back all the same.
+        assert!(off.is_due(false, false));
+        assert!(!HdrStep::Done.is_due(true, true), "once");
+    }
+
     fn opts(text: &str) -> Vec<Opt> {
         let mut all = options(Path::new("settings.ini"), &file::File::parse(text));
         // (Whoever runs the tests may have some of the variables.)
@@ -1287,7 +1609,9 @@ mod tests {
             unread: None,
             turned_off: None,
             opts: opts("[picture]\nshadow_soft_shadows = high\n"),
+            of_two: None,
             output: None,
+            layered: false,
             changed: Vec::new(),
             applied_lod: None,
             profiles: Profiles::default(),
@@ -1318,6 +1642,24 @@ mod tests {
         let rate = opt(&mut all, "frame_rate");
         rate.env = Some(144.0);
         assert_eq!((rate.value(), rate.text(144.0), rate.text(40.0)), (Some(144.0), "144".into(), "40".into()));
+    }
+
+    /// (`#2`, a screen or a card by its number, was read as the beginning of a comment.)
+    #[test]
+    fn every_choice_is_read_again_as_it_was_kept() {
+        for def in SETTINGS {
+            for (i, c) in def.choices.iter().enumerate() {
+                let mut kept = file::File::parse(&file::default_text());
+                kept.set(def.key, c.text, file::section(def.page));
+                let kept = kept.text();
+                assert_eq!(opt(&mut opts(&kept), def.key).pick, Some(i), "{} = {}", def.key, c.text);
+            }
+        }
+        let monitor = |line: &str| opt(&mut opts(line), "monitor").value();
+        assert_eq!(monitor("monitor = #2 # the left one\n"), Some(2.0));
+        assert_eq!(monitor("monitor = default # 2\n"), None);
+        // (So whoever writes it by hand may leave the sign out.)
+        assert_eq!(monitor("monitor = 2\n"), Some(2.0));
     }
 
     #[test]
@@ -1363,6 +1705,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_start_script_says_what_the_films_are_but_does_not_lock_the_row() {
+        let after = |pick: Option<usize>, env: Option<f64>| {
+            let mut opts = [Opt { def: setting("skip_intro"), pick, env, own: None, preset: None }, Opt { def: setting("skip_start"), pick: None, env: Some(1.0), own: None, preset: None }];
+            unless_the_file_says(&mut opts);
+            assert_eq!(opts[1].env, Some(1.0), "the others stay as the variable says");
+            (opts[0].env, opts[0].value())
+        };
+        assert_eq!(after(None, Some(1.0)), (None, Some(1.0)), "nothing in the file: the films are left out, as ever");
+        assert_eq!(after(Some(0), Some(1.0)), (None, Some(0.0)), "the player's word counts");
+        assert_eq!(after(Some(2), None), (None, Some(2.0)));
+        assert_eq!(after(None, None), (None, None));
+    }
+
     /// Else a card that has such memory by NVIDIA's driver alone is refused where the pipelines are made, and every one is made in the game.
     #[test]
     fn who_only_compiles_hears_of_the_cards_memory_and_writes_nothing() {
@@ -1401,7 +1757,7 @@ mod tests {
         assert_eq!((value("nvapi_cvv"), value("frame_warp"), value("frame_warp_reach")), (Some(1.0), Some(1.0), Some(2.5)));
         assert_eq!((value("upscaler"), value("frame_generator"), value("frame_generation")), (None, None, Some(5.0)));
         let mut before = opts("upscaler = XeSS\nframe_generator = xess\nframe_generation = 2x\n");
-        assert_eq!(["upscaler", "frame_generator", "frame_generation"].map(|key| opt(&mut before, key).value()), [Some(3.0), Some(5.0), Some(1.0)]);
+        assert_eq!(["upscaler", "frame_generator", "frame_generation"].map(|key| opt(&mut before, key).value()), [Some(4.0), Some(5.0), Some(1.0)]);
         assert_eq!(opt(&mut opts("upscaler = dlss-rr\n"), "upscaler").value(), opt(&mut opts("upscaler = dlss\n"), "upscaler").value());
         assert!(opt(&mut opts("upscaler = DLSS-RR\n"), "upscaler").value().is_some());
         let mut file = file::File::parse(theirs);
@@ -1416,7 +1772,13 @@ mod tests {
         // The names from before.
         let mut all = opts("lod_scale = 2\ndraw_scale = 50%\n");
         assert_eq!((opt(&mut all, "object_detail_distance").value(), opt(&mut all, "draw_distance").value()), (Some(2.0), Some(0.5)));
-        assert!(!anothers_key("who") && anothers_key("language"));
+        assert!(!anothers_key("who") && anothers_key("language") && anothers_key("mfg_unlocker"));
+        // (What the launcher writes beside the rows.)
+        assert!([generation::NOTE, "resolution_picked"].map(anothers_key) == [true; 2]);
+        // Classic's names for DLSS's models: its `auto` is the default, and the models NVIDIA dropped are nothing here.
+        let model = SETTINGS.iter().find(|s| s.key == "dlss_preset").unwrap();
+        assert_eq!(choice(model, value_today(model.key, "auto")), Some(None));
+        assert!(anothers_value(model.key, "e") && anothers_value(model.key, "F") && !anothers_value(model.key, "k"));
     }
 
     #[test]
@@ -1480,7 +1842,7 @@ mod tests {
                 b.put(0x638, Kind::Bool, 0.0);
             };
             fill();
-            let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts("frame_rate = 60\ngrass_lod = default\n"), output: None, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
+            let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts("frame_rate = 60\ngrass_lod = default\n"), of_two: None, output: None, layered: false, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
             opt(&mut s.opts, "draw_distance").env = Some(0.5);
             let said = applying(&mut s, b).unwrap();
             assert!(said.contains("frame_rate = 60 (it had 30)") && said.contains("the picture is 1920x1080"), "{said}");
@@ -1498,14 +1860,21 @@ mod tests {
             assert_eq!(applying(&mut s, b), None);
             near(b.get(lod.0, lod.1), 0.5);
             assert_eq!(b.get(height_at, Kind::U32), 1080.0);
-            super::interface(b, (5120, 1440));
+            super::interface(b, (5120, 1440), false);
             assert_eq!([0x638, 0x63C, 0x640].map(|at| b.get(at, if at == 0x638 { Kind::Bool } else { Kind::U32 })), [1.0, 7680.0, 2160.0]);
             // As large as the interface's picture: it needs none.
-            let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts(""), output: None, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
+            let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts(""), of_two: None, output: None, layered: false, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
             b.put(width_at, Kind::U32, 3840.0);
             b.put(height_at, Kind::U32, 2160.0);
             assert!(applying(&mut s, b).unwrap().ends_with("the picture is 3840x2160"));
             assert_eq!(b.get(0x638, Kind::Bool), 0.0);
+            // Unless Frame Warp or frame generation was on at the start: turned on later it waits for the next, as the engine has made its pictures.
+            opt(&mut s.opts, "frame_warp").pick = Some(1);
+            applying(&mut s, b);
+            assert_eq!(b.get(0x638, Kind::Bool), 0.0);
+            s.layered = true;
+            applying(&mut s, b);
+            assert_eq!([0x638, 0x63C, 0x640].map(|at| b.get(at, if at == 0x638 { Kind::Bool } else { Kind::U32 })), [1.0, 3840.0, 2160.0]);
         }
         // One the player chose stays; another shape and a larger picture come out of the options together.
         let of = |text: &str| chosen(&opts(text)).map(|(shape, _)| (shape.output, shape.smaller));
@@ -1535,7 +1904,7 @@ mod tests {
             ("taa = 1\nupscaler = dlss\n", 1.0),
             ("upscaler = off\n", 2.0),
         ] {
-            let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts(text), output: None, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
+            let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts(text), of_two: None, output: None, layered: false, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
             opt(&mut s.opts, "upscaler").env = None;
             // SAFETY: a block of this test's.
             unsafe {
@@ -1571,7 +1940,7 @@ mod tests {
         put("frame_rate", 30.0);
         put("object_detail_distance", 1.0);
         put("small_cull_threshold", 1.0);
-        let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts("frame_rate = 60\n"), output: Some((2560, 1440)), changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
+        let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts("frame_rate = 60\n"), of_two: None, output: Some((2560, 1440)), layered: false, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
         // SAFETY: as above.
         let turn = |s: &mut State| unsafe { changing(s, block) };
         // (What the engine had by itself is known from its first settings.)
@@ -1613,6 +1982,62 @@ mod tests {
         assert!(matches!(setting("global_illumination_quality").when, When::Reset));
     }
 
+    /// Every change of the two rows of frame generation is what the launcher's own function makes of it: in the file, at once in the game, and after another
+    /// start.
+    #[test]
+    fn frame_generation_is_one_row_here_as_in_the_launcher() {
+        let _turn = crate::panels::menu_turn();
+        const KEYS: [&str; 3] = [generation::TIMES, generation::BY, generation::NOTE];
+        let of_file = |text: &str| {
+            let mut opts = opts(text);
+            for key in [generation::TIMES, generation::BY] {
+                tell(opt(&mut opts, key));
+            }
+            let of_two = note(&file::File::parse(text));
+            State { path: PathBuf::new(), unread: None, turned_off: None, opts, of_two, output: None, layered: false, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() }
+        };
+        let words = |s: &State| (KEYS.map(|key| line_of(s, key).1), crate::render::generate::asked());
+        let mut changes = 0;
+        for line in include_str!("../../../leviak-game/src/generation_table.txt").lines().filter(|line| !line.starts_with('#')) {
+            let (from, to) = line.split_once(" : ").unwrap();
+            let had = KEYS.iter().zip(from.split(',')).filter(|(_, word)| *word != "-").map(|(key, word)| format!("{key} = {word}\n"));
+            let text = format!("; mine\n[picture]\nhdr = on\n{}[untested]\n", had.collect::<String>());
+            for change in to.split(' ') {
+                let (what, then) = change.split_once('>').unwrap();
+                let then: Vec<&str> = then.split(',').collect();
+                let (key, word) = what.strip_prefix("by-").map_or((generation::TIMES, what), |who| (generation::BY, who));
+                let mut s = of_file(&text);
+                let changed = generation_chosen(&mut s, key, choice(setting(key), word).unwrap()).unwrap();
+                let mut kept = file::File::parse(&text);
+                for key in changed {
+                    let (key, word, section) = line_of(&s, key);
+                    kept.set(key, &word, section);
+                }
+                let kept = kept.text();
+                let lines = file::File::parse(&kept);
+                let has = KEYS.map(|key| lines.entries().filter(|e| e.key == key).last().map_or("-", |e| e.value));
+                assert_eq!(has, then[..], "{line}: {what}");
+                assert!(kept.starts_with("; mine\n[picture]\nhdr = on\n") && kept.ends_with("[untested]\n"), "{kept}");
+                // At once: so many, by whom.
+                let many = ["off", "2x", "3x", "4x"].iter().position(|&times| times == then[0]).unwrap_or(1);
+                let who = [("fsr", 2), ("xess", 5), ("leviak", 6)].iter().find(|(name, _)| *name == then[1]).map_or(0, |(_, who)| *who);
+                let live = words(&s);
+                assert_eq!(live.1, (many as u32, who), "{line}: {what}");
+                // And the next start has the same.
+                assert_eq!(words(&of_file(&kept)), live, "{line}: {what}");
+                changes += 1;
+            }
+        }
+        assert_eq!(changes, 1260);
+        // A variable goes before the file, which has what the launcher would write all the same.
+        let mut s = of_file("frame_generator = fsr\n");
+        opt(&mut s.opts, generation::BY).env = Some(5.0);
+        assert!(generation_chosen(&mut s, generation::BY, None).is_err());
+        assert_eq!(generation_chosen(&mut s, generation::TIMES, Some(3)).unwrap(), KEYS);
+        assert_eq!((line_of(&s, generation::BY).1, s.of_two.as_deref(), crate::render::generate::asked()), ("leviak".to_owned(), Some("fsr"), (3, 5)));
+        tell(opt(&mut of_file("").opts, generation::BY));
+    }
+
     #[test]
     fn a_model_is_a_letter_or_its_number() {
         let of = |key: &str| SETTINGS.iter().find(|d| d.key == key).unwrap();
@@ -1629,14 +2054,28 @@ mod tests {
         std::fs::create_dir_all(&at).unwrap();
         let path = at.join("settings.ini");
         assert!(!watched_start(&path));
-        for left in ["1", "3"] {
+        // Without the world it is three starts at the most, whatever is written there.
+        for (left, starts) in [("0", 0), ("1", 1), ("3", 3), ("99", 3)] {
             std::fs::write(watch(&path), left).unwrap();
-            assert_eq!([(); 3].map(|_| watched_start(&path)), [true, false, false]);
+            assert_eq!([(); 5].map(|_| watched_start(&path)), std::array::from_fn(|n| n < starts), "{left}");
             assert!(!watch(&path).exists());
         }
+        // The first that comes to it is the last.
+        std::fs::write(watch(&path), TRIED.to_string()).unwrap();
+        assert!(watched_start(&path) && watch(&path).exists());
+        IS_WATCHED.set(watch(&path)).unwrap();
+        world_came();
+        assert!(!watch(&path).exists() && !watched_start(&path));
+        world_came();
         std::fs::write(watch(&path), "what").unwrap();
         assert!(!watched_start(&path));
         std::fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn a_guess_is_not_told_as_a_finding() {
+        assert!(lost_with(&["a", "b"], true).ends_with("only a, or b can bring"));
+        assert!(lost_with(&["neural_rendering"], false).contains("not a cause"));
     }
 
     #[test]
@@ -1701,8 +2140,16 @@ mod tests {
         let something = ["dark_edges", "reflex", "hdr", "ray_reconstruction", "neural_rendering", "neural_rendering_scale", "frame_generation", "frame_generator", "sync_interval", "scaling_mode", "pace"];
         assert!(something.iter().all(|key| !hidden.contains(key)), "{hidden:?}");
         assert!(choose("no such thing", None).is_err());
-        assert!(in_vain(Target::HudPlacement, (2560, 1440)) && !in_vain(Target::HudPlacement, (3440, 1440)));
-        assert!(in_vain(Target::HudScale, (3840, 2160)) && !in_vain(Target::HudScale, (2560, 1440)));
+        assert!(in_vain(Target::HudPlacement, (2560, 1440), false) && !in_vain(Target::HudPlacement, (3440, 1440), false));
+        assert!(in_vain(Target::HudScale, (3840, 2160), false) && !in_vain(Target::HudScale, (2560, 1440), false));
+        assert!(!in_vain(Target::HudScale, (3840, 2160), true));
+        // Turned on after the start, at the one size where that matters.
+        assert!(is_late(Some((3840, 2160)), false, true));
+        assert!(!is_late(Some((3840, 2160)), true, true) && !is_late(Some((3840, 2160)), false, false));
+        assert!(!is_late(Some((2560, 1440)), false, true) && !is_late(None, false, true));
+        // Either of the two is enough, and neither leaves it to the engine.
+        assert_eq!([(false, false), (true, false), (false, true), (true, true)].map(|(warp, generated)| apart(warp, generated)), [false, true, true, true]);
+        assert!(!interface_waits("upscaler"));
     }
 
     #[test]
@@ -1718,7 +2165,7 @@ mod tests {
         let profiles = start_profiles(&mut all, Some(("AMD Radeon RX 9060 XT", 16 << 30)));
         assert_eq!(opt(&mut all, "upscaler_mode").value(), Some(0.77));
         assert_eq!(opt(&mut all, "lighting_quality").value(), Some(0.0), "the player's");
-        let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: all, output: None, changed: Vec::new(), applied_lod: None, profiles };
+        let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: all, of_two: None, output: None, layered: false, changed: Vec::new(), applied_lod: None, profiles };
         let get = |key: &str| {
             let (at, kind) = field(key);
             // SAFETY: a block of this test's.
@@ -1779,7 +2226,7 @@ mod tests {
             assert_eq!(of.choices.iter().map(|c| c.value).fold(f64::MIN, f64::max), most, "{key}");
             for c in of.choices {
                 let opts = opts(&format!("{key} = {}\n", c.text));
-                let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts, output: None, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
+                let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts, of_two: None, output: None, layered: false, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
                 // SAFETY: a block of this test's.
                 let has = unsafe {
                     applying(&mut s, block);
@@ -1814,7 +2261,7 @@ mod tests {
             let block = Block(memory.as_mut_ptr().cast());
             let mut all = opts(text);
             let profiles = start_profiles(&mut all, None);
-            let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: all, output: None, changed: Vec::new(), applied_lod: None, profiles };
+            let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: all, of_two: None, output: None, layered: false, changed: Vec::new(), applied_lod: None, profiles };
             // SAFETY: a block of this test's; the fields are the table's.
             let has = unsafe {
                 rows.iter().zip(title).for_each(|(key, v)| block.takes(setting(key).target, v));
@@ -1849,7 +2296,7 @@ mod tests {
         unsafe { block.takes(lod_target, 1.0) };
 
         // 1. Default draw_distance leaves world_lod untouched.
-        let mut s_def = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts("draw_distance = default\n"), output: None, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
+        let mut s_def = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts("draw_distance = default\n"), of_two: None, output: None, layered: false, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
         // SAFETY: as above.
         unsafe { applying(&mut s_def, block) };
         let mut world = 1.0f32;
@@ -1859,7 +2306,7 @@ mod tests {
         // 2. Saved draw_distance = 60% restores world_lod when reset to 1.0 by world LOD init.
         // SAFETY: as above.
         unsafe { block.takes(lod_target, 1.0) };
-        let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts("draw_distance = 60%\n"), output: None, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
+        let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts("draw_distance = 60%\n"), of_two: None, output: None, layered: false, changed: Vec::new(), applied_lod: None, profiles: Profiles::default() };
         // SAFETY: as above.
         unsafe { applying(&mut s, block) };
         assert_eq!(s.applied_lod, Some(0.6));

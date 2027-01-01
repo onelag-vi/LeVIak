@@ -88,7 +88,7 @@ struct Sent {
     value: u64,
     bytes: u64,
     chunks: Vec<Chunk>,
-    list: List,
+    lists: Vec<List>,
 }
 
 /// What the queue was given.
@@ -117,6 +117,8 @@ pub(super) struct Carrier {
     over: AtomicU64,
     waits: AtomicU64,
     held_up: AtomicU64,
+    /// Its lists have barriers in them.
+    barriers: bool,
 }
 
 impl Carrier {
@@ -140,6 +142,7 @@ impl Carrier {
             over: AtomicU64::new(0),
             waits: AtomicU64::new(0),
             held_up: AtomicU64::new(0),
+            barriers: super::copy_barriers::of_writes(),
         })
     }
 
@@ -246,7 +249,7 @@ impl Carrier {
             && let Some(s) = u.sent.pop_front()
         {
             u.bytes -= s.bytes;
-            u.lists.push(s.list);
+            u.lists.extend(s.lists);
             let mut b = self.books();
             b.free.extend(s.chunks);
             // (What is left over goes here, and not under the lock.)
@@ -255,6 +258,17 @@ impl Carrier {
             drop(b);
             drop(gone);
         }
+    }
+
+    /// A list to record into.
+    fn begun(&self, u: &mut Under) -> Result<List, String> {
+        let l = u.lists.pop().map_or_else(|| self.list(), Ok)?;
+        // SAFETY: a list the card is through with.
+        unsafe {
+            l.allocator.Reset().map_err(err("memory for a list of copies"))?;
+            l.list.Reset(&l.allocator, None).map_err(err("a list of copies"))?;
+        }
+        Ok(l)
     }
 
     /// Gives the queue what was written so far. `mapped` lets it wait for the memory behind the card's addresses.
@@ -281,24 +295,29 @@ impl Carrier {
             unsafe { self.fence.SetEventOnCompletion(first, Default::default()) }.map_err(err("a wait for copies"))?;
             self.land(&mut u);
         }
-        let l = u.lists.pop().map_or_else(|| self.list(), Ok)?;
+        // (Without barriers what lies over another goes on in a list of its own, which Direct3D has begin when all before it is there.)
+        let (mut l, mut before) = (self.begun(&mut u)?, Vec::new());
         // SAFETY: a list the card is through with; places inside the callers' buffers and our own, all of which live until the card is through.
         unsafe {
-            l.allocator.Reset().map_err(err("memory for a list of copies"))?;
-            l.list.Reset(&l.allocator, None).map_err(err("a list of copies"))?;
             for p in &batch.pieces {
-                if p.behind {
+                if p.behind && self.barriers {
                     one_after_the_other(&l.list);
+                } else if p.behind {
+                    l.list.Close().map_err(err("a list of copies"))?;
+                    before.push(std::mem::replace(&mut l, self.begun(&mut u)?));
                 }
                 l.list.CopyBufferRegion(&p.to, p.at, &batch.chunks[p.chunk].buffer, p.from, p.len);
             }
             l.list.Close().map_err(err("a list of copies"))?;
-            self.queue.ExecuteCommandLists(&[Some(l.list.cast().map_err(err("a list of copies"))?)]);
+            before.push(l);
+            // (None is sent before all are ready. A call for each: within one Direct3D orders nothing.)
+            let ready = before.iter().map(|l| l.list.cast().map(Some)).collect::<Result<Vec<Option<ID3D12CommandList>>, _>>().map_err(err("a list of copies"))?;
+            ready.chunks(1).for_each(|one| self.queue.ExecuteCommandLists(one));
         }
         self.signal(&mut u)?;
         u.bytes += batch.bytes;
         let value = u.value;
-        u.sent.push_back(Sent { value, bytes: batch.bytes, chunks: batch.chunks, list: l });
+        u.sent.push_back(Sent { value, bytes: batch.bytes, chunks: batch.chunks, lists: before });
         Ok(())
     }
 
@@ -311,15 +330,17 @@ impl Carrier {
     }
 
     /// Lists sent to `queue` from now on find all that was written before.
-    pub(super) fn before(&self, queue: &ID3D12CommandQueue, mapped: impl FnOnce(&ID3D12CommandQueue) -> Result<(), String>) -> Result<(), String> {
+    pub(super) fn before(&self, queue: &ID3D12CommandQueue, mapped: impl FnOnce(&ID3D12CommandQueue) -> Result<(), String>) -> Result<bool, String> {
         self.send(mapped)?;
         let n = self.told.load(Acquire);
         if self.done() >= n {
-            return Ok(());
+            return Ok(false);
         }
         self.waits.fetch_add(1, Relaxed);
         // SAFETY: a queue of the same device; the signal for the value is on ours already.
-        unsafe { queue.Wait(&self.fence, n) }.map_err(err("a wait for copies"))
+        unsafe { queue.Wait(&self.fence, n) }.map_err(err("a wait for copies"))?;
+        super::stood::WAITS.on(super::stood::CARRIED, &self.fence, n);
+        Ok(true)
     }
 
     /// The engine's processor says a word that a queue may wait for: `word` gets `value` when all that was written before is there. `Ok(false)`: it is
@@ -407,5 +428,34 @@ mod tests {
             assert_eq!(b.places.len(), 1);
             assert!(b.lies_over(at, 1) && !b.lies_over(5000, 1));
         }
+    }
+
+    /// The last word written to a place is what is there in the end, whether its lists have barriers or end instead.
+    #[test]
+    fn the_last_write_counts_with_barriers_and_without() {
+        use crate::render::testgpu::{Gpu, committed};
+        let Some(gpu) = Gpu::get() else { return };
+        for (barriers, lists) in [(true, 1), (false, 3)] {
+            let mut carrier = Carrier::new(&gpu.device).expect("a carrier");
+            carrier.barriers = barriers;
+            let to = committed(&gpu.device, D3D12_HEAP_TYPE_DEFAULT, 4096, D3D12_RESOURCE_FLAG_NONE);
+            gpu.write_buffer(&to, 0, &[0; 4096]);
+            for _ in 0..2 {
+                // Two over what was there, one beside it.
+                for (at, byte, n) in [(0, 1u8, 1024usize), (512, 2, 1024), (2048, 3, 256), (600, 4, 16)] {
+                    let bytes = vec![byte; n];
+                    // SAFETY: bytes of the test's, and as many in the buffer.
+                    unsafe { carrier.put(&to, at, 0x1000 + at, bytes.as_ptr(), n as u64) }.expect("room");
+                }
+                carrier.send(|_| Ok(())).expect("sent");
+                // SAFETY: the carrier's fence; without an event the call returns when it has come so far.
+                unsafe { carrier.fence.SetEventOnCompletion(carrier.told.load(Relaxed), Default::default()) }.expect("a wait");
+                let is = gpu.read_buffer(&to, 0, 4096);
+                let runs: Vec<(u8, usize)> = is.chunk_by(|a, b| a == b).map(|r| (r[0], r.len())).collect();
+                assert_eq!(runs, [(1, 512), (2, 88), (4, 16), (2, 920), (0, 512), (3, 256), (0, 1792)], "barriers {barriers}");
+            }
+            assert_eq!(carrier.under().sent.back().map(|s| s.lists.len()), Some(lists));
+        }
+        assert_eq!(gpu.complaints(), Vec::<String>::new());
     }
 }

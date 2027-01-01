@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
+use leviak_core::i18n;
 
 // Wine's Windows user can differ from the host account. Match the profile
 // directory itself, including mixed separators and escaped log paths.
@@ -22,6 +23,7 @@ fn sanitize_text(input: &str) -> String {
         // Only absolute paths. Leave ordinary asset folders like data/users/ intact.
         if input[..i]
             .ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | '\\'))
+            && !at_a_drives_top(&input[..i])
         {
             continue;
         }
@@ -55,6 +57,26 @@ fn sanitize_text(input: &str) -> String {
     out
 }
 
+/// Whether a folder that comes right behind `before` lies at the top of a drive all the same: Git Bash writes `/c/Users/name`, WSL `/mnt/c/Users/name`,
+/// Cygwin `/cygdrive/c/Users/name`, and some Linux systems have `/var/home/name`.
+fn at_a_drives_top(before: &str) -> bool {
+    let sep = ['/', '\\'];
+    let last = |path: &str| -> Option<(usize, String)> {
+        let at = path.rfind(sep)?;
+        Some((path[..at].trim_end_matches(sep).len(), path[at + 1..].to_ascii_lowercase()))
+    };
+    let begins = |path: &str| !path.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    let Some((rest, folder)) = last(before) else { return false };
+    let above = &before[..rest];
+    if folder == "var" {
+        return begins(above);
+    }
+    if folder.len() != 1 || !folder.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    begins(above) || last(above).is_some_and(|(rest, folder)| matches!(folder.as_str(), "mnt" | "cygdrive") && begins(&above[..rest]))
+}
+
 #[cfg(test)]
 mod redaction_tests {
     use super::sanitize_text;
@@ -77,6 +99,23 @@ mod redaction_tests {
         ] {
             assert_eq!(sanitize_text(input), expected);
             assert_eq!(sanitize_text(expected), expected);
+        }
+    }
+
+    #[test]
+    fn masks_profiles_written_as_other_shells_and_systems_do() {
+        for (input, expected) in [
+            ("/c/Users/Alice/x", "/c/Users/<user>/x"),
+            ("cd /mnt/c/Users/Alice/x", "cd /mnt/c/Users/<user>/x"),
+            ("at=/cygdrive/d/users/Alice/x", "at=/cygdrive/d/users/<user>/x"),
+            ("/var/home/alice/games", "/var/home/<user>/games"),
+            (r"Z:\var\home\alice\games", r"Z:\var\home\<user>\games"),
+        ] {
+            assert_eq!(sanitize_text(input), expected);
+            assert_eq!(sanitize_text(expected), expected);
+        }
+        for input in ["data/c/users/mesh/a", "x/var/home/mesh/a", "ab/users/mesh/a"] {
+            assert_eq!(sanitize_text(input), input);
         }
     }
 
@@ -556,6 +595,18 @@ fn is_log_text(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("log") || e.eq_ignore_ascii_case("txt"))
 }
 
+/// Whether a log is one of Darner's own, by its name. In any other folder than Darner's, other programs' lie beside them.
+fn is_ours(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    name.starts_with("leviak-") || matches!(name.as_str(), "play.log" | "native.log")
+}
+
+/// The folder above leviak.exe's, if that is a package of ours (`bin\leviak.exe`), else leviak.exe's own: what lies above a folder of games is no
+/// business of ours.
+fn package<'a>(root: &'a Path, bin_dir: &'a Path) -> &'a Path {
+    if bin_dir.file_name().is_some_and(|name| name.eq_ignore_ascii_case("bin")) { root } else { bin_dir }
+}
+
 /// The text files the layer keeps beside its compiled pipelines, which a
 /// report on pipelines compiled again or drawn wrong needs and which are in
 /// no logs folder: the static samplers' order (Wine) and the pipelines
@@ -635,12 +686,14 @@ fn leviak_home() -> Option<PathBuf> {
         .or_else(leviak_core::folders::default_home)
 }
 
+/// All of the Darner folder's logs, and of the others' folders what is Darner's.
 fn add_logs(entries: &mut Vec<(String, Vec<u8>)>, home: Option<&Path>, root: &Path, bin_dir: &Path) {
     for (dir, prefix) in log_dirs(home, root, bin_dir) {
+        let own = home.is_some_and(|home| dir == home.join("logs"));
         if let Ok(rd) = fs::read_dir(&dir) {
             for ent in rd.flatten() {
                 let p = ent.path();
-                if p.is_file() && is_log_text(&p) {
+                if p.is_file() && is_log_text(&p) && (own || is_ours(&p)) {
                     if let Some(name) = p.file_name().map(|n| n.to_string_lossy().into_owned()) {
                         add_text_file(entries, format!("{prefix}/{name}"), &p);
                     }
@@ -696,7 +749,7 @@ pub fn run() -> Result<()> {
 
     // 2. options.ini & controls.ini, and the package's build note
     for name in ["options.ini", "BUILD.txt"] {
-        let path = root.join(name);
+        let path = package(root, bin_dir).join(name);
         if path.is_file() {
             add_file(name.to_owned(), &path);
         }
@@ -712,7 +765,7 @@ pub fn run() -> Result<()> {
     // 3. data\*\crashes.log, settings.ini, menu_style.ini & trainer.ini
     let configured = leviak_core::Config::load().ok().map(|c| c.data_dir);
     let env_set = std::env::var_os("LEVIAK_DATA_DIR").is_some_and(|v| !v.is_empty());
-    for (prefix, data_dir) in data_dirs(configured, env_set, root) {
+    for (prefix, data_dir) in data_dirs(configured, env_set, package(root, bin_dir)) {
         add_title_files(&mut entries, prefix, &data_dir);
     }
 
@@ -732,23 +785,46 @@ pub fn run() -> Result<()> {
     let zip_path = write_zip_unique(&out_dir, stamp, &entries)?;
 
     for (name, _) in &entries {
-        println!("in the zip: {name}");
+        println!("{}", i18n::format("zip_logs.entry", &[name]));
     }
     if entries.is_empty() {
-        println!("No log files found yet.");
+        println!("{}", i18n::text("zip_logs.none"));
     }
     let kb = fs::metadata(&zip_path)
         .map_or(0, |m| m.len())
         .div_ceil(1024);
-    println!("Logs zipped ({kb} KB): {}", zip_path.display());
-    println!("Review the ZIP before sharing. File names and other personal information may remain.");
+    println!("{}", i18n::format("zip_logs.done", &[&kb, &zip_path.display()]));
+    println!("{}", i18n::text("zip_logs.review"));
     Ok(())
 }
 
 #[cfg(test)]
 mod log_dir_tests {
-    use super::log_dirs;
+    use super::{add_logs, log_dirs, package};
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn other_programs_logs_above_the_game_stay_out() {
+        let at = std::env::temp_dir().join(format!("leviak-zip-above-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        let (home, bin_dir) = (at.join("home"), at.join("games").join("game"));
+        for name in ["home/logs/any.txt", "games/logs/server.log", "games/logs/notes.txt", "games/logs/leviak-play-1.log", "games/game/logs/play.log"] {
+            std::fs::create_dir_all(at.join(name).parent().unwrap()).unwrap();
+            std::fs::write(at.join(name), name).unwrap();
+        }
+        let mut entries = Vec::new();
+        add_logs(&mut entries, Some(&home), &at.join("games"), &bin_dir);
+        let names: Vec<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["logs/any.txt", "logs-beside-leviak/leviak-play-1.log", "bin/logs/play.log"]);
+        std::fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn only_a_package_has_files_of_ours_above_the_program() {
+        let of = |bin: &'static str| package(Path::new(bin).parent().unwrap(), Path::new(bin));
+        assert_eq!(of(r"C:\Leviak\Bin"), Path::new(r"C:\Leviak"));
+        assert_eq!(of(r"C:\Games\The game"), Path::new(r"C:\Games\The game"));
+    }
 
     #[test]
     fn the_leviak_folders_logs_come_first_and_each_folder_once() {
@@ -1175,7 +1251,7 @@ mod contents_tests {
         dir
     }
 
-    /// Diagnostics' text files in a logs folder go in beside the logs;
+    /// Diagnostics' text files in the Darner folder's logs go in beside the logs;
     /// an earlier zip and other files there do not.
     #[test]
     fn text_files_in_the_logs_folder_are_taken_with_the_logs() {
@@ -1186,7 +1262,7 @@ mod contents_tests {
             std::fs::write(logs.join(name), name).unwrap();
         }
         let mut entries = Vec::new();
-        add_logs(&mut entries, None, &root, &root.join("bin"));
+        add_logs(&mut entries, Some(&root), &root, &root.join("bin"));
         std::fs::remove_dir_all(&root).unwrap();
         let mut names: Vec<_> = entries.into_iter().map(|(name, _)| name).collect();
         names.sort();

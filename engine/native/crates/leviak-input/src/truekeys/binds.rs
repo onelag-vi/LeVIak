@@ -107,8 +107,9 @@ pub const BINDS: &[Bind] = &[
         Foot,
         &[
             Part("native", "RELOAD MELEE_FIRE MELEE_FIRE_HOLD_ON MELEE_GRAPPLE MELEE_GRAPPLE_HOLD_ON MELEE_GRAPPLE_AUTO_GRAB MELEE_GRAPPLE_RELEASE", ""),
-            Part("foot", "key:F23", ""),
-            Part("melee", "short:key:F23", ""),
+            // (F24 hits and chokes whoever is held.)
+            Part("foot", "key:F23 key:F24", ""),
+            Part("melee", "short:key:F23 short:key:F24 hold:key:F24", ""),
         ],
         &[],
     ),
@@ -135,7 +136,7 @@ pub const BINDS: &[Bind] = &[
     bind("ping", Foot, &[Part("native", "PING", "")], &[]),
     // Aiming.
     bind("aim", Aim, &[Part("native", "AIM INTERACT_LOCKON MELEE_STRAFE", ""), Part("options", "aim_key", "")], &[]),
-    bind("shoot", Aim, &[Part("native", "ATTACK DRAW_WEAPON", ""), Part("melee", "key:F23", "")], &[]),
+    bind("shoot", Aim, &[Part("native", "ATTACK DRAW_WEAPON", ""), Part("melee", "key:F23 key:F24", "")], &[]),
     bind("sights", Aim, &[Part("aim", "key:F19", "")], &[]),
     bind("shoulder", Aim, &[Part("aim", "key:F16", "")], &[]),
     bind("zoom_in", Aim, &[Part("aim", "key:F17 tap:key:F19", "")], &[]),
@@ -375,6 +376,10 @@ fn change(what: impl Fn(&mut Text) -> Result<(), Refused>) -> Result<PathBuf, Re
         let before = now(&file)?;
         let mut text = Text::of(&before);
         what(&mut text)?;
+        // (And what files from before lack: a key that has a line of its own on foot shut out half of an action.)
+    for b in BINDS {
+        text.reach(b);
+    }
         let after = text.whole();
         // (A line that TrueKeys would not understand is never written.)
         if pad::problems(&after) > pad::problems(&before) {
@@ -617,6 +622,7 @@ impl Text {
                 self.add(section, new, &mine, "", Some(after + 1));
             }
         }
+        self.reach(b);
         Ok(())
     }
 
@@ -682,6 +688,51 @@ impl Text {
         }
     }
 
+    /// What a part with no words of its own has from the section above: that section's name and the words.
+    fn handed_down(&self, b: &Bind) -> Vec<(String, Vec<String>)> {
+        let mut all = Vec::new();
+        for Part(section, _, also) in b.parts.iter().filter(|Part(s, words, _)| words.is_empty() && *s != "options") {
+            let Some(parent) = self.parent(section) else { continue };
+            let theirs: Vec<String> = b.parts.iter().filter(|o| o.0 == parent).flat_map(|o| self.words(o.1)).collect();
+            let shared: Vec<String> = self.words(also).into_iter().filter(|w| theirs.iter().any(|t| same(t, w))).collect();
+            if !shared.is_empty() {
+                all.push((parent, shared));
+            }
+        }
+        all
+    }
+
+    /// The sections that fall back on this one, directly or through another.
+    fn below(&self, section: &str) -> Vec<String> {
+        let falls = |name: &str| {
+            let mut above = self.parent(name);
+            for _ in 0..8 {
+                match above {
+                    Some(name) if name == section => return true,
+                    Some(name) => above = self.parent(&name),
+                    None => break,
+                }
+            }
+            false
+        };
+        self.lines.iter().filter_map(|raw| head(raw)).map(|(name, _)| name).filter(|name| falls(name)).collect()
+    }
+
+    /// A key with a line of its own in one of those sections shuts out what the section above gives it: that goes on the line too.
+    fn reach(&mut self, b: &Bind) {
+        self.moving = Vec::new();
+        for (parent, shared) in self.handed_down(b) {
+            for key in self.all_with(&parent, &shared) {
+                for section in self.below(&parent) {
+                    let lacks = self.of_key(&section, key).and_then(|n| line(&self.lines[n])).is_some_and(|l| !shared.iter().all(|w| l.words.iter().any(|there| same(there, w))));
+                    if lacks {
+                        self.add(&section, key, &shared, "", None);
+                    }
+                }
+            }
+        }
+    }
+
     fn change(&mut self, b: &Bind, old: Option<u16>, new: Option<u16>) {
         self.moving = b.parts.iter().filter(|part| part.0 != "options").flat_map(|Part(_, words, also)| [self.words(words), self.words(also)].concat()).collect();
         for Part(section, words, also) in b.parts {
@@ -703,6 +754,14 @@ impl Text {
                 }
             }
         }
+        if let Some(old) = old.filter(|&old| new != Some(old)) {
+            // (`[foot]`, a part of the action's own, was seen to above.)
+            for (parent, shared) in self.handed_down(b) {
+                for section in self.below(&parent).into_iter().filter(|s| !b.parts.iter().any(|p| p.0 == *s)) {
+                    self.moved(&section, old, None, &shared);
+                }
+            }
+        }
         let was = old.or_else(|| Text::of(USUAL).key(b));
         if let (Some(old), Some(new)) = (was, new) {
             for section in b.stand_ins {
@@ -714,6 +773,7 @@ impl Text {
                 }
             }
         }
+        self.reach(b);
     }
 
     fn set_option(&mut self, name: &str, key: Option<u16>) {
@@ -950,6 +1010,20 @@ mod tests {
         // Focus keeps its second key behind the first.
         let new = put(&LF, "focus", "B");
         assert!(new.contains("\nB = SPECIAL_ABILITY\nF14 = SPECIAL_ABILITY\n") && new.contains("\nB = key:F14 "));
+    }
+
+    /// What hits and chokes somebody who is held (F24) stays with the punches, whichever key they get.
+    #[test]
+    fn hitting_whoever_is_held_goes_along_with_the_punches() {
+        let on = |text: &str, section: &str, name: &str| {
+            let t = Text::of(text);
+            t.of_key(section, code(name)).and_then(|n| line(&t.lines[n]).map(|l| l.words.join(" "))).unwrap_or_default()
+        };
+        let new = put(&LF, "reload", "T");
+        assert_eq!((on(&new, "foot", "T"), on(&new, "melee", "T")), ("key:F23 key:F24".into(), "short:key:F23 short:key:F24 hold:key:F24".into()));
+        assert!(!on(&new, "foot", "R").contains("F24") && !on(&new, "melee", "R").contains("F24"));
+        let new = put(&LF, "shoot", "X");
+        assert_eq!((on(&new, "melee", "X"), on(&new, "melee", "Mouse1")), ("key:F23 key:F24".into(), String::new()));
     }
 
     #[test]

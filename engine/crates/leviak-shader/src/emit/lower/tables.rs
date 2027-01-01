@@ -164,7 +164,9 @@ impl Lower<'_> {
                 if !matches!(shape, 1 | 2 | 4..=7) {
                     return None;
                 }
-                let component = if load && !*d16 && self.image_load_read_as_int(inst) { 0x405 } else { 0x409 };
+                // (The IDs of `by_hash::RAY_CHECKED_TAPS` are whole numbers in every read, as `lower` takes them.)
+                let ids = super::super::by_hash::current_lowering().ray_checked.is_some_and(|r| *dmask == 1 && !uav && self.table_place(src) == Some(r.ray_id));
+                let component = if load && !*d16 && (ids || self.image_load_read_as_int(inst)) { 0x405 } else { 0x409 };
                 Some((if uav { Use::Unordered(shape, component) } else { Use::Read(shape, component) }, None))
             }
             _ => None,
@@ -297,7 +299,7 @@ impl Lower<'_> {
         r.unordered = unordered.map(|(&(place, shape, props1), n)| (place, (n, (u32::from(shape) | 0x1000, props1)))).collect();
         // (One run at most: there is one such heap.)
         if let Some(&((_, first), count)) = plan.samplers.first() {
-            r.sampler_runs.push((0, first, count));
+            r.sampler_runs.push((0, first + super::SAMPLERS_FURTHER.get(), count));
             let run = samplers.range(first..first + u32::from(count));
             r.samplers.extend(run.map(|(&k, &compares)| (k, ((k - first) as u8, compares))));
         }

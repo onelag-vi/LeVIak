@@ -12,7 +12,7 @@ use std::process::{Command, Output, Stdio};
 use std::ptr;
 
 /// Why LeVIak cannot install, update or build itself here.
-pub const NO_INSTALL: Option<&str> = Some("LeVIak installs and updates itself only on Linux");
+pub const NO_INSTALL: Option<&str> = Some("New versions come through the home page");
 
 /// Why mods cannot be added here.
 pub const NO_MODS: Option<&str> = Some("Mods are Linux programs, and LeVIak does not load them on Windows.");

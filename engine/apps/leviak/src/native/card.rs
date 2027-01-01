@@ -18,21 +18,24 @@ const CANNOT: &str = "no card: ";
 const ASKS: &str = "asks: ";
 const REFUSED: &str = "refused: ";
 const FAULT: &str = "fault: ";
+/// Where the native program and the one that compiles for it look for the number of the player's card, too (`render/card.rs`).
+pub(super) const CHOSEN: &str = "LEVIAK_ADAPTER";
 /// In the answer, of a card without memory the processor writes in place: the native program copies what the processor writes to it, which is slower.
 const BY_COPIES: &str = ", without Resizable BAR";
 /// It takes a second at most, but on a busy PC, or while a virus scanner looks at a new `leviak.exe`, it took more than 30.
 const PATIENCE: Duration = Duration::from_secs(120);
 
 /// The card the native program would take, with its driver's version. `Err`: there is none, and what each lacks. `cvv`:
-/// the native program will ask NVIDIA's driver for the memory the processor writes, where Windows has none.
+/// the native program will ask NVIDIA's driver for the memory the processor writes, where Windows has none. `chosen`: the number of the card the player
+/// chose (`#2`), which is asked first, as it is the first to draw.
 ///
 /// Once more where it could not be asked: the driver's first answer after an update or a new card has failed where the second one came.
-pub(super) fn ask(cvv: bool) -> Result<String> {
-    once(cvv).and_then(|said| said).or_else(|why| match why.is::<Lacks>() {
+pub(super) fn ask(cvv: bool, chosen: Option<&str>) -> Result<String> {
+    once(cvv, chosen).and_then(|said| said).or_else(|why| match why.is::<Lacks>() {
         true => Err(why),
         false => {
             println!("native         {why:#}; it is asked once more");
-            once(cvv)?
+            once(cvv, chosen)?
         }
     })
 }
@@ -49,11 +52,12 @@ impl std::fmt::Display for Lacks {
 
 impl std::error::Error for Lacks {}
 
-fn once(cvv: bool) -> Result<Result<String>> {
+fn once(cvv: bool, chosen: Option<&str>) -> Result<Result<String>> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut other = Command::new(std::env::current_exe()?);
     other.arg("native-card").env("LEVIAK_CVV", if cvv { "1" } else { "0" }).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW);
+    other.envs(chosen.map(|which| (CHOSEN, which)));
     let mut other = other.spawn().context("asking the graphics card")?;
     let began = Instant::now();
     let ended = loop {
@@ -103,11 +107,14 @@ pub(super) fn say_where_it_crashes() {
     unsafe { SetUnhandledExceptionFilter(Some(crashed)) };
 }
 
+/// (Before 11 24H2 Windows says so of a card with Resizable BAR on as well, unless its developer mode is on.)
+const NO_BAR: &str = "is it on in the BIOS? Before Windows 11 24H2 its developer mode has to be on too";
+
 /// What a player can do for a card that [`ask`] says has no Resizable BAR (`None`: it has). `asked`: NVIDIA's driver was asked for it already and has none,
 /// which it also says with Resizable BAR on (on PCs with Windows 10).
 pub(super) fn without_resizable_bar(card: &str, asked: bool) -> Option<&'static str> {
     card.contains(&format!("{BY_COPIES}{KIND}")).then(|| match (card.contains("NVIDIA"), asked) {
-        (false, _) => "is it on in the BIOS?",
+        (false, _) => NO_BAR,
         (_, false) => "is it on in the BIOS? If it is, F1 > Memory > NVAPI CPU-Visible VRAM gets it from NVIDIA's driver",
         (_, true) => "is it on in the BIOS? NVIDIA's driver gives none of it here either: if it is on, only Windows 11 24H2 or later has it for this PC",
     })
@@ -126,8 +133,17 @@ fn kind_of(maker: u32, number: u32, device: &ID3D12Device, rays: bool) -> leviak
     let mut waves = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
     // SAFETY: a structure of the size the query writes. Where the device does not know it, it stays at nought.
     let known = unsafe { device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, (&raw mut waves).cast(), size_of_val(&waves) as u32) }.is_ok();
+    kind_by(maker, number, if known { waves.WaveLaneCountMax } else { 32 }, rays, |name| std::env::var(name).is_ok_and(|on| on.trim() == "1"))
+}
+
+/// `asked`: whether the player turned that variable on.
+fn kind_by(maker: u32, number: u32, lanes: u32, rays: bool, asked: impl Fn(&str) -> bool) -> leviak_pack::Card {
     let amd = maker == 0x1002;
-    leviak_pack::Card { nvidia: maker == 0x10de, amd, rdna2: amd && leviak_pack::is_rdna2(number), rdna3: amd && leviak_pack::is_rdna3(number), lanes: if known { waves.WaveLaneCountMax } else { 32 }, rays }
+    let rdna2 = amd && leviak_pack::is_rdna2(number);
+    let rdna3 = amd && leviak_pack::is_rdna3(number);
+    let going_on = rdna2 && asked("LEVIAK_KILLS_GO_ON");
+    let cleaned = amd && !rdna2 && asked("LEVIAK_AMD_CLEAN_UP");
+    leviak_pack::Card { nvidia: maker == 0x10de, amd, rdna2, rdna3, going_on, cleaned, lanes, rays }
 }
 
 fn read(said: &str) -> Option<Result<String>> {
@@ -147,8 +163,25 @@ const OFTEN_REPLACED: [&str; 12] = [
 /// another program's beside `leviak.exe` would be taken for it, and go while a thread of its own still runs in it, or change what the card says. This
 /// process has no use for those; the game's gets them as before. (Behind `agility::choose`: `d3d12.dll` reads the version it says when it is loaded.)
 pub(super) fn windows_own_libraries() {
+    take_windows_own(|_| true);
+}
+
+/// The same for the start itself, which asks for the card's name, plays the sounds of the choice of players and lets a driver load what it wants: one
+/// with a mod's `winmm.dll` beside `leviak.exe` ended without a word, where the question about the card, which has Windows' own, went well.
+/// (`d3d12.dll` is left out: nothing here makes a device, and it must not be there before `agility::choose`.)
+pub(super) fn windows_own_libraries_for_the_start() {
+    take_windows_own(|name| name != "d3d12.dll");
+}
+
+/// What of [`OFTEN_REPLACED`] lies in `folder`, with its size: a mod's, or another program's. For the log, which said nothing of them where a start failed.
+pub(super) fn of_others(folder: &std::path::Path) -> Option<String> {
+    let there: Vec<String> = OFTEN_REPLACED.iter().filter_map(|name| Some(format!("{name} ({} bytes)", std::fs::metadata(folder.join(name)).ok().filter(|m| m.is_file())?.len()))).collect();
+    (!there.is_empty()).then(|| there.join(", "))
+}
+
+fn take_windows_own(which: impl Fn(&str) -> bool) {
     use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-    for name in OFTEN_REPLACED {
+    for name in OFTEN_REPLACED.into_iter().filter(|name| which(name)) {
         let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
         // SAFETY: a name that ends in nought; Windows' own libraries, which stay until the process ends. (One that is not there: nothing happens.)
         unsafe { LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
@@ -242,6 +275,25 @@ fn runtime() -> String {
     }
 }
 
+/// The places of those a player can choose among, counted as the native program counts them (`listed` in its `render/card.rs`): each name once, and none
+/// that has next to nothing of its own while another has.
+fn listed(cards: &[(String, u64)]) -> Vec<usize> {
+    const ENOUGH: u64 = 2 << 30;
+    let first = |i: usize| cards[..i].iter().all(|(name, _)| *name != cards[i].0);
+    let large: Vec<_> = (0..cards.len()).filter(|&i| cards[i].1 >= ENOUGH && first(i)).collect();
+    if large.is_empty() { (0..cards.len()).filter(|&i| first(i)).collect() } else { large }
+}
+
+/// The order cards with these names and this much memory are asked in: the chosen one first, else as Windows has them.
+fn in_turn(cards: &[(String, u64)], chosen: Option<&str>) -> Vec<usize> {
+    let mut all: Vec<usize> = (0..cards.len()).collect();
+    let which = chosen.and_then(|text| text.trim().trim_start_matches('#').parse::<usize>().ok());
+    if let Some(place) = which.and_then(|n| n.checked_sub(1)).and_then(|n| listed(cards).get(n).copied()) {
+        all[..=place].rotate_right(1);
+    }
+    all
+}
+
 /// The first card that can do all of it, in the order the native program looks at them.
 fn find() -> Result<String, String> {
     let mut refused = Vec::new();
@@ -249,15 +301,17 @@ fn find() -> Result<String, String> {
     unsafe {
         let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).map_err(|e| format!("Windows lists no graphics cards: {e}"))?;
         let all = (0..).map_while(|i| factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE).ok());
-        for card in all {
-            let Ok(said) = card.GetDesc1() else { continue };
-            if said.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
-                continue;
-            }
-            let name = String::from_utf16_lossy(&said.Description).trim_end_matches('\0').trim().to_owned();
+        let cards: Vec<(IDXGIAdapter1, DXGI_ADAPTER_DESC1)> = all
+            .filter_map(|card| card.GetDesc1().ok().map(|said| (card, said)))
+            .filter(|(_, said)| said.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
+            .collect();
+        let name_of = |said: &DXGI_ADAPTER_DESC1| String::from_utf16_lossy(&said.Description).trim_end_matches('\0').trim().to_owned();
+        let named: Vec<(String, u64)> = cards.iter().map(|(_, said)| (name_of(said), said.DedicatedVideoMemory as u64)).collect();
+        for place in in_turn(&named, std::env::var(CHOSEN).ok().as_deref()) {
+            let ((card, said), name) = (&cards[place], &named[place].0);
             println!("{ASKS}{name}");
             let mut device: Option<ID3D12Device> = None;
-            let made = D3D12CreateDevice(&card, D3D_FEATURE_LEVEL_12_0, &mut device);
+            let made = D3D12CreateDevice(card, D3D_FEATURE_LEVEL_12_0, &mut device);
             let Some(device) = made.ok().and(device) else {
                 refused.push(format!("{name} makes no Direct3D 12 device"));
                 println!("{REFUSED}{name} makes no Direct3D 12 device");
@@ -298,16 +352,35 @@ mod tests {
     }
 
     #[test]
+    fn the_card_the_player_chose_is_asked_first() {
+        // (The one inside the processor and a second one of the same name have no number.)
+        let cards = [("large", 16), ("in the processor", 0), ("small", 8), ("large", 16)].map(|(name, gib): (&str, u64)| (name.to_owned(), gib << 30));
+        let of = |chosen| in_turn(&cards, chosen);
+        assert_eq!([of(None), of(Some("#1"))], [[0, 1, 2, 3]; 2]);
+        assert_eq!([of(Some("#2")), of(Some(" 2 "))], [[2, 0, 1, 3]; 2]);
+        assert_eq!([of(Some("#3")), of(Some("0")), of(Some("what"))], [[0, 1, 2, 3]; 3]);
+    }
+
+    #[test]
     fn only_a_card_of_nvidias_is_told_of_its_driver() {
         let of = |name: &str, how: &str| format!("{name}, driver 32.0.16.2140{how}{KIND}other-32");
         let (nvidia, amd) = ("NVIDIA GeForce RTX 1", "AMD Radeon RX 1");
         assert!(without_resizable_bar(&of(nvidia, BY_COPIES), false).unwrap().contains("F1 > Memory"));
         assert!(without_resizable_bar(&of(nvidia, BY_COPIES), true).unwrap().contains("Windows 11 24H2"));
         for asked in [false, true] {
-            assert_eq!(without_resizable_bar(&of(amd, BY_COPIES), asked), Some("is it on in the BIOS?"));
+            assert_eq!(without_resizable_bar(&of(amd, BY_COPIES), asked), Some(NO_BAR));
             assert_eq!([nvidia, amd].map(|name| without_resizable_bar(&of(name, ""), asked)), [None; 2]);
         }
         assert_eq!(kind(&of(amd, BY_COPIES)), "other-32");
+    }
+
+    #[test]
+    fn a_kind_of_card_is_as_the_player_asked() {
+        // RX 6600, RX 7900 XTX, RX 9070 XT, RTX 4090, Arc A770.
+        let words = |asked: &str| [(0x1002, 0x73ff, 64), (0x1002, 0x744c, 64), (0x1002, 0x7550, 64), (0x10de, 0x2684, 32), (0x8086, 0x56a0, 32)].map(|(maker, number, lanes)| kind_by(maker, number, lanes, true, |name| name == asked).to_string());
+        assert_eq!(words(""), ["amd-64-rdna2", "amd-64-rdna3", "amd-64-later", "nvidia-32", "other-32"]);
+        assert_eq!(words("LEVIAK_AMD_CLEAN_UP"), ["amd-64-rdna2", "amd-64-rdna3-cleaned", "amd-64-later-cleaned", "nvidia-32", "other-32"]);
+        assert_eq!(words("LEVIAK_KILLS_GO_ON"), ["amd-64-rdna2-going-on", "amd-64-rdna3", "amd-64-later", "nvidia-32", "other-32"]);
     }
 
     #[test]
@@ -338,6 +411,59 @@ mod tests {
         });
         // (NVIDIA's is not on every PC.)
         assert!(there.count() + 1 >= OFTEN_REPLACED.len());
+    }
+
+    #[test]
+    fn what_mods_put_beside_the_program_is_named() {
+        let folder = std::env::temp_dir().join(format!("leviak-others-test-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("msvcp140.dll"), b"the game's").unwrap();
+        let none = of_others(&folder);
+        std::fs::write(folder.join("WINMM.dll"), b"12345").unwrap();
+        let one = of_others(&folder);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!((none, one.as_deref()), (None, Some("winmm.dll (5 bytes)")));
+    }
+
+    /// A process of its own in a folder with another's library under a name of Windows'.
+    #[test]
+    fn a_library_beside_the_program_does_not_get_into_the_start() {
+        let folder = std::env::temp_dir().join(format!("leviak-beside-test-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("start.exe");
+        let own = std::env::current_exe().unwrap();
+        std::fs::hard_link(&own, &program).or_else(|_| std::fs::copy(&own, &program).map(drop)).unwrap();
+        // (Any library will do for a mod's. `dinput8.dll`, as this test program itself needs `winmm.dll` before it runs.)
+        let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        std::fs::copy(system.join("version.dll"), folder.join("dinput8.dll")).unwrap();
+        let from = |guarded: &str| {
+            let said = Command::new(&program)
+                .args(["--exact", "native::card::tests::stands_in_for_a_start_that_loads_by_name", "--nocapture"])
+                .env("LEVIAK_TEST_LOADS", guarded)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&said.stdout).to_ascii_lowercase();
+            text.lines().find_map(|line| line.split_once("loaded: ")).unwrap_or_else(|| panic!("{text}")).1.trim().to_owned()
+        };
+        let (without, with) = (from("0"), from("1"));
+        // (The other process has ended; Windows may hold its file a little longer.)
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(without.ends_with(r"\dinput8.dll") && !without.contains(r"\system32\"), "{without}");
+        assert!(with.ends_with(r"\system32\dinput8.dll"), "{with}");
+    }
+
+    #[test]
+    fn stands_in_for_a_start_that_loads_by_name() {
+        use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, LoadLibraryW};
+        let Ok(guarded) = std::env::var("LEVIAK_TEST_LOADS") else { return };
+        if guarded == "1" {
+            windows_own_libraries_for_the_start();
+        }
+        let name: Vec<u16> = "dinput8.dll".encode_utf16().chain([0]).collect();
+        let mut path = [0u16; 512];
+        // SAFETY: a name that ends in nought; the library stays, and the buffer has as many units as is said.
+        let len = unsafe { GetModuleFileNameW(LoadLibraryW(name.as_ptr()), path.as_mut_ptr(), path.len() as u32) };
+        println!("loaded: {}", String::from_utf16_lossy(&path[..len as usize]));
     }
 
     #[test]

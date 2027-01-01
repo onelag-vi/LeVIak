@@ -1024,7 +1024,7 @@ Overlay not installed.	Painel não instalado.
 PCIe lanes reduced	Linhas PCIe reduzidas
 Patched RADV needs an update.	O RADV modificado precisa de atualização.
 Patched RADV not installed.	O RADV modificado não está instalado.
-LeVIak installs and updates itself only on Linux	O LeVIak só se instala e se atualiza sozinho no Linux
+New versions come through the home page	As versões novas chegam pela tela inicial
 Preparing installation…	Preparando a instalação…
 Preset not applied. Reopen the profile and try again.	Predefinição não aplicada. Reabra o perfil e tente de novo.
 Preview failed. See the build log.	A prévia falhou. Veja o log da compilação.

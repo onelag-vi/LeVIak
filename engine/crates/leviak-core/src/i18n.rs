@@ -338,6 +338,8 @@ mod tests {
                     pair[1].0
                 );
             }
+            // (The menu reads the zip's path behind this.)
+            assert!(locale.message("zip_logs.done").is_some_and(|m| m.ends_with(" ({0} KB): {1}")), "{}", locale.tag);
             assert_eq!(
                 locale.messages.len(),
                 english.messages.len(),
@@ -357,6 +359,84 @@ mod tests {
                     locale.tag
                 );
             }
+        }
+    }
+
+    #[test]
+    fn f1_menu_labels_and_help_have_simplified_chinese_entries() {
+        let catalog = |tag: &str| {
+            CATALOGS
+                .iter()
+                .find(|c| c.tag == tag)
+                .unwrap_or_else(|| panic!("missing catalog {tag}"))
+        };
+        let en = catalog("en");
+        let zh = catalog("zh-CN");
+
+        let opt_settings = [
+            "aim_vignette", "dark_edges", "darkening_strength", "depth_of_field", "display_mode",
+            "distant_rt_shadows", "dlss_preset", "fog_cap", "fsr4_int8", "hdr", "heat_haze",
+            "hw_rt_compact", "hw_rt_host", "hw_rt_positions", "leave_out", "lens_flare",
+            "light_estimate", "mip_bias", "mirror_light", "neural_rendering", "neural_rendering_scale",
+            "neutral_probe", "panel_scale", "panel_side", "ray_reconstruction", "ray_tracing",
+            "reflection_estimate", "rr_preset", "rr_raw", "screen_overlay", "shadow_lift",
+            "upscaler_sharpener", "vignette", "water_light", "weather",
+        ];
+        for key in opt_settings {
+            for field in ["label", "about"] {
+                let id = format!("setting.{key}.{field}");
+                let en_text = en.message(&id).unwrap_or_else(|| panic!("en missing {id}"));
+                let zh_text = zh.message(&id).unwrap_or_else(|| panic!("zh-CN missing {id}"));
+                assert!(!en_text.is_empty() && !zh_text.is_empty(), "{id} is empty");
+            }
+        }
+
+        let neural_rows = [
+            "color", "enabled", "intensity", "lights", "mask", "passes", "preset", "resolution",
+            "skin", "structure", "style", "tone", "ui",
+        ];
+        for key in neural_rows {
+            for field in ["label", "about"] {
+                let id = format!("neural.{key}.{field}");
+                assert!(en.message(&id).is_some(), "en missing {id}");
+                assert!(zh.message(&id).is_some(), "zh-CN missing {id}");
+            }
+        }
+        assert!(en.message("neural.section").is_some() && zh.message("neural.section").is_some());
+
+        for id in [
+            "look.bind.quick_throw",
+            "look.bind.switch_shoulder",
+            "look.bind.dive",
+            "look.bind.vehicle_aim",
+            "menu.choice.borderless",
+            "menu.choice.windowed",
+            "menu.choice.hardware",
+            "menu.choice.software",
+            "menu.choice.centered",
+            "menu.choice.screen_edges",
+            "menu.choice.left",
+            "menu.choice.right",
+            "menu.choice.no_cap",
+            "menu.choice.custom",
+            "menu.choice.auto_soft",
+            "menu.choice.run",
+            "menu.choice.left_out",
+            "menu.choice.game",
+            "menu.choice.rain",
+            "menu.choice.varied",
+        ] {
+            assert!(en.message(id).is_some(), "en missing {id}");
+            assert!(zh.message(id).is_some(), "zh-CN missing {id}");
+        }
+
+        for id in [
+            "look.start.supersampling.about",
+            "look.start.host_cache.about",
+            "look.start.host_cache.label",
+            "look.host_cache.now",
+        ] {
+            assert_ne!(zh.message(id), en.message(id), "zh-CN still English for {id}");
         }
     }
 }

@@ -171,8 +171,6 @@ fn command(engine: &Engine, settings: &Settings, safe: bool) -> Result<Command, 
         .env("LEVIAK_GAME_DIR", game)
         .env("LEVIAK_CONSOLE", leviak_core::config::name(&settings.title.console))
         .env("LEVIAK_MODS_DIR", &mods)
-        // Where the Photos page looks.
-        .env("LEVIAK_PHOTOS_DIR", &photos)
         // The player's keys, kept where a new engine does not replace them.
         .env("LEVIAK_MNK_BINDINGS", leviak_core::paths::config_home().join("bindings.ini"));
     // One of these that is set already stays as it is.
@@ -185,7 +183,7 @@ fn command(engine: &Engine, settings: &Settings, safe: bool) -> Result<Command, 
         ("LEVIAK_UPDATE_CHECK", "0".as_ref()),
         // The launcher's page of keys writes bindings.ini, which this layout of the controls reads.
         ("LEVIAK_PC_CONTROLS", "leviak".as_ref()),
-        // The game's own photos, and the key's, go where the launcher shows them.
+        // The game's own photos, and the key's, go where the Photos page looks.
         ("LEVIAK_SCREENSHOT_DIR", photos.as_ref()),
         // Without a mod that is turned on, no folder of mods is read, another program's neither.
         ("LEVIAK_NO_MODS", if super::mods::list(&mods).iter().any(|one| one.on) { "0" } else { "1" }.as_ref()),

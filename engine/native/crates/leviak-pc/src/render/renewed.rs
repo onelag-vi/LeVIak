@@ -18,24 +18,29 @@
 //! vkd3d-proton RADV can read old values between two rounds, which deforms faces; ours keeps the first 4096 words in group memory. Nobody
 //! has seen the fault on another PC, and the pack's stays there. Its source is beside it in `shaders/programs`.
 //!
-//! And one the player can turn on (`steady_light`, off by default for what it costs, at the next start; [`ask`]):
+//! And one that puts nothing right but takes a third of the time ([`SUN_ON_NVIDIA`]): the sun's shadow where casters let light through in a colour, from
+//! Tequila 0.7.2 (GPL-3.0-or-later). On NVIDIA's cards alone: packs for others bind otherwise. Its source is beside it too.
+//! And one the player can turn on (`steady_light`, off by default, at the next start, on NVIDIA's and AMD's cards under Windows; [`ask`]):
 //! * the temporal resolve of the indirect light, with the steady and hold rules that keep it from flickering in the dark while the view rests
 //!   (`shaders/replace/gi_steady.hlsli`, after Beer; GPL-3.0-or-later). Off, the pack's own program runs.
+//! For tests the same program evens out new light in its first frame alone, as in v2026.12.27.01 (`LEVIAK_LIGHT_EARLY=0`, [`FIRST`]).
 //!
 //! They are made with `dxc -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug -DLEVIAK_VIEW_HEAP_SIZE=1000000u -I shaders/replace`
 //! from `shaders/replace/<hash>.compute.hlsl`, those with `.tabled` with `-DLEVIAK_PACK_TABLES` too, as `crates/leviak-pack/build.rs` makes them.
-//! The resolve's two have `-DLEVIAK_STEADY` as well.
+//! The resolve's two have `-DLEVIAK_STEADY` as well, and those of `.first` `-DLEVIAK_LIGHT_EARLY=1` in its place.
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::OnceLock;
 
 use super::desc::Stage;
+use super::driver_profile::NVIDIA;
+use super::mfg::{Arch, classify_adapter_description};
 
 const AMD: u32 = 0x1002;
 
 /// The temporal resolve of the indirect light.
 const RESOLVE: u64 = 0x34fb_51b8_a031_2e82;
 
-/// Whether [`RESOLVE`] is ours with the steady rules, as the settings said at the start.
+/// Whether the player wants [`RESOLVE`] to be ours with the steady rules, as the settings said at the start.
 static STEADY: OnceLock<bool> = OnceLock::new();
 
 /// The player's `steady_light`. The first word counts: the pipelines are made with it.
@@ -57,15 +62,52 @@ static RENEWED: [(u64, &[&[u8]]); 10] = [
     (0xf0c9_1b4d_2578_f5bf, &[include_bytes!("../../shaders/programs/f0c91b4d2578f5bf.tabled.dxil"), include_bytes!("../../shaders/programs/f0c91b4d2578f5bf.dxil")]),
 ];
 
+/// [`RESOLVE`] without the evening out of a light's second to sixth frame: whether that is what somebody sees flicker beside a moving car.
+static FIRST: [&[u8]; 2] =
+    [include_bytes!("../../shaders/programs/34fb51b8a0312e82.first.tabled.dxil"), include_bytes!("../../shaders/programs/34fb51b8a0312e82.first.dxil")];
+
+fn first_alone() -> bool {
+    static ASKED: OnceLock<bool> = OnceLock::new();
+    *ASKED.get_or_init(|| {
+        let asked = std::env::var("LEVIAK_LIGHT_EARLY").is_ok_and(|v| v.trim() == "0");
+        if asked {
+            tracing::info!("PC renderer: new indirect light is evened out in its first frame alone (LEVIAK_LIGHT_EARLY=0)");
+        }
+        asked
+    })
+}
+
 /// For AMD cards under Wine alone. (Of the size of a wave it asks nothing: it goes by the group's own numbers, and has no operation on waves.)
 static ROUNDS_ON_RADV: (u64, &[&[u8]]) = (0x0aa7_9340_9479_4dbf, &[include_bytes!("../../shaders/programs/0aa7934094794dbf.dxil")]);
 
+/// For NVIDIA's cards on Windows alone, and not where the driver makes it wrong ([`sun_holds`]).
+static SUN_ON_NVIDIA: (u64, &[&[u8]]) = (0xab54_55fc_6abb_804f, &[include_bytes!("../../shaders/programs/ab5455fc6abb804f.dxil")]);
+
 /// The renderer's card is AMD's, and this is Wine.
 static RADV: AtomicBool = AtomicBool::new(false);
+/// The renderer's card is AMD's, whose pack has [`GUARDED`] without the `fast` flag.
+static EXACT: AtomicBool = AtomicBool::new(false);
+/// The renderer's card and its driver are such that [`SUN_ON_NVIDIA`] runs.
+static SUN: AtomicBool = AtomicBool::new(false);
+/// The renderer's card is NVIDIA's or AMD's and this is Windows. (Darner has it on NVIDIA's alone; here it could be turned on with Radeons since 3.3.)
+static HOLDS: AtomicBool = AtomicBool::new(false);
 
-/// Says what the renderer draws with: the maker of its card, and whether this is Wine. Before the first program is asked for.
-pub(super) fn drawn_with(vendor: u32, wine: bool) {
+/// Those of [`RENEWED`] that ask whether a number is none. The packs of AMD's cards have them so that the driver's compiler cannot take the question out
+/// (`crates/leviak-pack/build.rs`, `guarded`; from pack 9 on), and ours here are not made so: there the pack's run.
+const GUARDED: [u64; 6] = [0x002e_93a6_cc2a_a355, 0x07c9_3bfb_77fe_cebb, 0x0e64_f14f_ae06_0d04, 0x96cc_b14e_f981_fd85, 0xdbdb_f362_9872_7135, 0xf0c9_1b4d_2578_f5bf];
+
+/// `LEVIAK_EXACT_REPLACEMENTS`, as the pack's maker reads it.
+fn exact_wanted(vendor: u32, asked: Option<&str>) -> bool {
+    vendor == AMD && asked.is_none_or(|v| v.trim() != "0")
+}
+
+/// Says what the renderer draws with: the maker of its card, its name, its driver's version as Windows counts it, and whether this is Wine. Before the
+/// first program is asked for.
+pub(super) fn drawn_with(vendor: u32, name: &str, driver: u64, wine: bool) {
     RADV.store(is_radv(vendor, wine), Relaxed);
+    EXACT.store(exact_wanted(vendor, std::env::var("LEVIAK_EXACT_REPLACEMENTS").ok().as_deref()), Relaxed);
+    HOLDS.store((vendor == NVIDIA || vendor == AMD) && !wine, Relaxed);
+    SUN.store(sun_holds(vendor, name, driver, wine), Relaxed);
     if is_radv(vendor, wine) {
         tracing::info!("PC renderer: an AMD card under Wine: the animation graphs' program is our own");
     }
@@ -73,6 +115,15 @@ pub(super) fn drawn_with(vendor: u32, wine: bool) {
 
 fn is_radv(vendor: u32, wine: bool) -> bool {
     vendor == AMD && wine
+}
+
+/// NVIDIA's compiler of the drivers 616 to 620 makes this program wrong for Blackwell cards (after Tequila, which leaves it out there; not seen here).
+/// Under Wine another compiler makes it, and nobody has looked.
+fn sun_holds(vendor: u32, name: &str, driver: u64, wine: bool) -> bool {
+    // (32.0.16.2147 is NVIDIA's 621.47.)
+    let (build, revision) = (driver >> 16 & 0xffff, driver & 0xffff);
+    let wrong = driver == 0 || (61600..62100).contains(&(build % 10 * 10_000 + revision));
+    vendor == NVIDIA && !wine && !(wrong && classify_adapter_description(name) == Arch::Blackwell)
 }
 
 fn word(bytes: &[u8], at: usize) -> Option<u32> {
@@ -112,22 +163,38 @@ fn declared(code: &[u8]) -> Option<Vec<[u32; 4]>> {
 
 /// The newer code for program `hash`, of which a pack has `code`.
 pub(super) fn of(hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> {
-    with(hash, stage, code, *STEADY.get().unwrap_or(&false))
+    let steady = STEADY.get() == Some(&true) && HOLDS.load(Relaxed);
+    // (The steady rules have their own way with new light.)
+    if hash == RESOLVE && stage == Stage::Compute && !steady && first_alone() {
+        return first(code);
+    }
+    with(hash, stage, code, steady)
 }
 
-/// [`of`] with `steady_light` as `steady`.
+fn first(code: &[u8]) -> Option<&'static [u8]> {
+    let there = declared(code)?;
+    FIRST.into_iter().find(|new| declared(new).as_ref() == Some(&there))
+}
+
+/// [`of`] with the steady rules or without.
 fn with(hash: u64, stage: Stage, code: &[u8], steady: bool) -> Option<&'static [u8]> {
-    if hash == RESOLVE && !steady {
+    if hash == RESOLVE && !steady || packs_own(hash, EXACT.load(Relaxed)) {
         return None;
     }
-    on(RADV.load(Relaxed), hash, stage, code)
+    on([RADV.load(Relaxed), SUN.load(Relaxed)], hash, stage, code)
 }
 
-fn on(radv: bool, hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> {
+fn packs_own(hash: u64, exact: bool) -> bool {
+    exact && GUARDED.contains(&hash)
+}
+
+/// `apart`: whether [`ROUNDS_ON_RADV`] and [`SUN_ON_NVIDIA`] run.
+fn on(apart: [bool; 2], hash: u64, stage: Stage, code: &[u8]) -> Option<&'static [u8]> {
     if stage != Stage::Compute {
         return None;
     }
-    let forms = RENEWED.iter().chain(radv.then_some(&ROUNDS_ON_RADV)).find(|r| r.0 == hash)?.1;
+    let apart = [&ROUNDS_ON_RADV, &SUN_ON_NVIDIA].into_iter().zip(apart).filter_map(|(one, runs)| runs.then_some(one));
+    let forms = RENEWED.iter().chain(apart).find(|r| r.0 == hash)?.1;
     let there = declared(code)?;
     forms.iter().copied().find(|new| declared(new).as_ref() == Some(&there) && (traces(code) || !traces(new)))
 }
@@ -142,6 +209,8 @@ mod rounds;
 mod skin;
 #[cfg(test)]
 mod steady;
+#[cfg(test)]
+mod sun;
 #[cfg(test)]
 mod tiles;
 
@@ -160,6 +229,25 @@ mod tests {
             }
             assert!(of(hash, Stage::Pixel, forms[0]).is_none());
         }
+    }
+
+    #[test]
+    fn amds_cards_run_the_packs_own_exact_programs() {
+        assert_eq!([(AMD, None), (AMD, Some("0")), (AMD, Some("1")), (NVIDIA, None), (0x8086, Some("1"))].map(|(v, a)| exact_wanted(v, a)), [true, false, true, false, false]);
+        assert!(GUARDED.iter().all(|h| RENEWED.iter().any(|r| r.0 == *h) && packs_own(*h, true) && !packs_own(*h, false)));
+        assert!(!packs_own(RESOLVE, true));
+        // (Every one that traces is among them.)
+        assert!(RENEWED.iter().filter(|r| traces(r.1[0])).all(|r| GUARDED.contains(&r.0)));
+    }
+
+    #[test]
+    fn the_test_of_new_light_binds_what_the_resolve_does() {
+        let forms = RENEWED.iter().find(|r| r.0 == RESOLVE).unwrap().1;
+        for (form, own) in forms.iter().zip(FIRST) {
+            assert_eq!(first(form).unwrap().as_ptr(), own.as_ptr());
+        }
+        assert!(first(RENEWED[0].1[0]).is_none());
+        assert!(of(RESOLVE, Stage::Compute, forms[0]).is_none(), "nobody asked");
     }
 
     /// The shadows of local lights trace. In a pack for a card without rays that program does not, and stays, though it may bind the same.
@@ -181,21 +269,50 @@ mod tests {
         let (hash, forms) = ROUNDS_ON_RADV;
         for (vendor, wine, ours) in [(AMD, true, true), (AMD, false, false), (0x10de, true, false), (0x10de, false, false), (0x8086, true, false), (0, true, false)] {
             assert_eq!(is_radv(vendor, wine), ours, "{vendor:#x} {wine}");
-            let new = on(is_radv(vendor, wine), hash, Stage::Compute, forms[0]);
+            let new = on([is_radv(vendor, wine), false], hash, Stage::Compute, forms[0]);
             assert_eq!(new.map(<[u8]>::as_ptr), ours.then_some(forms[0].as_ptr()), "{vendor:#x} {wine}");
             // The others do not ask for the card.
-            assert!(RENEWED.iter().all(|(hash, forms)| on(is_radv(vendor, wine), *hash, Stage::Compute, forms[0]).is_some()));
+            assert!(RENEWED.iter().all(|(hash, forms)| on([is_radv(vendor, wine), false], *hash, Stage::Compute, forms[0]).is_some()));
         }
         // Nobody has said which card it is (and none of these tests does): the pack's.
         assert!(of(hash, Stage::Compute, forms[0]).is_none());
         // Not where the pack's binds anything else, and not in another stage.
-        assert!(on(true, hash, Stage::Compute, RENEWED[0].1[0]).is_none() && on(true, hash, Stage::Pixel, forms[0]).is_none());
+        assert!(on([true; 2], hash, Stage::Compute, RENEWED[0].1[0]).is_none() && on([true; 2], hash, Stage::Pixel, forms[0]).is_none());
     }
 
     /// What the converter's own binds in a pack for any card: the words, the constants of its table at a register, the tables' lists.
     #[test]
     fn the_graphs_program_binds_what_the_packs_does() {
         assert_eq!(declared(ROUNDS_ON_RADV.1[0]).unwrap(), [[2, 0, 0, 0], [2, 1, 128, 128], [4, 1, 252, 252]]);
+    }
+
+    /// On NVIDIA's Blackwell cards the drivers 616 to 620 are said to make it wrong: there, and wherever nobody has seen it, the pack's runs.
+    #[test]
+    fn the_suns_program_is_ours_on_nvidias_cards_with_a_driver_that_makes_it_right() {
+        let of = |n: u64| 32 << 48 | (10 + n / 10_000) << 16 | n % 10_000;
+        for (vendor, name, driver, wine, ours) in [
+            (NVIDIA, "NVIDIA GeForce RTX 3060 Ti", of(62147), false, true),
+            (NVIDIA, "NVIDIA GeForce RTX 3060 Ti", of(61742), false, true),
+            (NVIDIA, "NVIDIA GeForce RTX 4070 Ti", of(61742), false, true),
+            (NVIDIA, "NVIDIA RTX 5000 Ada Generation", of(61742), false, true),
+            (NVIDIA, "NVIDIA GeForce RTX 5070", of(61599), false, true),
+            (NVIDIA, "NVIDIA GeForce RTX 5070", of(61600), false, false),
+            (NVIDIA, "NVIDIA GeForce RTX 5090 Laptop GPU", of(61742), false, false),
+            (NVIDIA, "NVIDIA RTX PRO 6000 Blackwell Workstation Edition", of(62099), false, false),
+            (NVIDIA, "NVIDIA GeForce RTX 5070", of(62100), false, true),
+            // (A driver that does not say which it is.)
+            (NVIDIA, "NVIDIA GeForce RTX 5070", 0, false, false),
+            (NVIDIA, "NVIDIA GeForce RTX 3060 Ti", of(62147), true, false),
+            (AMD, "AMD Radeon RX 9070 XT", of(62147), false, false),
+            (0x8086, "Intel(R) Arc(TM) B580 Graphics", of(62147), false, false),
+        ] {
+            assert_eq!(sun_holds(vendor, name, driver, wine), ours, "{name} {driver:#x} {wine}");
+        }
+        let (hash, forms) = SUN_ON_NVIDIA;
+        assert_eq!(on([false, true], hash, Stage::Compute, forms[0]).map(<[u8]>::as_ptr), Some(forms[0].as_ptr()));
+        assert!(on([true, false], hash, Stage::Compute, forms[0]).is_none());
+        // Nobody has said which card it is (and none of these tests does): the pack's.
+        assert!(super::of(hash, Stage::Compute, forms[0]).is_none());
     }
 
     #[test]
@@ -220,6 +337,8 @@ mod tests {
             assert!(with(RESOLVE, Stage::Compute, form, false).is_none());
             assert_eq!(with(RESOLVE, Stage::Compute, form, true).unwrap().as_ptr(), form.as_ptr());
         }
+        // Nobody has asked for them, and nobody has said which card it is (none of these tests does): the pack's.
+        assert!(of(RESOLVE, Stage::Compute, forms[0]).is_none());
         // The two forms bind differently: each pack gets the one made for it.
         assert_ne!(declared(forms[0]), declared(forms[1]));
         // Root constants b128 to b131 and textures in space 2 (the form for NVIDIA's cards), and the lists alone.
@@ -238,8 +357,9 @@ mod tests {
         let pack = super::super::pack::Pack::open(&super::super::pack::tests::real()).unwrap();
         for (hash, forms) in RENEWED {
             let program = pack.program(hash, Stage::Compute).unwrap();
-            // (One the player has to ask for stays the pack's; where it is asked for there is a form for this pack.)
-            assert!(forms.iter().any(|f| **f == program.code[..]) || hash == RESOLVE && with(hash, Stage::Compute, &program.code, true).is_some(), "{hash:016x}");
+            // (The steady rules are in no pack: there only what it binds is the same.)
+            let same = |f: &[u8]| if hash == RESOLVE { declared(f) == declared(&program.code) } else { *f == program.code[..] };
+            assert!(forms.iter().any(|f| same(f)), "{hash:016x}");
         }
     }
 }

@@ -4,7 +4,7 @@
 // The rules under STEADY_* and HOLD_* are ported from Beer's `shaders/opt-in/34fb51b8a0312e82.compute.hlsl`
 // (GPL-3.0-or-later; `NOTICE.md`), without its test variants for foliage, gloss, far leaves and still surfaces; the
 // measurements behind those numbers are in that file. The rules under PAN_*, WIDE_*, NEW_RATIO, GRAIN_* and GLOSS_*
-// are Leviak's own additions, with numbers chosen by eye in the game and in simulations.
+// are Darner's own additions, with numbers chosen by eye in the game and in simulations.
 //
 // The program includes this after `decode_oct`, `pack_rgb9e5`, `tonemap_fwd`, `LUMA_WEIGHTS` and the sampler `s1`.
 
@@ -257,6 +257,15 @@ float3 hold_round_copy(float3 c, float u)
 // The faster the view moves, the less exactly the motion vectors and the matrices agree: a surface counts as at rest
 // if they are apart by less than this part of the view's own step.
 #define PAN_OWN 0.25f
+// What moves takes its shade along. A shade that passes is less than the rules above take for a change, or the ground further
+// off says that nothing changed, and either way a long memory kept it: a car drew a dark trail over the road for seconds.
+// So ground with something near it that moves by itself keeps MOVER_KEEPS frames, and begins again from them once that
+// has gone. MOVER_NEAR: how far apart in depth the two may be, as a part of it (else the shade falls elsewhere). Looked for
+// in eight directions at four distances, in rows of a picture 1080 high, one place by each of a group's 32 points: what one
+// of them finds counts for all. Leaves that sway do not count.
+#define MOVER_KEEPS 2
+#define MOVER_NEAR 0.3f
+static const float MOVER_AWAY[4] = { 16.0f, 40.0f, 80.0f, 140.0f };
 
 static const int HOLD_WHOLE = 7;
 static const int HOLD_COUNT = 15;

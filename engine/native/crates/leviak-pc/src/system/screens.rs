@@ -3,7 +3,9 @@
 //! They are counted as Windows names them (`\\.\DISPLAY1`, `\\.\DISPLAY2`), from 1. A screen that was chosen and is not there leaves the main one,
 //! which it is without a choice too.
 use std::sync::atomic::AtomicUsize;
+use std::sync::Mutex;
 use std::sync::atomic::Ordering::{AcqRel, Acquire};
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW};
@@ -70,6 +72,20 @@ pub(crate) fn all() -> Vec<Screen> {
     unsafe { EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(one), &raw mut found as LPARAM) };
     found.sort_by_key(|s| s.number);
     found
+}
+
+/// How many there are, for the menus, which ask at every picture: looked at anew every two seconds.
+pub(crate) fn count() -> usize {
+    static SEEN: Mutex<Option<(Instant, usize)>> = Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    match *seen {
+        Some((at, n)) if at.elapsed() < Duration::from_secs(2) => n,
+        _ => {
+            let n = all().len();
+            *seen = Some((Instant::now(), n));
+            n
+        }
+    }
 }
 
 /// Which of `screens` the window opens on; whether that is what was asked for.

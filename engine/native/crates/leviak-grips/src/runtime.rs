@@ -13,7 +13,6 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use crate::capture::RING;
-use crate::config::USUAL;
 use crate::dsp::Source;
 use crate::engine::{Counters, Engine, Sent, Sink};
 use crate::feedback;
@@ -250,7 +249,9 @@ fn stream(ring: &'static Ring, triggers: Triggers) {
         return;
     }
     let clock = Clock::new();
-    let mut engine = Engine::new(&USUAL);
+    let config = crate::config::asked(std::env::var("LEVIAK_GRIPS_LOWPASS_HZ").ok().as_deref());
+    tracing::info!("grips: what is above {} Hz is left out", config.lowpass_hz);
+    let mut engine = Engine::new(&config);
     let mut touchpads = Trackpads::default();
     let mut blocks = Blocks(ring);
     let mut device: Option<Hid> = None;

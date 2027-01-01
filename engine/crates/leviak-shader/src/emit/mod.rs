@@ -110,7 +110,10 @@ mod counted;
 pub mod handed;
 #[cfg(any(feature = "host", all(test, windows)))]
 pub mod host;
+mod leave;
+mod lens;
 mod lower;
+mod strands;
 mod made;
 mod meshexact;
 mod own_bits;
@@ -118,7 +121,9 @@ mod postfx;
 mod rect;
 mod sampler;
 mod shader;
+mod thirds;
 mod threading;
+mod tile_balance;
 pub mod validator;
 mod wave;
 
@@ -128,7 +133,10 @@ use crate::{ShaderError, io, ir, resource, structure};
 
 pub use postfx::{Strips, postfx_asked, postfx_key, postfx_strip_flags, postfx_strips_for, with_postfx_strips};
 pub use sampler::StaticSampler;
-pub use lower::{with_agreed_branches, with_first_bits_of_nothing, with_idle_lds_reads, with_own_turns, with_rooted, with_tables, with_typed_counts, with_unknown_rows,
+pub use lens::has_wide_lens;
+pub use strands::has_told_strands;
+pub use thirds::has_thirds;
+pub use lower::{with_agreed_branches, with_fenced_lds, with_first_bits_of_nothing, with_idle_lds_reads, with_own_turns, with_rooted, with_samplers_as_described, with_samplers_for_rays, with_tables, SAMPLERS_AS_DESCRIBED_FROM, SAMPLERS_FOR_RAYS_FROM, with_typed_counts, with_unknown_rows,
     host_amd, host_float_bits, host_nvidia, host_ray_queries, host_uses_wave32, set_host_amd, set_host_max_wave,
     host_sparing_barycentrics, set_host_nvidia, set_host_ray_queries, set_host_sparing_barycentrics,
 };
@@ -139,7 +147,7 @@ pub use shader::{
     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, GLASS_SMUDGE_FULL_BIT, GLASS_SMUDGE_SLOT_MASK, MEMORY_FAULTS,
     MEMORY_PAGES, ROOTED_CBV, TABLED_SRV, WHOLE_LIST, LIST_LEAD, LISTED_SHIFT, LISTED_SLOT, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,
     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GLASS_SMUDGE_UAV, USER_GROUP_BASE, USER_MEMORY_BASE,
-USER_FRAMES, USER_QUAD_MASK, USER_REFLECTION_FRAME, USER_REFLECTION_RESOLVE, USER_POSTFX_STRIPS, USER_RAW_SHIFTS, USER_ZERO,
+USER_FRAMES, USER_STRANDS, USER_QUAD_MASK, USER_REFLECTION_FRAME, USER_REFLECTION_RESOLVE, USER_POSTFX_STRIPS, USER_RAW_SHIFTS, USER_ZERO,
     USER_VIEW_ADDRESS, USER_VIEW_BIAS, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, heap_view_slot, set_view_heap_limit, set_view_title_limit, view_heap_limit, view_title_limit,
 };
 pub use shader::{LOOP_REPORT_ENTRIES, loop_report_read, loop_report_slot};
@@ -344,8 +352,53 @@ pub fn set_lean(on: bool) {
     LEAN.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+static TIDY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// For the programs of the native renderer's pack on an AMD card, in this process: the clean-up stage of [`set_lean`] and no more of it. What else
+/// that gives up or writes otherwise (the bounds of slots in the heap, programs of ours, mesh programs' groups, the early depth test) stays.
+pub fn set_tidy(on: bool) {
+    TIDY.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a program goes through the clean-up stage: [`set_tidy`] or [`lean`].
+pub fn tidy() -> bool {
+    #[cfg(test)]
+    if let Some(asked) = TEST_TIDY.get() {
+        return (asked || lean()) && !PLAIN.get();
+    }
+    lean() || TIDY.load(std::sync::atomic::Ordering::Relaxed) && !PLAIN.get()
+}
+
 pub fn lean() -> bool {
+    #[cfg(test)]
+    if let Some(asked) = TEST_LEAN.get() {
+        return asked && !PLAIN.get();
+    }
     LEAN.load(std::sync::atomic::Ordering::Relaxed) && !PLAIN.get()
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_LEAN: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    static TEST_TIDY: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// What `f` gives with [`set_tidy`] as said, on this thread alone.
+#[cfg(test)]
+pub(crate) fn with_tidy<T>(on: bool, f: impl FnOnce() -> T) -> T {
+    let before = TEST_TIDY.replace(Some(on));
+    let given = f();
+    TEST_TIDY.set(before);
+    given
+}
+
+/// What `f` gives with [`lean`] as said, on this thread alone.
+#[cfg(test)]
+pub(crate) fn with_lean<T>(on: bool, f: impl FnOnce() -> T) -> T {
+    let before = TEST_LEAN.replace(Some(on));
+    let given = f();
+    TEST_LEAN.set(before);
+    given
 }
 
 /// An AMD card programs are made for with the care its driver wants ([`set_radeon`]).
@@ -355,7 +408,15 @@ pub enum Radeon {
     Rdna2,
     /// The RX 7000 cards: all that [`Radeon::Later`] says, and every compute program's places too.
     Rdna3,
+    /// The same with every lane going on past a kill, as on the later ones: on trial.
+    Rdna2GoingOn,
     Later,
+}
+
+impl Radeon {
+    pub(crate) fn is_rdna2(self) -> bool {
+        matches!(self, Self::Rdna2 | Self::Rdna2GoingOn)
+    }
 }
 
 static RADEON: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -378,7 +439,8 @@ pub fn set_radeon(card: Option<Radeon>) {
         None => 0,
         Some(Radeon::Rdna2) => 1,
         Some(Radeon::Later) => 2,
-        Some(Radeon::Rdna3) => 3,
+        Some(Radeon::Rdna2GoingOn) => 3,
+        Some(Radeon::Rdna3) => 4,
     };
     RADEON.store(word, std::sync::atomic::Ordering::Relaxed);
 }
@@ -388,6 +450,10 @@ thread_local! {
     /// The card on this thread, over [`set_radeon`] (tests).
     pub(crate) static TEST_RADEON: std::cell::Cell<Option<Radeon>> = const { std::cell::Cell::new(None) };
 }
+
+/// `CSComputeSkinningPedVelocity`, which moves the shapes of people and animals for the rays: on RX 7000 cards one of its questions is
+/// answered here (`bitcode/opt.rs`, `fold_ped_search`).
+pub(crate) const PED_VELOCITY: u64 = 0xdd24_ff46_af3a_e6ee;
 
 /// Whether programs are made for a card of the RX 7000 kind.
 pub fn for_rdna3() -> bool {
@@ -407,7 +473,8 @@ pub(crate) fn radeon() -> Option<Radeon> {
     match RADEON.load(std::sync::atomic::Ordering::Relaxed) {
         0 => None,
         1 => Some(Radeon::Rdna2),
-        3 => Some(Radeon::Rdna3),
+        3 => Some(Radeon::Rdna2GoingOn),
+        4 => Some(Radeon::Rdna3),
         _ => Some(Radeon::Later),
     }
 }
@@ -903,16 +970,24 @@ pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
     let mut native = translated_program(&c)?;
     // The PostFX effects F1 leaves out, as this thread is asked ([`with_postfx_strips`]).
     postfx::apply(&mut native);
+    tile_balance::apply(&c, &mut native);
+    lens::apply(&c, &mut native);
+    let told = strands::apply(&c, &mut native);
     let p = crate::spill::build(&native)?;
+    lower::with_told(told, || lower::with_exact_thirds(thirds::place(&c), || translated(&c, &native, &p)))
+}
+
+/// The program of `c`, built as `p`.
+fn translated(c: &Container, native: &NativeProgram, p: &ir::Program) -> Result<HostShader, ShaderError> {
     // Host ray queries in place of listed structure walks ([`sites`]); as before if that
     // form does not translate.
-    if let Some(q) = sites::substituted(&c, &native, &p) {
-        match translate_built(&c, &native, &q) {
+    if let Some(q) = sites::substituted(c, native, p) {
+        match translate_built(c, native, &q) {
             Ok(shader) => return Ok(shader),
-            Err(e) => sites::note(by_hash::hash(&c), &format!("translated with its walks: {e}")),
+            Err(e) => sites::note(by_hash::hash(c), &format!("translated with its walks: {e}")),
         }
     }
-    translate_built(&c, &native, &p)
+    translate_built(c, native, p)
 }
 
 /// [`translate`] of a pixel program's container, as the variant that takes the
@@ -1003,8 +1078,9 @@ pub fn differs_by_diagnostics(container: &[u8]) -> bool {
 /// leaving at the kill ([`structure::without_live_quads`]), as before they went on.
 ///
 /// On an AMD card ([`set_radeon`]) no lane asks its quad: with that form its driver lost the card seconds into the world. Every lane goes on
-/// past the kill there and is left out where the program writes, so its neighbours keep what they sample with; on RX 6000 cards, where nobody
-/// has tried that, the killed ones leave at the kill, and so do those of one program ([`TEXTURED_EIGHT`]) on the later ones.
+/// past the kill there and is left out where the program writes, so its neighbours keep what they sample with; on RX 6000 cards
+/// the killed ones leave at the kill unless the player asks otherwise ([`Radeon::Rdna2GoingOn`]): their neighbours then read textures at a wrong
+/// level, thin stepped lines above trees. So do those of one program ([`TEXTURED_EIGHT`]) on the later ones.
 fn translate_built(c: &Container, native: &NativeProgram, p: &ir::Program) -> Result<HostShader, ShaderError> {
     FELL_BACK.with(|f| f.set(None));
     if native.stage != HwStage::Ps {
@@ -1015,7 +1091,7 @@ fn translate_built(c: &Container, native: &NativeProgram, p: &ir::Program) -> Re
         Some(Radeon::Rdna2) => structure::without_live_quads(|| translate_structured(c, native, p)),
         Some(_) if by_hash::hash(c) == TEXTURED_EIGHT => structure::without_live_quads(|| translate_structured(c, native, p)),
         Some(Radeon::Rdna3) if ITS_LIKE.contains(&by_hash::hash(c)) => structure::without_live_quads(|| translate_structured(c, native, p)),
-        Some(Radeon::Rdna3 | Radeon::Later) => lower::with_kills_going_on(|| translate_structured(c, native, p)),
+        Some(Radeon::Rdna3 | Radeon::Later | Radeon::Rdna2GoingOn) => lower::with_kills_going_on(|| translate_structured(c, native, p)),
         None => translate_structured(c, native, p),
     };
     match translated() {

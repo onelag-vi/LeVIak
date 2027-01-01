@@ -11,21 +11,27 @@ pub mod budget;
 pub mod car_detail;
 pub mod crowds;
 pub mod cutscene_bars;
+pub(crate) mod cutscene_question;
 pub mod finer;
 pub mod effects;
+mod event_room;
 pub(crate) mod fast_sim;
 pub mod first_person;
 mod fade_in;
 mod gone_bones;
 mod hand_over;
 mod in_place;
+mod hair_shadow;
 mod instance_list;
 pub(crate) mod jobs;
+mod looks;
 pub mod map_cursor;
+pub(crate) mod job_room;
 pub(crate) mod object_room;
 pub(crate) mod order;
 #[cfg(test)]
 mod program_tests;
+pub(crate) mod parallel;
 pub mod rain;
 mod rain_range;
 mod ranges;
@@ -46,6 +52,7 @@ mod title_code;
 mod tree_reflections;
 mod uploads;
 pub mod view_angle;
+pub(crate) mod water_order;
 mod weather;
 mod weathers;
 pub mod wide_interface;
@@ -124,7 +131,7 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         order::install(base, hooks)?;
         effects::install(base)?;
         first_person::install(base, hooks)?;
-        view_angle::install(base)?;
+        view_angle::install(base);
         crowds::install(base, hooks)?;
         car_detail::install(base, hooks)?;
         rain_range::install(base, hooks)?;
@@ -133,6 +140,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         requests::install(base)?;
         uploads::install(base)?;
         object_room::install(base)?;
+        job_room::install(base)?;
+        event_room::install(base)?;
         shared_shader::install(base)?;
         gone_bones::install(base)?;
         // (These five are left out by themselves where the code is not what they were written for.)
@@ -141,8 +150,14 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         fade_in::install(base);
         steady_reflections::install(base);
         tree_reflections::install(base);
+        water_order::install(base)?;
+        hair_shadow::install(base)?;
     }
     cutscene_bars::install(base);
+    // SAFETY: by contract.
+    unsafe { cutscene_question::install(base) };
+    // SAFETY: as above.
+    unsafe { looks::install(base) };
     // SAFETY: by contract.
     unsafe { finer::install(base) };
     // (Ends of the game players met, kept from happening.)

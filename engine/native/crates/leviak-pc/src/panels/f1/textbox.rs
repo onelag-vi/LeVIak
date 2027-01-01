@@ -6,9 +6,21 @@
 //! Y types a space, LB is Caps, RB or Menu is Done and B cancels. The keyboard: type, Enter is
 //! Done, Esc cancels, Backspace takes a letter back and Ctrl+V pastes.
 
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-use super::online::Field;
+use super::online;
+
+/// What the words are for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Field {
+    /// A row of the Online tab.
+    Online(online::Field),
+    /// How screenshots are named.
+    ShotName,
+    /// The Darner folder, or (`true`) the shader cache's.
+    Folder(bool),
+}
 
 /// The keys drawn: five lines of ten, then a line of [`SPECIAL`].
 pub(super) const CHARS: [&str; 5] = ["1234567890", "qwertyuiop", "asdfghjkl:", "zxcvbnm.-_", "!?,'@#[]/+"];
@@ -229,9 +241,33 @@ pub(super) fn typing_key(vk: u8) -> bool {
     matches!(vk, 0x20 | 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x6F | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2)
 }
 
+/// The layout and Caps Lock of the game's window as its last key went down (0: none did yet; [`CAPS`] beside the layout's own bits).
+static WINDOWS: AtomicUsize = AtomicUsize::new(0);
+/// (A layout is two numbers of 16 bits, so this one is free.)
+const CAPS: usize = 1 << 40;
+
+/// On the window's thread, as a key goes down. Windows has a layout and a Caps Lock for each thread, and changes those of the window in front: the
+/// menu's own thread would have the ones from its beginning for good.
+pub(in crate::panels) fn window_has_a_key() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, GetKeyboardLayout};
+    // SAFETY: plain questions about this thread.
+    let (layout, caps) = unsafe { (GetKeyboardLayout(0) as usize, GetKeyState(0x14) & 1 != 0) };
+    WINDOWS.store(kept(layout, caps), Relaxed);
+}
+
+fn kept(layout: usize, caps: bool) -> usize {
+    layout & 0xFFFF_FFFF | if caps { CAPS } else { 0 }
+}
+
+/// The layout as Windows names it, and Caps Lock. (The upper half repeats the 31st bit.)
+fn of_the_window(kept: usize) -> Option<(usize, bool)> {
+    let layout = kept as u32;
+    (layout != 0).then_some((layout as i32 as isize as usize, kept & CAPS != 0))
+}
+
 /// A key's letter in the keyboard's layout, with Shift, Caps Lock and AltGr as held now.
 pub(super) fn typed(vk: u8) -> Option<char> {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MapVirtualKeyW, ToUnicodeEx};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, GetKeyboardLayout, HKL, MapVirtualKeyW, ToUnicodeEx};
     let mut state = [0u8; 256];
     // SAFETY: plain Win32 reads of the keyboard; the buffers are ours and sized as passed.
     unsafe {
@@ -240,7 +276,9 @@ pub(super) fn typed(vk: u8) -> Option<char> {
             state[0x10] = 0x80;
             state[0xA0] = 0x80;
         }
-        if GetKeyState(0x14) & 1 != 0 {
+        let (layout, caps) =
+            of_the_window(WINDOWS.load(Relaxed)).unwrap_or_else(|| (GetKeyboardLayout(0) as usize, GetKeyState(0x14) & 1 != 0));
+        if caps {
             state[0x14] = 0x01;
         }
         if down(0xA5) {
@@ -253,10 +291,37 @@ pub(super) fn typed(vk: u8) -> Option<char> {
         let mut buf = [0u16; 4];
         let scan = MapVirtualKeyW(u32::from(vk), 0);
         // Flag 4: the keyboard's dead-key state is left as it is.
-        let n = ToUnicodeEx(u32::from(vk), scan, state.as_ptr(), buf.as_mut_ptr(), buf.len() as i32, 4, GetKeyboardLayout(0));
+        let n = ToUnicodeEx(u32::from(vk), scan, state.as_ptr(), buf.as_mut_ptr(), buf.len() as i32, 4, layout as HKL);
         if n == 1 {
             return char::from_u32(u32::from(buf[0])).filter(|c| !c.is_control());
         }
     }
     None
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn the_windows_layout_and_caps_lock_are_kept_as_they_were() {
+        // English, Russian, and one of the names whose 31st bit is set.
+        for layout in [0x0409_0409, 0x0419_0419, 0xFFFF_FFFF_F0A8_0419] {
+            for caps in [false, true] {
+                assert_eq!(of_the_window(kept(layout, caps)), Some((layout, caps)), "{layout:#x}");
+            }
+        }
+        assert_eq!(of_the_window(0), None, "no key went down in the window yet");
+    }
+
+    /// The layout is the one of the thread the key came to, wherever the letter is asked for.
+    #[test]
+    fn another_thread_types_in_the_windows_layout() {
+        window_has_a_key();
+        let here = of_the_window(WINDOWS.load(Relaxed)).expect("a layout").0;
+        // SAFETY: a plain question about this thread.
+        assert_eq!(here, unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout(0) } as usize);
+        let there = std::thread::spawn(|| (typed(0x41), of_the_window(WINDOWS.load(Relaxed)))).join().unwrap();
+        assert_eq!((there.0.is_some(), there.1.unwrap().0), (true, here));
+    }
 }

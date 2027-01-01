@@ -3,6 +3,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::super::page::Colour;
+use super::draw::{Ground, theme};
 
 /// The parts of the whole panel that can be left out, by their variables and the menu's names; whether they are there if nothing is said.
 const PARTS: [(&str, &str, bool); 10] = [
@@ -20,7 +21,7 @@ const PARTS: [(&str, &str, bool); 10] = [
 
 /// One of them, by its place in [`PARTS`].
 #[derive(Clone, Copy, Debug)]
-pub(super) enum Part {
+pub(in crate::panels) enum Part {
     Fps,
     Game,
     Picture,
@@ -34,17 +35,19 @@ pub(super) enum Part {
 }
 
 /// The rest: variables and names.
-const OTHERS: [(&str, &str); 6] = [
+const OTHERS: [(&str, &str); 7] = [
     ("LEVIAK_PANEL_CORNER", "panel_corner"),
     ("LEVIAK_PANEL_OPACITY", "panel_opacity"),
     ("LEVIAK_PANEL_COLOR", "panel_color"),
+    ("LEVIAK_PANEL_FONT", "panel_font"),
     ("LEVIAK_PANEL_SMALL_DETAIL", "panel_small_detail"),
     ("LEVIAK_PANEL_SEE", "stats_see"),
     ("LEVIAK_UI_PCT", "ui_pct"),
 ];
 
-/// The colours of the small one's shade, at its corners (top left, top right, bottom left, bottom right); the first is the usual one.
-const COLOURS: [(&str, [Colour; 4]); 10] = [
+/// The colours of the ground at its corners (top left, top right, bottom left, bottom right); the first is the usual one, the menu's.
+const COLOURS: [(&str, [Colour; 4]); 11] = [
+    ("leviak", [theme::BG, theme::BG_FAR, theme::BG, theme::BG_FAR]),
     ("black", [[0, 0, 0], [22, 22, 26], [0, 0, 0], [8, 8, 10]]),
     ("plum", [[90, 46, 99], [146, 77, 138], [69, 36, 86], [91, 37, 101]]),
     ("graphite", [[38, 40, 44], [62, 65, 70], [30, 32, 35], [44, 46, 50]]),
@@ -57,14 +60,37 @@ const COLOURS: [(&str, [Colour; 4]); 10] = [
     ("midnight", [[10, 12, 30], [26, 30, 64], [6, 8, 22], [14, 16, 38]]),
 ];
 
+/// Where they lie along one side of the picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::panels) enum End {
+    /// Left, or at the top.
+    Near,
+    Middle,
+    /// Right, or at the bottom.
+    Far,
+}
+
+impl End {
+    /// Where something begins that leaves `free` of the picture, `margin` from its edge.
+    pub(in crate::panels) fn begins(self, free: u32, margin: u32) -> u32 {
+        match self {
+            End::Near => margin.min(free),
+            End::Middle => free / 2,
+            End::Far => free.saturating_sub(margin),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Look {
-    /// Whether they are on the right side, and at the bottom; none: `panel_side` of the settings says the side.
-    pub(super) corner: Option<[bool; 2]>,
-    /// How strong the small one's shade is, and how much one sees through the ground of the whole one (0 to 1).
+pub(in crate::panels) struct Look {
+    /// Where they lie across and down; none: `panel_side` of the settings says the side.
+    pub(super) corner: Option<[End; 2]>,
+    /// How much of the ground covers (0 to 1), and how much one sees through that of the whole one if it has a say of its own.
     pub(super) opacity: f32,
-    pub(super) see: f32,
+    pub(super) see: Option<f32>,
     colour: usize,
+    /// Consolas, in the place of the menu's letters.
+    even: bool,
     /// The small one says more than how fast it is.
     pub(super) detail: bool,
     /// The scale of the text in percent, in the place of the one for the picture's height.
@@ -72,9 +98,33 @@ pub(super) struct Look {
     parts: [bool; PARTS.len()],
 }
 
+/// What the same options ask of LeVIak's panel of F9, which draws itself (`panels::leviak::hud`). What nobody chose stays as that one has it.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::panels) struct Asked {
+    /// Where it lies across and down; none: the upper corner on the side the settings say.
+    pub(in crate::panels) corner: Option<[End; 2]>,
+    /// How much its ground covers (0 to 1), and the ground's colours at the top and at the bottom.
+    pub(in crate::panels) covers: Option<f32>,
+    pub(in crate::panels) ground: Option<[Colour; 2]>,
+    /// The small one says more than how fast it is.
+    pub(in crate::panels) detail: bool,
+    parts: [bool; PARTS.len()],
+}
+
+impl Asked {
+    pub(in crate::panels) fn has(&self, part: Part) -> bool {
+        self.parts[part as usize]
+    }
+}
+
+/// `all`: of the whole panel, which has a say of its own about how much one sees through it.
+pub(in crate::panels) fn asked(all: bool) -> Asked {
+    now().asked(all)
+}
+
 impl Default for Look {
     fn default() -> Look {
-        Look { corner: None, opacity: 0.5, see: 0.0, colour: 0, detail: true, percent: None, parts: PARTS.map(|p| p.2) }
+        Look { corner: None, opacity: 0.75, see: None, colour: 0, even: false, detail: true, percent: None, parts: PARTS.map(|p| p.2) }
     }
 }
 
@@ -91,24 +141,27 @@ impl Look {
     }
 
     /// An option by the menu's name for it; what is no value of it is its usual one. `false`: it is none of these.
-    fn set(&mut self, key: &str, value: &str) -> bool {
+    pub(in crate::panels) fn set(&mut self, key: &str, value: &str) -> bool {
         let (value, usual) = (value.trim(), Look::default());
         let part = || value.trim_end_matches('%').parse::<f32>().ok().map(|n| n.clamp(0.0, 100.0) / 100.0);
         let off = matches!(value, "0" | "off" | "false" | "hidden");
         match key {
             "panel_corner" => {
                 self.corner = match value {
-                    "top-left" | "left" => Some([false, false]),
-                    "top-right" | "right" => Some([true, false]),
-                    "bottom-left" => Some([false, true]),
-                    "bottom-right" => Some([true, true]),
+                    "top-left" | "left" => Some([End::Near, End::Near]),
+                    "top-right" | "right" => Some([End::Far, End::Near]),
+                    "bottom-left" => Some([End::Near, End::Far]),
+                    "bottom-right" => Some([End::Far, End::Far]),
+                    "top-center" => Some([End::Middle, End::Near]),
+                    "bottom-center" => Some([End::Middle, End::Far]),
                     _ => None,
                 }
             }
             "panel_opacity" => self.opacity = part().unwrap_or(usual.opacity),
             "panel_color" => self.colour = COLOURS.iter().position(|c| c.0 == value).unwrap_or(0),
+            "panel_font" => self.even = value == "consolas",
             "panel_small_detail" => self.detail = !off,
-            "stats_see" => self.see = part().unwrap_or(usual.see),
+            "stats_see" => self.see = part(),
             "ui_pct" => self.percent = value.parse().ok().filter(|&n| n >= 50).map(|n: u32| n.min(400)),
             _ => match PARTS.iter().position(|p| p.1 == key) {
                 Some(i) => self.parts[i] = if value.is_empty() { PARTS[i].2 } else { !off },
@@ -118,18 +171,27 @@ impl Look {
         true
     }
 
-    /// What of it the F9 panel follows: its corner, and how it is drawn there.
-    pub(super) fn of_the_panel(&self) -> (Option<bool>, super::super::leviak::Wish) {
-        let without = [Part::Picture, Part::Graphs, Part::Gpu, Part::Cpu, Part::Memory].map(|part| !self.has(part));
-        (self.corner.map(|[right, _]| !right), super::super::leviak::Wish { bottom: self.corner.is_some_and(|[_, bottom]| bottom), see: self.see, without })
-    }
-
     pub(super) fn has(&self, part: Part) -> bool {
         self.parts[part as usize]
     }
 
-    pub(super) fn colours(&self) -> &'static [Colour; 4] {
-        &COLOURS[self.colour].1
+    pub(in crate::panels) fn asked(&self, all: bool) -> Asked {
+        let chosen = (self.opacity != Look::default().opacity).then_some(self.opacity);
+        let covers = self.see.filter(|_| all).map(|see| 1.0 - see).or(chosen);
+        let [top, _, bottom, _] = self.ground().colours;
+        Asked { corner: self.corner, covers, ground: (self.colour > 0).then_some([top, bottom]), detail: self.detail, parts: self.parts }
+    }
+
+    /// The ground of every size but the whole one.
+    pub(super) fn ground(&self) -> Ground {
+        // (Some are light: words have to be read on them.)
+        let dark = |c: u8| if self.colour > 1 { (u16::from(c) * 3 / 5) as u8 } else { c };
+        Ground { colours: COLOURS[self.colour].1.map(|colour| colour.map(dark)), covers: self.opacity, even: self.even }
+    }
+
+    /// That of the whole one.
+    pub(super) fn whole_ground(&self) -> Ground {
+        Ground { covers: self.see.map_or(self.opacity, |see| 1.0 - see), ..self.ground() }
     }
 }
 
@@ -147,12 +209,7 @@ pub(super) fn now() -> Look {
     held().get_or_insert_with(from_start).clone()
 }
 
-/// Whether the F9 panel is on the left, if the player says so, and how it is drawn.
-pub(crate) fn of_the_panel() -> (Option<bool>, super::super::leviak::Wish) {
-    now().of_the_panel()
-}
-
-/// The menu changes one of the options, by Darner's name for it (`panel_corner`, `panel_opacity`, `panel_color`, `panel_small_detail`, `stats_*`): the
+/// The menu changes one of the options, by Darner's name for it (`panel_corner`, `panel_opacity`, `panel_color`, `panel_font`, `panel_small_detail`, `stats_*`): the
 /// panel follows with its next figures. `false`: it is none of these.
 #[allow(dead_code, reason = "for Leviak's menu, which has these options")]
 pub(crate) fn set(key: &str, value: &str) -> bool {
@@ -166,15 +223,33 @@ mod tests {
     #[test]
     fn options_come_from_the_start_and_from_the_menu() {
         assert_eq!(Look::of(|_| None), Look::default());
-        let says = [("LEVIAK_PANEL_CORNER", "bottom-right"), ("LEVIAK_PANEL_OPACITY", "75"), ("LEVIAK_PANEL_GRAPHS", "0"), ("LEVIAK_PANEL_COST", "1"), ("LEVIAK_UI_PCT", "20")];
+        let says = [("LEVIAK_PANEL_CORNER", "bottom-right"), ("LEVIAK_PANEL_OPACITY", "100"), ("LEVIAK_PANEL_GRAPHS", "0"), ("LEVIAK_PANEL_COST", "1"), ("LEVIAK_UI_PCT", "20")];
         let mut look = Look::of(|name| says.iter().find(|s| s.0 == name).map(|s| s.1.to_owned()));
-        assert_eq!((look.corner, look.opacity, look.percent), (Some([true, true]), 0.75, None));
+        assert_eq!((look.corner, look.opacity, look.percent), (Some([End::Far, End::Far]), 1.0, None));
+        assert!(look.set("panel_corner", "top-center"));
+        assert_eq!(look.corner, Some([End::Middle, End::Near]));
         assert!(!look.has(Part::Graphs) && look.has(Part::Cost) && look.has(Part::Fps));
         assert!(look.set("panel_color", "navy") && look.set("stats_see", "25%") && look.set("stats_graphs", "1") && look.set("panel_opacity", "much"));
-        assert_eq!((look.colours()[0], look.see, look.has(Part::Graphs), look.opacity), ([14, 24, 58], 0.25, true, 0.5));
+        assert_eq!((look.ground().colours[0], look.see, look.has(Part::Graphs), look.opacity), ([8, 14, 34], Some(0.25), true, 0.75));
+        assert_eq!((look.ground().covers, look.whole_ground().covers), (0.75, 0.75));
+        assert!(look.set("panel_opacity", "100") && look.set("stats_see", ""));
+        assert_eq!(look.whole_ground().covers, 1.0, "what is said of all counts for the whole one too");
+        // Nothing said: both grounds are the menu's, and one sees through both alike.
+        assert_eq!((Look::default().ground(), Look::default().ground().colours[0]), (Look::default().whole_ground(), theme::BG));
         assert!(!look.set("vignette", "off"));
-        let (left, wish) = look.of_the_panel();
-        assert_eq!((left, wish.bottom, wish.see, wish.without), (Some(false), true, 0.25, [false; 5]));
+        // The letters are the menu's, until the older ones are asked for: for the whole one and the small one.
+        assert!(!look.ground().even && look.set("panel_font", "consolas"));
+        assert!(look.ground().even && look.whole_ground().even);
+        assert!(look.set("panel_font", "") && !look.ground().even);
+        // LeVIak's panel: as it is by itself where nothing is said, and else as the rows say.
+        let usual = Look::default().asked(true);
+        assert_eq!((usual.corner, usual.covers, usual.ground, usual.detail), (None, None, None, true));
+        assert!(usual.has(Part::Graphs) && usual.has(Part::Memory) && !usual.has(Part::Warm));
+        let mut look = Look::default();
+        assert!(look.set("panel_opacity", "50") && look.set("stats_see", "25") && look.set("panel_color", "navy") && look.set("stats_memory", "0") && look.set("panel_corner", "bottom-left"));
+        let (small, whole) = (look.asked(false), look.asked(true));
+        assert_eq!((small.covers, whole.covers, whole.ground, whole.corner), (Some(0.5), Some(0.75), Some([[8, 14, 34], [6, 10, 26]]), Some([End::Near, End::Far])));
+        assert!(!whole.has(Part::Memory) && whole.has(Part::Cpu));
         // Each part is where its name says.
         assert_eq!([Part::Fps, Part::Specs, Part::Cost].map(|p| PARTS[p as usize].1), ["stats_fps", "stats_specs", "stats_cost"]);
     }

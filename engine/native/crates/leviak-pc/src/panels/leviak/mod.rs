@@ -15,13 +15,13 @@ pub(crate) mod view;
 
 use std::sync::Arc;
 
-use super::{Pane, figures::Figures};
+use super::{Pane, figures::Figures, overlay::{self, Asked, End, Part}};
 use crate::render;
 use scene::Scene;
 use theme::neon;
 
 /// The engine's release.
-pub(crate) const VERSION: &str = "0.2.3";
+pub(crate) const VERSION: &str = "0.3.0";
 
 /// Pixels of a drawn scene.
 pub(crate) struct Picture {
@@ -48,43 +48,19 @@ const HUD_COVERS: f32 = 0.90;
 /// How high the graph can be at the least (milliseconds).
 const GRAPH_LEAST_MS: f32 = 40.0;
 
-/// How the player wants the F9 panel (its category in the menu): in the lower corners, how much one sees through its ground (0 to 1), and what is left
-/// out of it.
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Wish {
-    pub(crate) bottom: bool,
-    pub(crate) see: f32,
-    /// Render sizes, the graph, the card's load, the processor's, the memory.
-    pub(crate) without: [bool; 5],
-}
-
-/// The F9 panel: small (rate, frame time, 1% low) or `all` of it, in a corner.
-pub(crate) fn hud(numbers: &Figures, all: bool, picture: [u32; 2], percent: f32, left: bool, wish: Wish) -> Arc<Pane> {
-    let mut says = readout(numbers, all, picture);
-    let [sizes, graph, gpu, cpu, memory] = wish.without;
-    says.without = perf::Without { sizes, graph, gpu, cpu, memory };
-    if sizes {
-        says.sizes = None;
-    }
-    if gpu {
-        says.gpu = None;
-    }
-    if cpu {
-        says.cpu = None;
-    }
-    if memory {
-        (says.vram, says.shared) = (None, None);
-    }
-    let scene = perf::draw(&says);
+/// The F9 panel: small (rate, frame time, 1% low) or `all` of it, at `place` (across, down), with what the page "Performance panel" asks of it.
+pub(super) fn hud(numbers: &Figures, all: bool, picture: [u32; 2], percent: f32, place: [End; 2], asked: &Asked) -> Arc<Pane> {
+    let scene = perf::draw(&readout(numbers, all, picture, asked));
     let [width, height] = picture.map(|n| n as f32);
     let scale = (height / 1440.0 * percent).max(0.56).min(0.94 * width / scene.width).min(0.94 * height / scene.height);
     let drawn = raster(&scene, scale);
     let margin = (14.0 * scale).round() as u32;
-    let free = [picture[0].saturating_sub(drawn.width), picture[1].saturating_sub(drawn.height)];
-    let place = |first: bool, free: u32| if first { margin.min(free) } else { free.saturating_sub(margin) };
-    let at = [place(left, free[0]), place(!wish.bottom, free[1])];
-    let least = HUD_COVERS * (1.0 - wish.see.clamp(0.0, 1.0));
-    let texels = card::laid_by(&drawn, perf::CUT * scale, |colour| least + (HUD_COVERS.max(least) - least) * scene::of_glass(0.0, colour));
+    let at = [place[0].begins(picture[0].saturating_sub(drawn.width), margin), place[1].begins(picture[1].saturating_sub(drawn.height), margin)];
+    // (Where the player says how much one sees through it, that is the ground alone: words stay whole.)
+    let texels = match asked.covers {
+        None => card::laid(&drawn, perf::CUT * scale, HUD_COVERS),
+        Some(ground) => card::laid_by(&drawn, perf::CUT * scale, |colour| scene::of_glass(ground, colour)),
+    };
     Arc::new(Pane { at, size: [drawn.width, drawn.height], texels, glass: None })
 }
 
@@ -92,7 +68,7 @@ fn tr(key: &str, en: &'static str) -> &'static str {
     leviak_core::i18n::lookup(key).unwrap_or(en)
 }
 
-fn readout(n: &Figures, all: bool, picture: [u32; 2]) -> perf::Readout {
+fn readout(n: &Figures, all: bool, picture: [u32; 2], asked: &Asked) -> perf::Readout {
     let made = render::figures::made(picture);
     let last = &n.last[n.last.len().saturating_sub(perf::GRAPH)..];
     let top_ms = last.iter().copied().fold(GRAPH_LEAST_MS, f32::max).min(200.0);
@@ -116,24 +92,30 @@ fn readout(n: &Figures, all: bool, picture: [u32; 2]) -> perf::Readout {
     if n.waiting > 0 {
         extra.push((tr("perf.pipelines", "pipelines"), n.waiting.to_string(), neon::AMBER));
     }
+    if all && asked.has(Part::Warm) && let Some((heat, hot)) = overlay::warm() {
+        extra.push((tr("perf.gpu_temp", "GPU temp"), heat, if hot { neon::RED } else { neon::IVORY }));
+    }
     perf::Readout {
         full: all,
-        without: Default::default(),
+        detail: asked.detail,
+        graph: asked.has(Part::Graphs),
+        memory: asked.has(Part::Memory),
+        ground: asked.ground,
         rate: n.frame.map(|ms| (1000.0 / ms.max(0.001), ms)),
         shown: n.shown.map(f64::from),
         generating: None,
-        sizes: Some(match made.upscaler {
+        sizes: asked.has(Part::Picture).then(|| match made.upscaler {
             Some((_, [w, h])) => [w, h, made.output[0], made.output[1]],
             None => [made.output[0], made.output[1], picture[0], picture[1]],
         }),
         bars: last.iter().map(|&ms| ((ms / top_ms).clamp(0.0, 1.0), usual > 0.0 && ms > 2.0 * usual)).collect(),
         top_ms,
         lows: n.slow,
-        gpu: n.card.map(|busy| (busy, 0.0)),
-        cpu: n.processor.map(|[own, pc]| (own, pc, None)),
+        gpu: n.card.filter(|_| asked.has(Part::Gpu)).map(|busy| (busy, 0.0)),
+        cpu: n.processor.filter(|_| asked.has(Part::Cpu)).map(|[own, pc]| (own, pc, None)),
         ram: n.resident.or(n.memory.map(|m| m[0])).unwrap_or(0),
-        vram,
-        shared: shared.filter(|s| s[0] > 0).map(|s| (s[0], s[1])),
+        vram: vram.filter(|_| asked.has(Part::Memory)),
+        shared: shared.filter(|s| s[0] > 0 && asked.has(Part::Memory)).map(|s| (s[0], s[1])),
         extra,
     }
 }
@@ -157,16 +139,54 @@ mod tests {
         };
         leviak_core::i18n::initialize(Some("es"));
         for all in [false, true] {
-            let mut r = readout(&numbers, all, [2560, 1440]);
+            let usual = overlay::Look::default().asked(all);
+            let mut r = readout(&numbers, all, [2560, 1440], &usual);
             r.vram = Some(perf::Vram { used: 10 << 30, target: None, budget: 15 << 30, parts: vec![(tr("pool.streamed", "streamed"), 5 << 30, neon::GOLD), (tr("pool.textures", "textures"), 3 << 30, neon::ACCENT)] });
             let scene = perf::draw(&r);
             assert!(scene.texts().contains("37") && scene.texts().contains(crate::branding::PRODUCT_NAME));
             if let Ok(dir) = std::env::var("LEVIAK_UI_SNAPSHOT") {
                 std::fs::write(std::path::Path::new(&dir).join(format!("f9-{}.png", if all { "completo" } else { "simple" })), scene::snapshot(&scene, 1.0)).unwrap();
             }
-            let pane = hud(&numbers, all, [2560, 1440], 1.0, true, Wish::default());
+            let pane = hud(&numbers, all, [2560, 1440], 1.0, [End::Near, End::Near], &usual);
             assert_eq!(pane.texels.len(), (pane.size[0] * pane.size[1]) as usize);
+            assert_eq!(pane.at, [14, 14]);
         }
+    }
+
+    /// Every row of the page "Performance panel" that is there changes something of this panel.
+    #[test]
+    fn the_rows_of_the_panel_change_it() {
+        let numbers = Figures {
+            frame: Some(27.0),
+            slow: Some([38.0, 46.0, 61.0]),
+            last: vec![26.0; 200],
+            card: Some(97.0),
+            processor: Some([61.0, 88.0]),
+            memory: Some([9 << 30, 20 << 30]),
+            ..Figures::default()
+        };
+        let with = |all: bool, rows: &[(&str, &str)]| {
+            let mut look = overlay::Look::default();
+            assert!(rows.iter().all(|(row, value)| look.set(row, value)), "{rows:?}");
+            let asked = look.asked(all);
+            hud(&numbers, all, [2560, 1440], 1.0, asked.corner.unwrap_or([End::Near, End::Near]), &asked)
+        };
+        let same = |a: &Pane, b: &Pane| (a.at, a.size, &a.texels) == (b.at, b.size, &b.texels);
+        let whole = with(true, &[]);
+        for row in ["stats_picture", "stats_gpu", "stats_memory", "stats_cpu", "stats_graphs"] {
+            assert!(!same(&with(true, &[(row, "0")]), &whole), "{row}");
+        }
+        for (row, value) in [("panel_opacity", "25"), ("panel_opacity", "100"), ("panel_color", "navy"), ("stats_see", "75"), ("panel_corner", "bottom-right")] {
+            assert!(!same(&with(true, &[(row, value)]), &whole), "{row}");
+        }
+        let small = with(false, &[]);
+        assert!(with(false, &[("panel_small_detail", "0")]).size[1] < small.size[1]);
+        assert!(!same(&with(false, &[("panel_opacity", "50")]), &small));
+        let low = with(true, &[("panel_corner", "bottom-right")]);
+        assert_eq!([low.at[0] + low.size[0], low.at[1] + low.size[1]], [2546, 1426]);
+        // (Words are whole on a ground that is not there.)
+        let clear = with(true, &[("panel_opacity", "0")]);
+        assert!(clear.texels.iter().any(|t| t >> 24 == 255) && clear.texels.iter().any(|t| t >> 24 == 0));
     }
 
     /// The panel and a notice as they lie on a picture, as raw texels in `LEVIAK_UI_LAID`.
@@ -181,7 +201,7 @@ mod tests {
         let numbers = Figures { frame: Some(17.2), slow: Some([24.0, 31.0, 41.0]), last: (0..200).map(|i| if i % 37 == 36 { 41.0 } else { 16.0 + (i * 7 % 5) as f32 }).collect(), card: Some(97.0), processor: Some([61.0, 92.0]), memory: Some([9 << 30, 20 << 30]), waiting: 3, ..Figures::default() };
         leviak_core::i18n::in_language("es", || {
             for all in [false, true] {
-                let mut r = readout(&numbers, all, [2560, 1440]);
+                let mut r = readout(&numbers, all, [2560, 1440], &overlay::Look::default().asked(all));
                 r.shown = Some(116.0);
                 r.shared = Some((1 << 30, 23 << 30));
                 r.vram = Some(perf::Vram { used: 10 << 30, target: None, budget: 15 << 30, parts: vec![(tr("pool.streamed", "streamed"), 5 << 30, neon::GOLD), (tr("pool.textures", "textures"), 3 << 30, neon::ACCENT), (tr("pool.geometry", "geometry"), 1 << 30, neon::VIOLET), (tr("perf.unnamed", "other"), 1 << 30, neon::POOL_OTHER)] });
@@ -206,7 +226,7 @@ mod tests {
                 let mut took: Vec<f64> = (0..60)
                     .map(|_| {
                         let from = std::time::Instant::now();
-                        std::hint::black_box(hud(&numbers, all, picture, 1.0, true, Wish::default()));
+                        std::hint::black_box(hud(&numbers, all, picture, 1.0, [End::Near, End::Near], &overlay::Look::default().asked(all)));
                         from.elapsed().as_secs_f64() * 1000.0
                     })
                     .collect();

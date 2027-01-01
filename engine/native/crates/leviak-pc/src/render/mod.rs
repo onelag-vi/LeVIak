@@ -21,23 +21,29 @@
 //!   [`broken`]: those its compiler crashes on.
 mod ahead;
 mod alike;
+mod antilag;
 mod apart;
 mod beside;
+mod away;
 pub mod bindings;
 mod leviak_fg;
 mod broken;
 mod by_depth;
+pub(crate) mod behind;
 pub(crate) mod buffers;
+pub(crate) mod bundle;
 mod cached;
 mod carry;
 pub(crate) mod canvas;
 mod card;
 pub(crate) mod clock;
 pub(crate) mod compiled;
+mod copy_barriers;
 mod crash;
 pub(crate) mod crawl;
 pub(crate) use crash::after_loss as watch_the_card;
 pub(crate) mod cvv;
+mod drain;
 mod driver;
 mod driver_profile;
 mod driver_room;
@@ -46,12 +52,15 @@ pub mod desc;
 pub(crate) mod dlss;
 pub(crate) mod neural;
 mod neural_direct;
+mod neural_time;
 mod dlssg;
 mod many;
 pub(crate) mod mfg;
 mod nvidia_files;
+pub(crate) mod stood;
 mod device;
 pub mod formats;
+mod in_turn;
 pub mod joined;
 pub mod pack;
 pub mod pipelines;
@@ -63,6 +72,7 @@ pub mod values;
 pub(crate) mod decode;
 mod ends;
 mod even;
+mod steps;
 pub(crate) mod engine;
 mod fast;
 mod field;
@@ -70,7 +80,11 @@ pub(crate) mod figures;
 mod filling;
 mod finished;
 pub mod generate;
+pub(crate) mod hair;
+mod handed;
 mod given_back;
+pub(crate) mod glass;
+mod groups;
 pub(crate) mod files;
 pub(crate) mod host_cache;
 mod files_card;
@@ -79,7 +93,6 @@ mod files_tiles;
 pub mod frames;
 pub(crate) mod fsr;
 pub(crate) mod xess;
-mod xess_upscaler;
 pub(crate) mod handles;
 /// The same two as [`handles`] has, for textures that fade ([`views::fade`]).
 pub(crate) use views::fade::{hand_out as hand_out_levels, release as release_levels};
@@ -88,6 +101,7 @@ mod hooks;
 pub(crate) mod kept;
 pub(crate) mod labels;
 pub(crate) mod laid;
+mod latencyflex;
 mod lead;
 mod lend;
 pub(crate) mod light;
@@ -96,11 +110,12 @@ pub(crate) mod libraries;
 pub(crate) mod limit;
 mod margin;
 pub(crate) mod mapper;
-mod meanwhile;
+pub(crate) mod meanwhile;
 mod met;
 mod objects;
 pub(crate) mod oled;
 mod on256;
+mod others;
 pub(crate) mod idle;
 mod pace;
 mod parts;
@@ -115,13 +130,16 @@ mod sheet;
 pub(crate) mod places;
 mod prepare;
 pub(crate) mod refresh;
+mod by_clock;
 pub(crate) mod programs;
 pub(crate) mod promise;
 pub(crate) mod rays;
 pub(crate) mod read_back;
 pub(crate) mod recorder;
 mod rectangles;
+pub(crate) mod low_latency;
 pub(crate) mod reflex;
+pub(crate) mod offload;
 pub(crate) mod records;
 pub(crate) mod renewed;
 pub(crate) mod resources;
@@ -149,6 +167,8 @@ mod tick;
 mod turns;
 pub(crate) mod views;
 pub(crate) mod warp;
+pub(crate) mod wine;
+pub(crate) mod xess_scaled;
 mod work;
 #[cfg(test)]
 pub(crate) mod testgpu;
@@ -231,9 +251,18 @@ pub(crate) fn pictures_given_up() -> u64 {
     hooks::pictures_given_up()
 }
 
+pub(crate) use pipelines::being_set;
+
 /// How far the card has come with what it was given, for a game that stands still.
 pub(crate) fn how_far() -> String {
-    hooks::how_far().unwrap_or_else(|| "the card has been given nothing".into())
+    let far = hooks::how_far().unwrap_or_else(|| "the card has been given nothing".into());
+    let front = if streamline::in_foreground() { "in front" } else { "not in front" };
+    format!("{far}; its queues still wait for {}; the game is {front}", stood::WAITS.open())
+}
+
+/// The game stands still: if the card does, the next start writes down what that is at.
+pub(crate) fn watch_if_it_stands() {
+    hooks::watch_if_it_stands();
 }
 
 /// How many bytes of memory the card has (0: there is no card yet).
@@ -249,6 +278,11 @@ pub(crate) fn card_memory_to_be() -> u64 {
 /// The name and the memory of the card that will draw, before the renderer has it, when it is AMD's.
 pub(crate) fn radeon_to_be() -> Option<(String, u64)> {
     card::first_to_be().filter(|(.., vendor)| *vendor == 0x1002).map(|(name, memory, _)| (name, memory))
+}
+
+/// The renderer's card is one of NVIDIA's (`false` while none is chosen).
+pub(crate) fn card_is_nvidias() -> bool {
+    card::is_nvidias()
 }
 
 /// The card runs programs that trace rays (`true` while none is chosen).
@@ -274,7 +308,7 @@ pub(crate) fn card_memory_used() -> Option<[u64; 2]> {
 /// What the game can still put on the card before that is near its limit; below nought: what is over. Textures that only stay for later make room.
 /// And whether the PC has memory to spare besides.
 pub(crate) fn card_memory_left() -> Option<(i64, bool)> {
-    let [used, room] = card::memory_used()?;
+    let [used, room] = card::memory_to_fill()?;
     let later = handles::files().map_or(0, |files| files.kept_for_later());
     Some((limit::left([used.saturating_sub(later), room]), limit::ordinary_has(0)))
 }
@@ -287,6 +321,24 @@ pub(crate) fn card_name() -> Option<String> {
 /// NVIDIA's driver keeps so many MiB for this program's programs, from the next start on.
 pub(crate) fn keep_room(mib: u32) -> Result<(), String> {
     driver_profile::keep_room(mib)
+}
+
+/// The menu's row had this size set: later starts leave it so.
+pub(crate) fn heap_chosen(mib: u32) {
+    driver_room::chosen(mib);
+}
+
+/// The log says whether the game's screen follows the pictures (G-Sync), at first and when that changes: with it, frame rates have stood still at one
+/// figure that nothing else in the log explains.
+pub(crate) fn says_refresh() {
+    static SAID: std::sync::Mutex<Option<(String, &'static str)>> = std::sync::Mutex::new(None);
+    let screen = crate::system::window::screen_name();
+    let Some(now) = driver_profile::follows_the_pictures(&screen).map(|how| (screen, how)) else { return };
+    let mut said = SAID.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if said.as_ref() != Some(&now) {
+        tracing::info!("the screen {}: variable refresh is {}", now.0, now.1);
+        *said = Some(now);
+    }
 }
 
 /// How busy the card is, in percent, by its driver's word and by the time of our own lists ([`work`]).

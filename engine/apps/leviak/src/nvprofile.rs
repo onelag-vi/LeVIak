@@ -26,7 +26,7 @@ pub const PROFILE: &str = "Leviak (shader heap)";
 /// player's own choices for the game may be in it) until [`remove`]. It may hold another program too.
 const PROFILE_BEFORE: &str = "Hustler";
 /// The sizes offered, MiB.
-pub const SIZES_MB: [u32; 2] = [1024, 2048];
+pub const SIZES_MB: [u32; 4] = [512, 768, 1024, 2048];
 
 const UNICODE_LEN: usize = 2048;
 type Unicode = [u16; UNICODE_LEN];
@@ -503,7 +503,7 @@ pub fn status(extra: &[String]) -> Result<()> {
 /// `exes`: names, or full paths.
 pub fn install(mb: u32, exes: &[String]) -> Result<()> {
     if !SIZES_MB.contains(&mb) {
-        bail!("--mb {mb}: use 1024 or 2048");
+        bail!("--mb {mb}: use 512, 768, 1024 or 2048");
     }
     let bytes = bytes_of(mb);
     let drs = Drs::open()?;

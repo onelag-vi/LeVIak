@@ -106,6 +106,11 @@ impl Camera {
         })
     }
 
+    /// Where it is in the world.
+    pub(super) fn eye(&self) -> Axis {
+        self.at
+    }
+
     /// The camera a matrix to the picture before is made of. By how much that picture was moved for its samples is left out.
     fn before(m: [f32; 16]) -> Option<(Sight, Axis)> {
         let column = |i: usize| ([m[i], m[i + 4], m[i + 8]], m[i + 12]);
@@ -348,7 +353,7 @@ impl Recorder {
             };
             w.fits()?;
             let mut done = Err("there is no list".to_owned());
-            self.aside(&all, |list| {
+            self.aside("smooth water", &all, |list| {
                 rays::barrier(list);
                 done = record(&r.device, list, &w);
             });

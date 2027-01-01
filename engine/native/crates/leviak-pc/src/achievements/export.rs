@@ -45,7 +45,7 @@ fn json(progress: &Progress, language: &str, folder: &Path) -> String {
             "{}\n{{\"id\":{id},\"points\":{},\"share\":{},\"secret\":{},\"unlocked\":{unlocked},\"unlocked_at\":{at},\"progress\":{},\"image\":",
             if i == 0 { "" } else { "," },
             WORTH[i],
-            rarity::SHARE[i],
+            rarity::of(i),
             SECRET.contains(&id),
             if unlocked { 100 } else { e.percent },
         );
@@ -75,6 +75,9 @@ fn json(progress: &Progress, language: &str, folder: &Path) -> String {
 
 /// Puts the file beside `progress_file`, whole or not at all, and only if it says something else than it did. Whether it was written.
 pub(super) fn write(progress_file: &Path, progress: &Progress, language: &str) -> std::io::Result<bool> {
+    // (The launcher's news and the game's come on two threads, and both write the same file.)
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let file = progress_file.with_file_name(NAME);
     let folder = file.parent().unwrap_or(Path::new("."));
     let text = json(progress, language, folder);

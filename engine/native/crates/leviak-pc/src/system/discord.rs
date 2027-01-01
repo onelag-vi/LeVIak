@@ -154,6 +154,7 @@ mod tests {
 
 #[cfg(test)]
 mod release_name_tests {
+    /// What Discord, the taskbar and the settings call the game is the version this is.
     #[test]
     fn presence_names_this_release() {
         let name = crate::branding::PRODUCT_NAME;

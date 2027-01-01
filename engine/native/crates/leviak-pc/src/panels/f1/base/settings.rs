@@ -33,8 +33,10 @@ pub enum Target {
     /// The driver's low latency mode (`crate::panels::f1::base::gpu::reflex`): 0 off, 1 on,
     /// 2 on with boost.
     Reflex,
+    /// What holds a tick back until the card can take its frame on AMD's cards (`render/low_latency.rs`): 0 nothing, 1 Anti-Lag 2, 2 LatencyFleX 2.
+    LowLatency,
     /// What answers the title's upscaler (`crate::panels::f1::base::gpu::dlss`): 0 the
-    /// title's own, 1 DLSS, 2 FSR.
+    /// title's own, 1 DLSS, 2 FSR, 4 XeSS.
     Upscaler,
     /// The upscaled picture's sharpening (`crate::panels::f1::base::gpu::sharpen`): 0 off
     /// to 1.
@@ -67,6 +69,8 @@ pub enum Target {
     /// The title's first-person view (`leviak_hle::firstperson`): 0 off,
     /// 1 on.
     FirstPerson,
+    /// The game's own prompt for it among its prompts.
+    FirstPersonPrompt,
     /// Display language for the layer's menu, overlay and advisor
     /// (`crate::panels::f1::base::core::i18n`): index into `LANGUAGE_TAGS`, or `None` for auto.
     Language,
@@ -99,13 +103,14 @@ impl Target {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
             Target::Upscaler => Some("DLSS where the card has it, else FSR"),
-            Target::UpscalerScale => Some("quality"),
+            Target::UpscalerScale => Some("native with DLSS, quality with FSR and XeSS"),
             Target::Sharpening => Some("0.2"),
             Target::Exposure => Some("0.0 EV"),
             Target::Warmth => Some("0%"),
             Target::HudPlacement => Some("centered"),
             Target::HudScale => Some("100%"),
             Target::Reflex => Some("on"),
+            Target::LowLatency => Some("off"),
             Target::FrameGeneration => Some("2x"),
             // (FSR where a card cannot do it.)
             Target::FrameGenerator => Some("xess"),
@@ -115,7 +120,7 @@ impl Target {
             Target::FrameWarp => Some("off"),
             Target::FrameWarpReach => Some("1.9°"),
             Target::Language => Some("auto"),
-            Target::FirstPerson => Some("off"),
+            Target::FirstPerson | Target::FirstPersonPrompt => Some("off"),
             Target::CrowdDensity | Target::TrafficDensity | Target::CarDetailDistance | Target::DrawDistance => Some("100%"),
             Target::Other(usual) => Some(usual),
         }
@@ -128,6 +133,7 @@ impl Target {
             Target::Field { .. } | Target::OutputSize { .. } | Target::DrawDistance => true,
             Target::UpscalerScale
             | Target::Reflex
+            | Target::LowLatency
             | Target::Upscaler
             | Target::Sharpening
             | Target::HudPlacement
@@ -143,6 +149,7 @@ impl Target {
             | Target::FrameWarp
             | Target::FrameWarpReach
             | Target::FirstPerson
+            | Target::FirstPersonPrompt
             | Target::Language
             | Target::CrowdDensity
             | Target::TrafficDensity
@@ -395,6 +402,8 @@ const LEVIAKS: &[Setting] = &[
             c("3840x2160", size(3840, 2160)),
             c("5120x1440", size(5120, 1440)),
             c("3840x1600", size(3840, 1600)),
+            c("3840x1200", size(3840, 1200)),
+            c("3840x1080", size(3840, 1080)),
             c("3440x1440", size(3440, 1440)),
             c("2560x1600", size(2560, 1600)),
             c("2560x1440", size(2560, 1440)),
@@ -443,9 +452,9 @@ const LEVIAKS: &[Setting] = &[
         key: "upscaler",
         page: Page::Picture,
         label: "Upscaler",
-        about: "What upscales the picture: NVIDIA DLSS (RTX cards) or AMD FSR (FSR 4 where the card has it, else FSR 3.1). Off: the game's own upscaler, by the render scale.",
+        about: "What upscales the picture: NVIDIA DLSS (RTX cards), AMD FSR (FSR 4 where the card has it, else FSR 3.1) or Intel XeSS (any card). Off: the game's own upscaler, by the render scale.",
         target: Target::Upscaler,
-        choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("dittosr", 3.0)],
+        choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("dittosr", 3.0), c("xess", 4.0)],
         when: When::Reset,
         env: Some("LEVIAK_UPSCALER"),
     },
@@ -601,6 +610,16 @@ const LEVIAKS: &[Setting] = &[
         env: Some("LEVIAK_REFLEX"),
     },
     Setting {
+        key: "low_latency",
+        page: Page::Picture,
+        label: "Low latency",
+        about: "Each step of the game waits until the card can take it, so what you do shows sooner. Anti-Lag 2: AMD's, in the driver (RX 5000 or newer); it rests with generated frames. LatencyFleX 2 (alpha of 2024): also with FSR and Leviak FG frames. No gain with VSync on; it uses about 95% of the card and may stutter slightly. Both rest with XeSS frames.",
+        target: Target::LowLatency,
+        choices: &[c("off", 0.0), c("antilag2", 1.0), c("latencyflex", 2.0)],
+        when: When::Now,
+        env: Some("LEVIAK_LOW_LATENCY"),
+    },
+    Setting {
         key: "frame_warp",
         page: Page::Picture,
         label: "NVIDIA Frame Warp",
@@ -659,6 +678,16 @@ const LEVIAKS: &[Setting] = &[
         choices: SWITCH,
         when: When::Now,
         env: Some("LEVIAK_FIRST_PERSON"),
+    },
+    Setting {
+        key: "first_person_prompt",
+        page: Page::Picture,
+        label: "First-person button in the game",
+        about: "Puts the game's own button for first and third person among its on-screen prompts. It may take the place of another prompt on the same button, such as the one that calls the other character over. Off: F7 or a controller button bound to it still switches the view. Game build b99f876b only.",
+        target: Target::FirstPersonPrompt,
+        choices: SWITCH,
+        when: When::Now,
+        env: Some("LEVIAK_FIRST_PERSON_PROMPT"),
     },
     Setting {
         key: "crowd_density",
@@ -808,10 +837,10 @@ const LEVIAKS: &[Setting] = &[
     untested("reflection_quality", "Reflection quality", "Quality of reflections. With Ray Reconstruction: full-grid per-pixel adaptive rays (low 1/16-1/4, medium 1/8-1/2 with 1/4 glass, high 1/4-1, ultra all).", 0x4c4, Kind::I32, QUALITY, When::Reset),
     untested("subsurface_scatter_quality", "Subsurface scattering", "Quality of subsurface scattering (skin and the like).", 0x4c8, Kind::I32, QUALITY, When::Reset),
     untested("tessellation", "Tessellation", "Tessellation level.", 0x4d0, Kind::I32, QUALITY, When::Now),
-    untested("texture_quality", "Texture quality", "Texture quality; no reader of it was found.", 0x4d4, Kind::I32, QUALITY, When::Now),
+    untested("texture_quality", "Texture quality (no effect)", "Texture quality; no reader of it was found.", 0x4d4, Kind::I32, QUALITY, When::Now),
     untested("volumetrics_quality", "Volumetrics quality", "Fog and light shafts as a whole. The game leaves this one unused and goes by \"Volumetric lighting quality\" and \"Volumetric ray marching quality\": change those.", 0x4d8, Kind::I32, QUALITY, When::Now),
     untested("water_quality", "Water quality", "Water as a whole. The game leaves this one unused and goes by \"Water lighting quality\" and \"Water simulation quality\": change those.", 0x4dc, Kind::I32, QUALITY, When::Now),
-    untested("async_compute_enabled", "Asynchronous compute", "Lets the title run work on its asynchronous compute queue.", 0x4f0, Kind::Bool, SWITCH, When::Now),
+    untested("async_compute_enabled", "Asynchronous compute", "Lets the title run work on its asynchronous compute queue.", 0x4f0, Kind::Bool, SWITCH, When::Start("the title's switch for the queue is set once, before it runs")),
     untested("alpha_transmission", "Light through thin surfaces", "Quality of light through thin surfaces (leaves, cloth).", 0x4f4, Kind::I32, QUALITY, When::Now),
     untested("bvh_quality", "Ray-tracing structure quality", "Quality of the ray-tracing structures.", 0x4f8, Kind::I32, QUALITY, When::Now),
     untested("damage_models_enabled", "Damage models", "Damage models of vehicles and objects.", 0x4fc, Kind::Bool, SWITCH, When::Now),
@@ -844,8 +873,8 @@ const LEVIAKS: &[Setting] = &[
     untested("people_texture_limit", "People texture limit", "Highest texture quality of people.", 0x57c, Kind::I32, QUALITY, When::Now),
     untested("people_props_texture_limit", "People props texture limit", "Highest texture quality of people's props.", 0x580, Kind::I32, QUALITY, When::Now),
     untested("pom_quality", "Parallax occlusion quality", "Quality of parallax occlusion mapping.", 0x584, Kind::I32, QUALITY, When::Now),
-    untested("rt_directional_shadows", "Ray-traced sun shadows", "Ray-traced shadows of the sun.", 0x588, Kind::I32, QUALITY, When::Now),
-    untested("rt_local_shadows", "Ray-traced local shadows", "Ray-traced shadows of local lights.", 0x58c, Kind::I32, QUALITY, When::Start("the title makes the scene they are traced in once, at start")),
+    untested("rt_directional_shadows", "Ray-traced sun shadows", "Ray-traced shadows of the sun. Above \"low\", a car's own shadow can go missing.", 0x588, Kind::I32, QUALITY, When::Now),
+    untested("rt_local_shadows", "Ray-traced local shadows", "Ray-traced shadows of local lights. Above \"low\", shadows of street lamps can go missing at night.", 0x58c, Kind::I32, QUALITY, When::Start("the title makes the scene they are traced in once, at start")),
     untested("rt_lod_light_shadows", "Ray-traced distant lights", "Ray-traced shadows of distant lights.", 0x590, Kind::Bool, SWITCH, When::Now),
     untested("rt_dynamic_shadows", "Ray-traced moving shadows", "Ray-traced shadows of moving objects.", 0x591, Kind::Bool, SWITCH, When::Now),
     untested("shadow_alpha_shadow_quality", "See-through shadow quality", "Quality of shadows of see-through surfaces.", 0x59c, Kind::I32, QUALITY, When::Now),
@@ -950,8 +979,9 @@ mod unsaid {
     #[test]
     fn what_the_upscaler_draws_unasked_is_what_f1_names() {
         let row = super::SETTINGS.iter().find(|s| s.key == "upscaler_mode").unwrap();
-        let named = row.target.layer_default().and_then(|name| row.choices.iter().find(|c| c.text == name)).unwrap();
-        assert!((named.value - crate::render::upscaler::part_unsaid()).abs() < 1e-6);
+        let unasked = crate::render::upscaler::part_unsaid();
+        let named = row.choices.iter().find(|c| (c.value - unasked).abs() < 1e-6).unwrap();
+        assert!(row.target.layer_default().unwrap().contains(named.text));
         let row = super::SETTINGS.iter().find(|s| s.key == "upscaler_sharpening").unwrap();
         let named = row.target.layer_default().and_then(|name| row.choices.iter().find(|c| c.text == name)).unwrap();
         assert!((named.value - f64::from(crate::render::sharpen::USUAL)).abs() < 1e-6);

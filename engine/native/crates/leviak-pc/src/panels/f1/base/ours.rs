@@ -1,6 +1,6 @@
 //! Rows of the menu that are settings of this program (`crate::settings`): Darner keeps them in the menu's own file, here they are in `settings.ini`
 //! with all the others. A row whose setting this program gets later is found by its name.
-use leviak_game::settings::Setting;
+use leviak_game::settings::{SETTINGS, Setting, Target, When};
 
 use crate::settings::{self, Shown};
 
@@ -114,6 +114,12 @@ pub(crate) fn is(row: &str) -> bool {
     shown(row).is_some()
 }
 
+/// What is laid over the picture or left out of it, where that counts from the next frame on ([`crate::engine::effects`]): it waits for no start.
+pub(crate) fn at_once(row: &str) -> bool {
+    let of = SETTINGS.iter().find(|s| s.key == name(row));
+    of.is_some_and(|s| matches!(s.target, Target::ScreenEffect(_) | Target::Darkening) && s.when == When::Now)
+}
+
 /// An environment variable says what it is.
 pub(crate) fn fixed(row: &str) -> bool {
     shown(row).is_some_and(|o| o.fixed.is_some())
@@ -122,6 +128,16 @@ pub(crate) fn fixed(row: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_laid_over_the_picture_changes_at_once() {
+        let rows = super::super::super::extra::STARTS.iter().map(|o| o.key);
+        let mut these: Vec<_> = rows.filter(|key| at_once(key)).collect();
+        these.sort_unstable();
+        assert_eq!(these, ["darkening_strength", "depth_of_field", "heat_haze", "lens_flare", "screen_gradient", "screen_overlay", "vignette"]);
+        // (The engine's code is changed for this one before it runs.)
+        assert!(!at_once("aim_vignette") && !at_once("ray_reconstruction"));
+    }
 
     #[test]
     fn every_value_of_a_row_is_a_choice_of_its_setting() {

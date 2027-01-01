@@ -173,13 +173,15 @@ pub(crate) mod gpu {
                 Off = 0,
                 Small = 1,
                 Medium = 2,
+                Large = 3,
             }
 
             impl Size {
                 pub(crate) fn of(n: u32) -> Size {
-                    match n % 3 {
+                    match n % 4 {
                         1 => Size::Small,
                         2 => Size::Medium,
+                        3 => Size::Large,
                         _ => Size::Off,
                     }
                 }

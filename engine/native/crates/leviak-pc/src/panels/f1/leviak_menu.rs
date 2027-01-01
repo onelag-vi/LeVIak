@@ -9,7 +9,7 @@ use super::base::core::i18n;
 use super::base::game::settings::{Page, Setting, When};
 use super::base::modules::gameinput::mouse;
 use super::menu::{self, BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RESET, RIGHT, UP};
-use super::{State, base::{ours, ready}, extra, overlay};
+use super::{State, base::{ours, ready}, extra, generated, overlay};
 use crate::panels::leviak::theme::neon;
 use crate::panels::leviak::view::{self, Badge, Graph, Hit, RowView, Spot, VISIBLE, View};
 use crate::panels::leviak::{raster, scene::{of_glass, slashed}};
@@ -81,14 +81,14 @@ const ROWS: [&[&str]; 7] = [
         "pace", "sync_interval", "game_volume", "mute_unfocused", "language",
     ],
     &["upscaler", "upscaler_mode", "fsr_version", "scaling_mode", "upscaler_sharpening", "supersampling", "fsr4_int8", "frame_generation", "frame_generator"],
-    &["fps_mode", "picture_preset", "draw_distance", "object_detail_distance", "car_detail_distance", "crowd_density", "traffic_density", "texture_detail", "cores", "fast_sim", "preload_workers"],
+    &["fps_mode", "picture_preset", "low_latency", "draw_distance", "object_detail_distance", "car_detail_distance", "crowd_density", "traffic_density", "texture_detail", "cores", "fast_sim", "preload_workers"],
     &[
         "image_preset", "exposure", "gamma", "color_temperature", "taa", "motion_blur", "motion_blur_limit", "motion_blur_scale", "depth_of_field", "directional_shadow_quality", "local_shadow_quality",
-        "lighting_quality", "water_quality", "volumetrics_quality", "tree_quality", "vignette", "aim_vignette",
+        "lighting_quality", "tree_quality", "vignette", "aim_vignette",
         "darkening_strength", "screen_gradient", "screen_overlay", "lens_flare", "heat_haze", "fog_cap", "fog_filter", "water_filter", "weather",
     ],
     &[
-        "rt_preset", "ray_tracing", "reflection_quality", "global_illumination_quality", "rt_directional_shadows", "rt_local_shadows", "rt_lod_light_shadows", "rt_dynamic_shadows", "distant_rt_shadows",
+        "rt_preset", "path_tracing", "ray_tracing", "reflection_quality", "global_illumination_quality", "rt_directional_shadows", "rt_local_shadows", "rt_lod_light_shadows", "rt_dynamic_shadows", "distant_rt_shadows",
         "bvh_quality", "steady_light", "shadow_lift", "water_light", "light_estimate", "probe_light", "neutral_probe", "reflection_estimate", "mirror_light",
     ],
     &[
@@ -109,8 +109,8 @@ const MORE: [(usize, &[&str]); 7] = [
     (
         PANEL,
         &[
-            "perf_overlay", "panel_scale", "panel_corner", "stats_see", "stats_picture", "stats_graphs", "stats_gpu", "stats_cpu", "stats_memory", "fps_line", "what_limits_fps", "advisor",
-            "building_notice",
+            "perf_overlay", "panel_scale", "panel_corner", "panel_opacity", "stats_see", "panel_color", "panel_small_detail", "stats_picture", "stats_graphs", "stats_gpu", "stats_gpu_temp",
+            "stats_cpu", "stats_memory", "fps_line", "what_limits_fps", "advisor", "building_notice",
         ],
     ),
     (
@@ -124,17 +124,21 @@ const MORE: [(usize, &[&str]); 7] = [
 ];
 /// What the simple view has. (Of the controls it has the first list.)
 const SIMPLE: &[&str] = &[
-    "resolution", "display_mode", "aspect_ratio", "hdr", "oled", "vsync", "frame_rate", "game_volume", "language", "upscaler", "upscaler_mode", "upscaler_sharpening", "frame_generation", "frame_generator",
+    "resolution", "display_mode", "aspect_ratio", "hdr", "oled", "vsync", "frame_rate", "game_volume", "language", "upscaler", "upscaler_mode", "upscaler_sharpening", "frame_generation",
     "fps_mode", "picture_preset", "draw_distance", "crowd_density", "traffic_density", "image_preset", "exposure", "gamma", "motion_blur", "depth_of_field", "vignette", "lens_flare", "rt_preset",
-    "steady_light", "texture_profile", "texture_distance_all", "aniso", "first_person", "first_person_fov", "third_person_fov", "hud_scale", "skip_intro", "skip_start", "discord_presence", "achievements",
+    "path_tracing", "steady_light", "texture_profile", "texture_distance_all", "aniso", "first_person", "first_person_fov", "third_person_fov", "hud_scale", "skip_intro", "skip_start", "discord_presence", "achievements",
     "dlc_owned", "fast_sim", "perf_overlay", "panel_scale", "panel_corner", "stats_see", "stats_picture", "stats_graphs", "stats_gpu", "stats_cpu", "stats_memory", "fps_line",
 ];
 /// The row that sets the rows of ray tracing together.
 const RT_MODE: &str = "rt_preset";
-/// Rows of NVIDIA's cards, and rows with nothing to choose: no reader of the last three was found in the engine.
+/// Rows of NVIDIA's cards, and rows with nothing to choose. Of the last three of the first list no reader was found in the engine, nor of
+/// `sharpen_intensity`; it leaves `water_quality` and `volumetrics_quality` alone and goes by two others each (`water_lighting_quality` and
+/// `water_simulation_quality`, `volumetrics_lighting_quality` and `volumetrics_raymarch_quality`); and the renderer shades every pixel, whatever
+/// `vrs_enabled` says. What `settings.ini` has for them stays there.
 const LEFT_OUT: &[&str] = &[
     "neural_rendering", "neural_rendering_scale", "dlss_preset", "ray_reconstruction", "rr_preset", "rr_raw", "nvapi_cvv", "reflex", "frame_warp",
     "frame_warp_reach", "hw_rt_host", "hw_rt_positions", "hw_rt_compact", "leave_out", "texture_quality", "graphics_quality_preset", "desired_fps",
+    "sharpen_intensity", "water_quality", "volumetrics_quality", "vrs_enabled",
 ];
 
 #[derive(Default)]
@@ -273,7 +277,7 @@ fn values(s: &State, row: Row) -> usize {
 /// Which of them it has now.
 fn value_of(s: &State, row: Row) -> usize {
     match row {
-        Row::Option(o) => menu::index(s.opts[o].wanted),
+        Row::Option(o) => menu::index(generated::shown(s, o)),
         Row::Start(i) => extra::shown(s, i),
         _ => controls::value_of(row),
     }
@@ -297,7 +301,6 @@ fn set(s: &mut State, row: Row, to: usize) {
 fn text_of(s: &State, row: Row, index: usize) -> String {
     match row {
         Row::Option(o) if index == 0 && s.opts[o].def.key == "upscaler" => format!("{} (FSR)", tr("menu.value.default", "default")),
-        Row::Option(o) if index == 0 && s.opts[o].def.key == "frame_generator" => format!("{} (XeSS)", tr("menu.value.default", "default")),
         // (The catalogs' word for the upscaler's native size is NVIDIA's.)
         Row::Option(o) if s.opts[o].def.key == "upscaler_mode" && menu::pick(index).is_some_and(|i| s.opts[o].def.choices[i].text == "native") => {
             own_words("upscaler_mode", "native").unwrap_or("native").to_owned()
@@ -306,14 +309,17 @@ fn text_of(s: &State, row: Row, index: usize) -> String {
             Some(mode) => own_words(RT_MODE, mode).unwrap_or(mode).to_owned(),
             None => format!("{} ({})", tr("menu.value.default", "default"), own_words(RT_MODE, "full").unwrap_or("normal")),
         },
-        Row::Option(o) if s.opts[o].def.key == "frame_generator" && menu::pick(index).is_some_and(|i| s.opts[o].def.choices[i].text == "leviak") => "LEVIAK FG".to_owned(),
-        Row::Option(o) => {
+        Row::Option(o) => generated::text(s, o, menu::pick(index)).unwrap_or_else(|| {
             let text = s.opts[o].display_text(menu::pick(index));
-            if matches!(s.opts[o].def.key, "upscaler" | "frame_generator") && text != tr("menu.choice.off", "off") { text.to_uppercase() } else { text }
-        }
+            if s.opts[o].def.key == "upscaler" && text != tr("menu.choice.off", "off") { text.to_uppercase() } else { text }
+        }),
         // (The catalogs name it after DLSS.)
         Row::Start(i) if extra::STARTS[i].key == "mip_bias" && extra::STARTS[i].values.get(index).is_some_and(|v| v.0 == "auto") => own_words("mip_bias", "auto").unwrap_or("auto").to_owned(),
-        Row::Start(i) => extra::STARTS[i].values.get(index).map_or(String::new(), |v| super::picture::value_name(extra::STARTS[i].key, v.0, v.1)),
+        Row::Start(i) => extra::STARTS[i].values.get(index).map_or(String::new(), |v| {
+            // (What a DualSense's touchpad presses, by the name that is on the button and in the player's language.)
+            let button = v.1.strip_prefix("look.padbind.button.").and_then(controls::playstations_name);
+            button.unwrap_or_else(|| super::picture::value_name(extra::STARTS[i].key, v.0, v.1))
+        }),
         _ => controls::text_of(row, index),
     }
 }
@@ -322,6 +328,7 @@ fn text_of(s: &State, row: Row, index: usize) -> String {
 fn status_of(s: &State, row: Row, shown: usize) -> String {
     match row {
         Row::Option(o) if pending(s, row) => format!("{} {}", tr("menu.this_run", "This run:"), text_of(s, row, menu::index(s.opts[o].running))),
+        Row::Option(o) if generated::is_locked(s, o) => generated::why_locked().to_owned(),
         Row::Option(o) if matches!(s.opts[o].def.key, "frame_generation" | "frame_generator") => of_generation(&crate::render::generate::says()),
         Row::Option(o) if s.opts[o].def.key == RT_MODE => {
             let dear = menu::pick(shown).is_some_and(|i| s.opts[o].def.choices[i].value > leviak_game::presets::RT_FULL);
@@ -329,6 +336,7 @@ fn status_of(s: &State, row: Row, shown: usize) -> String {
             let small = crate::render::figures::memory().is_some_and(|[[_, own], _]| super::small_card(own));
             if dear && small { tr("deluxe.rt_preset.small", "This card has little memory: this mode takes more of it.").to_owned() } else { String::new() }
         }
+        Row::Option(o) if s.opts[o].def.key == "path_tracing" => of_paths(&crate::render::smooth::paths::stands()),
         Row::Option(o) => super::ours_status(s.opts[o].def.target),
         Row::Start(i) if extra::STARTS[i].key == "hdr" => of_hdr(crate::render::hdr::stands()),
         Row::Start(i) => super::lighting::rays_note(s, extra::STARTS[i].key).map_or(String::new(), |note| extra::name(note).to_owned()),
@@ -343,6 +351,20 @@ fn of_hdr(stands: crate::render::hdr::Stands) -> String {
         On(most) => i18n::format("deluxe.hdr.on", &[&(most.round() as u32)]),
         Without => tr("deluxe.hdr.without", "HDR is not on in Windows for this screen: turn it on there and start the game again.").to_owned(),
         Gone => tr("deluxe.hdr.gone", "Windows shows no HDR on this screen now: the picture is brought to ordinary colours until it does.").to_owned(),
+    }
+}
+
+fn of_paths(stands: &crate::render::smooth::paths::Stands) -> String {
+    use crate::render::smooth::paths::Stands::*;
+    match stands {
+        Off => String::new(),
+        Waits => tr("deluxe.path_tracing.waits", "Waiting for the game's next lit picture.").to_owned(),
+        Works([across, down]) => i18n::format("deluxe.path_tracing.works", &[across, down]),
+        NoRays => tr("deluxe.path_tracing.no_rays", "Not working: ray tracing is off, or this card has none. The game's own light stays.").to_owned(),
+        NoLight => tr("deluxe.path_tracing.no_light", "Not working: the game traced no light of its own for this picture. The game's own light stays.").to_owned(),
+        Other => tr("deluxe.path_tracing.other", "Not working with this quality of global illumination: try another. The game's own light stays.").to_owned(),
+        Memory(mib) => i18n::format("deluxe.path_tracing.memory", &[mib]),
+        Not(why) => i18n::format("deluxe.path_tracing.cannot", &[why]),
     }
 }
 
@@ -361,7 +383,7 @@ fn of_generation(stands: &crate::render::generate::Stands) -> String {
 
 /// Text that is all in capitals, as a name among others.
 fn calm(text: &str) -> String {
-    const KEPT: [&str; 8] = ["HDR", "FSR", "HUD", "FPS", "AMD", "RAM", "VRAM", "FOV"];
+    const KEPT: [&str; 11] = ["HDR", "FSR", "HUD", "FPS", "AMD", "RAM", "VRAM", "FOV", "GPU", "CPU", "INT8"];
     if text.chars().any(char::is_lowercase) {
         return text.to_owned();
     }
@@ -423,9 +445,11 @@ fn about_of(s: &State, row: Row) -> String {
 fn when_of(s: &State, row: Row) -> When {
     match row {
         Row::Option(o) => s.opts[o].def.when,
-        Row::Start(i) if extra::live_row(extra::STARTS[i].key) || extra::STARTS[i].store == extra::Store::Controls => When::Now,
+        Row::Start(i) if extra::STARTS[i].key != "advisor" && extra::live_row(extra::STARTS[i].key) || extra::STARTS[i].store == extra::Store::Controls => When::Now,
         Row::Start(i) if extra::STARTS[i].key == "prompts" && leviak_input::truekeys::on() => When::Now,
         Row::Start(i) if extra::STARTS[i].key == "ds_haptics" && leviak_input::dualsense::haptics_change_at_once() => When::Now,
+        // (Its notices are given once, when the game begins.)
+        Row::Start(i) if extra::STARTS[i].key == "advisor" => When::Start(""),
         Row::Start(i) => ours::when(extra::STARTS[i].key).unwrap_or(When::Start("")),
         _ => When::Now,
     }
@@ -511,6 +535,7 @@ fn twice(s: &mut State, was: Option<(Row, bool)>, row: Row, gone: bool, does: im
 /// Enter on a row.
 fn confirm(s: &mut State, row: Row, was: Option<(Row, bool)>) {
     match row {
+        Row::Option(o) if generated::is_locked(s, o) => s.menu.note = Some(generated::why_locked().to_owned()),
         _ if locked(s, row) => s.menu.note = Some(tr("menu.badge.locked", "LOCKED").to_owned()),
         Row::Open(list) => open_list(s, list),
         Row::View => other_view(s),
@@ -644,19 +669,21 @@ pub(super) fn offers(s: &State, o: usize, index: usize) -> bool {
     offered(s, Row::Option(o), index)
 }
 
-/// This edition is for AMD's cards: NVIDIA's choices are not offered, and 3x and 4x with Leviak FG alone, which makes them.
+/// This edition is for AMD's cards: NVIDIA's choices are not offered. (Of generated pictures: [`generated::offers`].)
 fn offered(s: &State, row: Row, index: usize) -> bool {
     match row {
-        Row::Option(o) => menu::pick(index).is_none_or(|i| s.opts[o].def.choices.get(i).is_some_and(|c| c.text != "dlss" && (s.opts[o].def.key != "frame_generation" || c.value <= if by_leviak(s) { 3.0 } else { 1.0 }))),
+        Row::Option(o) => {
+            let pick = menu::pick(index);
+            pick.is_none_or(|i| s.opts[o].def.choices.get(i).is_some_and(|c| c.text != "dlss")) && generated::offers(s, o, pick)
+        }
         // (There is one way to trace here: the other word stays good in the file.)
-        Row::Start(i) => !(extra::STARTS[i].key == "ray_tracing" && extra::STARTS[i].values.get(index).is_some_and(|v| v.0 == "software")),
+        // (And the panel of F9 has two sizes: its "large" is its "medium".)
+        Row::Start(i) => {
+            let gone = [("ray_tracing", "software"), ("perf_overlay", "large")];
+            !extra::STARTS[i].values.get(index).is_some_and(|v| gone.contains(&(extra::STARTS[i].key, v.0))) && index < extra::offered(s, i)
+        }
         _ => true,
     }
-}
-
-/// Whether Leviak FG is the generator that is picked.
-fn by_leviak(s: &State) -> bool {
-    s.opts.iter().any(|o| o.def.key == "frame_generator" && o.wanted.and_then(|i| o.def.choices.get(i)).is_some_and(|c| c.text == "leviak"))
 }
 
 /// The next value that is offered, or the one before.
@@ -666,9 +693,14 @@ fn stepped(s: &State, row: Row, from: usize, forward: bool) -> usize {
     (1..=all).map(|n| (from + n * by) % all).find(|&i| offered(s, row, i)).unwrap_or(from)
 }
 
+/// Whether nothing can be chosen for option `o` now: a variable says it, or Leviak FG makes 3x or 4x and it is the row of who makes the 2x.
+pub(super) fn is_fixed(s: &State, o: usize) -> bool {
+    s.opts[o].env.is_some() || generated::is_locked(s, o)
+}
+
 fn locked(s: &State, row: Row) -> bool {
     match row {
-        Row::Option(o) => s.opts[o].env.is_some(),
+        Row::Option(o) => is_fixed(s, o),
         Row::Start(i) => extra::fixed(i),
         _ => false,
     }
@@ -1028,17 +1060,17 @@ pub(super) fn opened(s: &mut State) {
 mod schema;
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::panels::f1::{Opt, SETTINGS, file, menu::Menu};
 
     /// Which view it is, and whether these pages or those behind them are seen, is one thing for the whole program: tests that go by it take turns.
-    pub(in crate::panels::f1) fn turn() -> std::sync::MutexGuard<'static, ()> {
+    pub(crate) fn turn() -> std::sync::MutexGuard<'static, ()> {
         static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         ONE.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(super) fn state() -> State {
+    pub(in crate::panels::f1) fn state() -> State {
         let opts = SETTINGS.iter().map(|def| Opt { def, wanted: None, running: None, title: None, env: None, ready: true }).collect();
         State { path: std::env::temp_dir().join("no-such-settings.ini"), file: file::File::parse(""), opts, menu: Menu::default(), live: true }
     }
@@ -1112,8 +1144,177 @@ pub(super) mod tests {
         }
     }
 
+    /// The rows of the page with frame generation, by their keys.
+    fn row_of(s: &State, key: &str) -> Option<usize> {
+        on_page(s, 1).iter().position(|&row| key_of(s, row) == key)
+    }
+
+    /// Off, 2x, 3x and 4x are one row in both views; who makes the 2x is a row of the view with everything, and stands still at 3x and 4x. Chosen with the
+    /// keys as a player does, kept in the file, and there again after another start.
+    #[test]
+    fn frame_generation_is_one_row() {
+        let _turn = turn();
+        i18n::initialize(Some("en"));
+        let folder = std::env::temp_dir().join(format!("leviak-one-row-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("settings.ini");
+        let starts = |lines: &str| {
+            std::fs::write(&path, format!("[picture]\n{lines}")).unwrap();
+            let mut s = state();
+            s.path = path.clone();
+            crate::settings::load(path.clone());
+            super::super::renew(&mut s);
+            s.menu.open = true;
+            s.menu.leviak.page = 1;
+            s
+        };
+        // What the file says of the three, or `-`.
+        let kept = || {
+            let text = std::fs::read_to_string(&path).unwrap();
+            ["frame_generation", "frame_generator", "frame_generator_2x"].map(|key| text.lines().rev().find_map(|line| line.strip_prefix(&format!("{key} = "))).unwrap_or("-").to_owned()).join(" ")
+        };
+        let says = |s: &State, key: &str| {
+            let row = on_page(s, 1)[row_of(s, key).unwrap()];
+            (text_of(s, row, value_of(s, row)), locked(s, row))
+        };
+        // Enter, the arrows until it is there, Enter.
+        let choose = |s: &mut State, key: &str, words: &str| {
+            s.menu.leviak.cursor[1] = row_of(s, key).unwrap();
+            act_on(s, CONFIRM);
+            let row = on_page(s, 1)[s.menu.leviak.cursor[1]];
+            for _ in 0..9 {
+                if s.menu.edit.is_some_and(|at| text_of(s, row, at) == words) {
+                    break;
+                }
+                act_on(s, RIGHT);
+            }
+            assert_eq!(s.menu.edit.map(|at| text_of(s, row, at)).as_deref(), Some(words), "{key}");
+            act_on(s, CONFIRM);
+        };
+        let [n2, n3, n4] = ["2x \u{00B7} FSR", "3x \u{00B7} Leviak FG", "4x \u{00B7} Leviak FG"];
+        for wide in [false, true] {
+            choose_view(wide);
+            let s = starts("");
+            assert_eq!((row_of(&s, "frame_generation").is_some(), row_of(&s, "frame_generator").is_some()), (true, wide));
+            let row = on_page(&s, 1)[row_of(&s, "frame_generation").unwrap()];
+            let offers: Vec<_> = (0..values(&s, row)).filter(|&i| offered(&s, row, i)).map(|i| text_of(&s, row, i)).collect();
+            assert_eq!(offers, ["off", "2x \u{00B7} XeSS", n3, n4]);
+            assert!(says(&s, "frame_generation").0 == offers[1] && !changed(&s, row), "nothing chosen is 2x by XeSS");
+            // Whoever has nothing chosen, and 3.4.1's own first file: XeSS comes back.
+            for (first, by) in [("", "default"), ("frame_generation = 2x\nframe_generator = xess\n", "xess")] {
+                let mut s = starts(first);
+                choose(&mut s, "frame_generation", n4);
+                assert_eq!(kept(), format!("4x leviak {by}"));
+                choose(&mut s, "frame_generation", offers[1].as_str());
+                assert_eq!(kept(), format!("2x {by} none"));
+            }
+            // FSR for 2x, 4x and 3x by Leviak FG, a new start in between, and FSR again.
+            let mut s = starts("frame_generation = 2x\nframe_generator = fsr\n");
+            assert_eq!(says(&s, "frame_generation"), (n2.into(), false));
+            choose(&mut s, "frame_generation", n4);
+            assert_eq!((kept().as_str(), says(&s, "frame_generation")), ("4x leviak fsr", (n4.into(), false)));
+            choose(&mut s, "frame_generation", n3);
+            assert_eq!(kept(), "3x leviak fsr");
+            crate::settings::load(path.clone());
+            super::super::renew(&mut s);
+            assert_eq!(says(&s, "frame_generation").0, n3);
+            choose(&mut s, "frame_generation", n2);
+            assert_eq!(kept(), "2x fsr none");
+            choose(&mut s, "frame_generation", n4);
+            choose(&mut s, "frame_generation", "off");
+            assert_eq!((kept().as_str(), says(&s, "frame_generation").0.as_str()), ("off fsr none", "off"));
+        }
+        // (The view with everything.) At 4x the other row says who makes the 2x, why it stands still, and takes nothing.
+        let mut s = starts("frame_generation = 2x\nframe_generator = fsr\n");
+        assert_eq!(says(&s, "frame_generator"), ("FSR".into(), false));
+        choose(&mut s, "frame_generation", n4);
+        assert_eq!(says(&s, "frame_generator"), ("FSR".into(), true));
+        let at = row_of(&s, "frame_generator").unwrap();
+        s.menu.leviak.cursor[1] = at;
+        for press in [CONFIRM, CONFIRM] {
+            act_on(&mut s, press);
+            assert!(s.menu.edit.is_none() && s.menu.note.as_deref() == Some(generated::why_locked()));
+        }
+        let slot = at - s.menu.leviak.top[1];
+        click(&mut s, Hit::Row(slot, Spot::Next));
+        assert_eq!(kept(), "4x leviak fsr");
+        let row = on_page(&s, 1)[at];
+        assert!(matches!(badge(&s, row), Some(Badge::Locked(_))) && status_of(&s, row, 0) == generated::why_locked());
+        choose(&mut s, "frame_generation", n2);
+        choose(&mut s, "frame_generator", "XeSS");
+        assert_eq!((kept().as_str(), says(&s, "frame_generation").0.as_str()), ("2x xess none", "2x \u{00B7} XeSS"));
+        // Leviak FG by choice, as 3.4.1 had it: it stays, at 2x too.
+        for (first, then) in [("frame_generation = 3x\nframe_generator = leviak\n", "2x leviak -"), ("frame_generation = 4x\nframe_generator = leviak\n", "2x leviak -")] {
+            let mut s = starts(first);
+            assert_eq!((says(&s, "frame_generation").0.contains("x \u{00B7} Leviak FG"), says(&s, "frame_generator")), (true, ("Leviak FG".into(), true)));
+            choose(&mut s, "frame_generation", "2x \u{00B7} Leviak FG");
+            assert_eq!((kept().as_str(), says(&s, "frame_generator")), (then, ("Leviak FG".into(), false)));
+        }
+        // 3.4.1 made 2x of a 3x without Leviak FG, so 2x is what is shown; whoever chooses 3x now has it, with the same word in the file.
+        let mut s = starts("frame_generation = 3x\nframe_generator = fsr\n");
+        assert_eq!([says(&s, "frame_generation"), says(&s, "frame_generator")], [(n2.into(), false), ("FSR".into(), false)]);
+        assert_eq!(kept(), "3x fsr -", "a start writes nothing");
+        choose(&mut s, "frame_generation", n3);
+        assert_eq!(kept(), "3x leviak fsr");
+        // 3.4.1's own menu, used in between, knows no note: 2x by Leviak FG is what is made and shown then, and Enter on the same again leaves it so.
+        let mut s = starts("frame_generation = 2x\nframe_generator = leviak\nframe_generator_2x = fsr\n");
+        let by_leviak = "2x \u{00B7} Leviak FG";
+        assert_eq!([says(&s, "frame_generation"), says(&s, "frame_generator")], [(by_leviak.into(), false), ("Leviak FG".into(), false)]);
+        for (key, words) in [("frame_generation", by_leviak), ("frame_generator", "Leviak FG")] {
+            choose(&mut s, key, words);
+            assert_eq!((kept().as_str(), says(&s, "frame_generation").0.as_str()), ("2x leviak fsr", by_leviak), "{key}");
+        }
+        // "Reset all" from 4x leaves nothing of it behind, nor of the note.
+        let mut s = starts("frame_generation = 4x\nframe_generator = leviak\nframe_generator_2x = fsr\n");
+        let both: Vec<usize> = (0..s.opts.len()).filter(|&o| matches!(s.opts[o].def.key, "frame_generation" | "frame_generator")).collect();
+        for o in both {
+            menu::change(&mut s, o, None);
+        }
+        assert_eq!((kept().as_str(), says(&s, "frame_generation").0), ("default default none", "2x \u{00B7} XeSS".into()));
+        // More than anybody makes here.
+        let s = starts("frame_generation = 6x\nframe_generator = leviak\n");
+        assert_eq!([says(&s, "frame_generation").0, says(&s, "frame_generator").0], [n4, "Leviak FG"]);
+        // Where a variable has another make them, 3x and 4x are not offered: it goes first, and makes 2x.
+        let mut s = starts("");
+        let by = s.opts.iter().position(|o| o.def.key == "frame_generator").unwrap();
+        for (who, most) in [("fsr", 2), ("leviak", 4)] {
+            s.opts[by].env = Some((who.into(), 2.0));
+            let row = on_page(&s, 1)[row_of(&s, "frame_generation").unwrap()];
+            assert_eq!((0..values(&s, row)).filter(|&i| offered(&s, row, i)).count(), most, "{who}");
+        }
+        choose_view(false);
+        crate::settings::load(folder.join("none.ini"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The two rows have a name, a help and a reason of their own in every language, and the low latency beside them says why it rests.
+    #[test]
+    fn the_rows_of_frame_generation_are_said_in_every_language() {
+        use crate::render::low_latency::Stands as Low;
+        let _turn = turn();
+        choose_view(true);
+        let s = state();
+        let mut seen = std::collections::BTreeSet::new();
+        for (tag, _) in leviak_core::i18n::languages() {
+            i18n::in_language(tag, || {
+                let [times, by] = ["frame_generation", "frame_generator"].map(|key| on_page(&s, 1)[row_of(&s, key).unwrap()]);
+                let (label, help, why) = (label_of(&s, by), about_of(&s, by), generated::why_locked());
+                assert!(label.contains("2x") && label != label_of(&s, times), "{tag}: {label}");
+                assert!(["XeSS", "FSR", "Leviak FG"].iter().all(|name| help.contains(name)), "{tag}: {help}");
+                assert!(["2x", "3x", "4x", "Leviak FG"].iter().all(|word| why.contains(word)), "{tag}: {why}");
+                let help = about_of(&s, times).replace('\u{00D7}', "x");
+                assert!(["2x", "3x", "4x", "Leviak FG", "FSR", "XeSS"].iter().all(|word| help.contains(word)), "{tag}: {help}");
+                let low = [Low::Holds(3), Low::RestsForXess, Low::RestsForGenerated].map(super::super::of_latency);
+                assert!(low[0].contains('3') && low[1].contains("XeSS") && low[2].contains("Anti-Lag 2") && low[2].contains("LatencyFleX 2"), "{tag}: {low:?}");
+                assert!(seen.insert(label) && seen.insert(why.to_owned()), "{tag}: another language's words");
+            });
+        }
+        choose_view(false);
+    }
+
     #[test]
     fn capitals_are_calmed() {
+        assert_eq!([calm("GPU"), calm("FSR 4 INT8 MODEL")], ["GPU", "FSR 4 INT8 model"]);
         assert_eq!([calm("TIPO DE FRAME GEN"), calm("HDR (ACTIVA EL HDR DE WINDOWS)"), calm("Escalador")], ["Tipo de frame gen", "HDR (activa el HDR de windows)", "Escalador"]);
     }
 
@@ -1209,8 +1410,30 @@ pub(super) mod tests {
                     s.menu.leviak.list = list;
                     let rows = on_page(&s, page);
                     told.push_str(&format!("{}\t{}\t{:?}\t{}\n", if wide { "avanzada" } else { "sencilla" }, CATEGORIES[page][1], list, rows.len()));
+                    // (Two rows of one name side by side: a player cannot tell which is which.)
+                    for (tag, _) in leviak_core::i18n::languages() {
+                        i18n::in_language(tag, || {
+                            let mut names = std::collections::BTreeMap::new();
+                            for &row in rows.iter().filter(|row| !matches!(row, Row::Profile(_))) {
+                                if let Some(other) = names.insert(label_of(&s, row).to_lowercase(), key_of(&s, row)) {
+                                    wrong.push(format!("{} and {other} ({tag}): both are {:?}", key_of(&s, row), label_of(&s, row)));
+                                }
+                            }
+                        });
+                    }
                     for row in rows {
                         let key = key_of(&s, row);
+                        let [es, en] = ["es", "en"].map(|tag| i18n::in_language(tag, || label_of(&s, row)));
+                        told.push_str(&format!("\t{key}\t{es}\t{en}\t{:?}\n", when_of(&s, row)));
+                        // (What counts at once does not ask for another start. The shape of the picture does, on another screen.)
+                        let says = i18n::in_language("en", || about_of(&s, row)).to_lowercase();
+                        if !matches!(when_of(&s, row), When::Start(_)) && key != "monitor" && !matches!(row, Row::Deed(_)) && ["next start", "restart to"].iter().any(|w| says.contains(w)) {
+                            wrong.push(format!("{key}: it counts at once, and its text says {says:?}"));
+                        }
+                        // (The panel of F9 has two sizes, small and medium: no row speaks of another.)
+                        if page == PANEL && key != "panel_scale" && says.contains("large") {
+                            wrong.push(format!("{key}: there is no such size: {says:?}"));
+                        }
                         if wide && page != CONTROLS && !matches!(row, Row::View | Row::Deed(_)) && !seen.insert(key) {
                             wrong.push(format!("{key}: twice in the menu"));
                         }
@@ -1244,11 +1467,18 @@ pub(super) mod tests {
                             }
                         }
                         set(&mut s, row, before);
-                        told.push_str(&format!("\t{key}\t{}\n", offered.iter().map(|&i| text_of(&s, row, i)).collect::<Vec<_>>().join(" | ")));
+                        told.push_str(&format!("\t\t{}\n", offered.iter().map(|&i| text_of(&s, row, i)).collect::<Vec<_>>().join(" | ")));
                     }
                 }
                 s.menu.leviak.list = controls::List::Main;
             }
+        }
+        // (What Darner's menu has and this one does not show, and why.)
+        choose_view(true);
+        let shown: std::collections::BTreeSet<_> = told.lines().filter_map(|line| line.split('\t').nth(1)).filter(|key| !key.is_empty()).map(str::to_owned).collect();
+        for (i, start) in extra::STARTS.iter().enumerate().filter(|(_, o)| !shown.contains(o.key)) {
+            let why = ready::not_ready(&s, super::super::look::Item::Start(i)).unwrap_or(if super::super::advanced::waiting(i) { "waiting" } else { "it is in no list" });
+            told.push_str(&format!("no\t{}\t{}\t{why}\n", start.key, i18n::in_language("en", || extra::words(start.key, "label").to_owned())));
         }
         choose_view(false);
         let _ = std::fs::remove_dir_all(&folder);
@@ -1286,22 +1516,38 @@ pub(super) mod tests {
     #[ignore = "pictures for people, and a measurement"]
     fn pictures_of_the_menu() {
         let _turn = turn();
+        let file = std::env::temp_dir().join(format!("leviak-menu-pictures-{}.ini", std::process::id()));
+        std::fs::write(&file, "frame_generation = 4x\nframe_generator = leviak\nframe_generator_2x = fsr\n").unwrap();
+        crate::settings::load(file.clone());
+        std::fs::remove_file(&file).unwrap();
         let mut s = state();
         s.menu.open = true;
-        for (name, tag, wide, page, down, [w, h]) in [
+        let pages = [
             ("f10-es", "es", false, 0, 4, [2560, 1440]),
             ("f1-ru", "ru", true, 3, 11, [2560, 1440]),
             ("f1-de-controles", "de", true, CONTROLS, 2, [2560, 1440]),
             ("f10-zh", "zh-CN", false, 1, 1, [3440, 1440]),
             ("f1-tr", "tr", true, 4, 0, [1280, 720]),
             ("f10-4k", "es", false, 2, 3, [3840, 2160]),
+            ("f10-fg-es", "es", false, 1, 3, [2560, 1440]),
+            ("f10-fg-de", "de", false, 1, 3, [1920, 1080]),
+            ("f10-fg-2x-es", "es", false, 1, 3, [2560, 1440]),
+            ("f1-fg-es", "es", true, 1, 8, [2560, 1440]),
+            ("f1-fg-2x-es", "es", true, 1, 8, [2560, 1440]),
             ("f10-1080", "es", false, 0, 0, [1920, 1080]),
-        ] {
+        ];
+        // (And the row of frame generation in every language.)
+        let everywhere = leviak_core::i18n::languages().map(|(tag, _)| (format!("fg-{tag}"), tag, true, 1, 7, [1920, 1080]));
+        for (name, tag, wide, page, down, [w, h]) in pages.map(|(name, tag, wide, page, down, size)| (name.to_owned(), tag, wide, page, down, size)).into_iter().chain(everywhere) {
             choose_view(wide);
             i18n::in_language(tag, || {
                 opened(&mut s);
-                for (o, i) in [("display_mode", 1), ("upscaler", 1), ("vsync", 1)] {
+                for (o, i) in [("display_mode", 1), ("upscaler", 2), ("vsync", 1)] {
                     if let Some(o) = s.opts.iter().position(|x| x.def.key == o) { s.opts[o].wanted = Some(i); }
+                }
+                // (One who has FSR make the 2x.)
+                for (o, value) in if name.contains("2x") { [("frame_generation", "2x"), ("frame_generator", "fsr")] } else { [("frame_generation", "4x"), ("frame_generator", "leviak")] } {
+                    if let Some(o) = s.opts.iter_mut().find(|x| x.def.key == o) { o.wanted = o.def.choices.iter().position(|c| c.text == value); }
                 }
                 s.menu.leviak.page = page;
                 s.menu.leviak.cursor[page] = 0;

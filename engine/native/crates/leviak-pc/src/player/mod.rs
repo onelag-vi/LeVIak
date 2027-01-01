@@ -2,6 +2,7 @@
 //! begun anew. The menu's rows call these; each of them comes back at once or after some reading and writing, and none asks anybody anything: what
 //! could lose something says [`Done::AsksFirst`] until it is called with `sure`.
 pub mod logs;
+pub(crate) mod photos;
 pub mod profiles;
 pub mod save_share;
 pub mod zip;
@@ -134,6 +135,16 @@ fn has_a_save(data: &Path) -> bool {
 
 /// The logs and settings in a new zip in Darner's folder `logs`, with the player's name left out of paths.
 pub fn zip_logs() -> std::io::Result<PathBuf> {
+    with_report_sources(|logs, files, to| logs::collect(logs, files, to, &stamp_for_a_name(), save_share::dos_now()))
+}
+
+pub(crate) fn stamp_for_a_name() -> String {
+    save_share::stamp().replace(' ', "_")
+}
+
+type Named<'a> = [(&'a str, PathBuf)];
+
+pub(crate) fn with_report_sources<T>(take: impl FnOnce(&Named, &Named, &Path) -> std::io::Result<T>) -> std::io::Result<T> {
     let data = shared()?;
     let of = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let home = of("LEVIAK_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("leviak")));
@@ -147,7 +158,7 @@ pub fn zip_logs() -> std::io::Result<PathBuf> {
     files.extend(keys.iter().map(|(name, path)| (name.as_str(), path.clone())));
     files.extend(of("LEVIAK_LOG_FILE").filter(|own| logs.iter().all(|(_, folder)| own.parent() != Some(folder))).map(|own| ("this-run.log", own)));
     logs.retain(|(_, folder)| folder.is_dir());
-    logs::collect(&logs, &files, &to, &save_share::stamp().replace(' ', "_"), save_share::dos_now())
+    take(&logs, &files, &to)
 }
 
 // ---- The end, and anew -------------------------------------------------------------------------------------------------------------------

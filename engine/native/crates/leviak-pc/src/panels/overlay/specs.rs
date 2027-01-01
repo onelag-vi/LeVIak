@@ -19,7 +19,7 @@ struct Fixed {
 fn fixed() -> &'static Fixed {
     static FIXED: OnceLock<Fixed> = OnceLock::new();
     FIXED.get_or_init(|| Fixed {
-        processor: registry_text("ProcessorNameString").map_or("UNKNOWN".into(), |name| processor(&name)),
+        processor: registry_text("ProcessorNameString").map_or("unknown".into(), |name| processor(&name)),
         megahertz: registry_number("~MHz").unwrap_or(0),
         threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
         memory: firmware().and_then(|tables| sticks(tables.get(8..)?)),
@@ -30,20 +30,20 @@ fn fixed() -> &'static Fixed {
 pub(super) fn line() -> String {
     let fixed = fixed();
     let memory = fixed.memory.map_or(String::new(), |(fast, sticks)| format!(" ({sticks} sticks, {fast} MT/s)"));
-    format!("{}, {} threads, {} MHz{memory}", fixed.processor, fixed.threads, fixed.megahertz)
+    format!("{}, {} threads, {} MHz{memory}", fixed.processor.to_uppercase(), fixed.threads, fixed.megahertz)
 }
 
 /// A processor's name without the words that every one has.
 fn processor(name: &str) -> String {
-    let mut name = name.to_ascii_uppercase();
-    for word in ["(R)", "(TM)", " CPU", " PROCESSOR", " WITH RADEON GRAPHICS", " W/ RADEON GRAPHICS"] {
+    let mut name = name.to_owned();
+    for word in ["(R)", "(TM)", " CPU", " Processor", " with Radeon Graphics", " w/ Radeon Graphics"] {
         name = name.replace(word, "");
     }
     plain(name.split(" @ ").next().unwrap_or_default())
 }
 
 fn card(name: &str) -> String {
-    plain(&["NVIDIA ", "AMD ", "(R)", "(TM)"].iter().fold(name.to_ascii_uppercase(), |name, word| name.replace(word, "")))
+    plain(&["NVIDIA ", "AMD ", "(R)", "(TM)"].iter().fold(name.to_owned(), |name, word| name.replace(word, "")))
 }
 
 fn plain(name: &str) -> String {
@@ -106,32 +106,76 @@ fn sticks(tables: &[u8]) -> Option<(u32, u32)> {
     (n > 0).then_some((fast, n))
 }
 
+/// One of Windows' counters, with a question of its own: an answer is the average since the question before.
+struct Counter([usize; 2]);
+
+impl Counter {
+    fn of(path: &str) -> Option<Counter> {
+        let (mut query, mut counter) = (std::ptr::null_mut(), std::ptr::null_mut());
+        let path = ends(path);
+        // SAFETY: room for both, and a text with an end.
+        let good = unsafe {
+            PdhOpenQueryW(std::ptr::null(), 0, &mut query) == 0
+                && PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) == 0
+                && PdhCollectQueryData(query) == 0
+        };
+        good.then_some(Counter([query as usize, counter as usize]))
+    }
+
+    fn next(&self) -> Option<f64> {
+        let [query, counter] = self.0;
+        let mut value = PDH_FMT_COUNTERVALUE::default();
+        // SAFETY: the counter made above, which stays; one thread asks it.
+        unsafe {
+            let good = PdhCollectQueryData(query as _) == 0 && PdhGetFormattedCounterValue(counter as _, PDH_FMT_DOUBLE, std::ptr::null_mut(), &mut value) == 0;
+            (good && value.CStatus <= 1).then(|| value.Anonymous.doubleValue)
+        }
+    }
+}
+
+const PERFORMANCE: &str = r"\Processor Information(_Total)\% Processor Performance";
+
+/// Has the log say every half a minute how fast the processor goes: one that is held back by its power or its heat makes everything take longer, and no
+/// other line there tells that from a program with more to do.
+pub(super) fn for_the_log() {
+    let looks_on = || {
+        let usual = f64::from(fixed().megahertz) / 1000.0;
+        let Some(counter) = Counter::of(PERFORMANCE).filter(|_| usual > 0.0) else { return };
+        loop {
+            let looks: Vec<f64> = (0..6)
+                .filter_map(|_| {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    counter.next()
+                })
+                .collect();
+            if let Some(line) = speed(&looks, usual) {
+                tracing::info!("{line}");
+            }
+        }
+    };
+    let _ = std::thread::Builder::new().name("pc-clock-log".into()).spawn(looks_on);
+}
+
+/// The log's line of some looks, in percent of the `usual` clock (GHz).
+fn speed(looks: &[f64], usual: f64) -> Option<String> {
+    let least = looks.iter().copied().reduce(f64::min)?;
+    let mean = looks.iter().sum::<f64>() / looks.len() as f64;
+    let clock = |percent: f64| usual * percent / 100.0;
+    Some(format!("the processor itself: {:.2} GHz where it worked, {:.2} at the slowest ({usual:.2} stand on it)", clock(mean), clock(least)))
+}
+
 /// How fast the processor goes now, in percent of what stands on it. The first question only begins the counting, on a thread of its own: Windows takes
 /// its time to load its counters.
 fn performance() -> Option<f64> {
-    static COUNTER: OnceLock<Option<[usize; 2]>> = OnceLock::new();
+    static COUNTER: OnceLock<Option<Counter>> = OnceLock::new();
     static BEGUN: OnceLock<()> = OnceLock::new();
     BEGUN.get_or_init(|| {
         let begin = || {
-            let (mut query, mut counter) = (std::ptr::null_mut(), std::ptr::null_mut());
-            let path = ends(r"\Processor Information(_Total)\% Processor Performance");
-            // SAFETY: room for both, and a text with an end.
-            let good = unsafe {
-                PdhOpenQueryW(std::ptr::null(), 0, &mut query) == 0
-                    && PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) == 0
-                    && PdhCollectQueryData(query) == 0
-            };
-            let _ = COUNTER.set(good.then_some([query as usize, counter as usize]));
+            let _ = COUNTER.set(Counter::of(PERFORMANCE));
         };
         let _ = std::thread::Builder::new().name("pc-clock".into()).spawn(begin);
     });
-    let &[query, counter] = COUNTER.get()?.as_ref()?;
-    let mut value = PDH_FMT_COUNTERVALUE::default();
-    // SAFETY: the counter made above, which stays; only the panels' thread asks it.
-    unsafe {
-        let good = PdhCollectQueryData(query as _) == 0 && PdhGetFormattedCounterValue(counter as _, PDH_FMT_DOUBLE, std::ptr::null_mut(), &mut value) == 0;
-        (good && value.CStatus <= 1).then(|| value.Anonymous.doubleValue)
-    }
+    COUNTER.get()?.as_ref()?.next()
 }
 
 /// The panel's lines; `memory`: the PC's, in bytes.
@@ -139,15 +183,15 @@ pub(super) fn lines(memory: u64) -> Vec<String> {
     let (f, gigabytes) = (fixed(), |bytes: u64| bytes as f64 / f64::from(1 << 30));
     let clock = match (performance(), f64::from(f.megahertz) / 1000.0) {
         (_, 0.0) => String::new(),
-        (Some(percent), usual) => format!("{:.2} GHZ  ", usual * percent / 100.0),
-        (None, usual) => format!("BASE {usual:.2} GHZ  "),
+        (Some(percent), usual) => format!("{:.2} GHz  ", usual * percent / 100.0),
+        (None, usual) => format!("base {usual:.2} GHz  "),
     };
     let sticks = match f.memory {
-        Some((0, n)) => format!("  {n} STICKS"),
-        Some((fast, n)) => format!("  {fast} MT/S  {n} STICKS"),
+        Some((0, n)) => format!("  {n} sticks"),
+        Some((fast, n)) => format!("  {fast} MT/s  {n} sticks"),
         None => String::new(),
     };
-    let mut lines = vec![format!("CPU {}", f.processor), format!("CPU {clock}{} THREADS", f.threads), format!("RAM {:.0} GB{sticks}", gigabytes(memory))];
+    let mut lines = vec![format!("CPU {}", f.processor), format!("CPU {clock}{} threads", f.threads), format!("RAM {:.0} GB{sticks}", gigabytes(memory))];
     lines.extend(render::card_name().map(|name| format!("GPU {}  {:.0} GB", card(&name), gigabytes(render::card_memory()))));
     lines
 }
@@ -157,10 +201,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_log_says_how_fast_the_processor_goes() {
+        assert_eq!(speed(&[200.0, 100.0, 60.0], 2.0).unwrap(), "the processor itself: 2.40 GHz where it worked, 1.20 at the slowest (2.00 stand on it)");
+        assert_eq!(speed(&[], 2.0), None);
+        // This PC's own, after some work.
+        let counter = Counter::of(PERFORMANCE).expect("Windows' counter");
+        let began = std::time::Instant::now();
+        while began.elapsed().as_millis() < 1200 {
+            std::hint::spin_loop();
+        }
+        let percent = counter.next().expect("an answer");
+        assert!((5.0..1000.0).contains(&percent), "{percent}");
+    }
+
+    #[test]
     fn names_are_short() {
-        assert_eq!(processor("AMD Ryzen 7 7800X3D 8-Core Processor           "), "AMD RYZEN 7 7800X3D 8-CORE");
-        assert_eq!(processor("Intel(R) Core(TM) i9-14900K CPU @ 3.20GHz"), "INTEL CORE I9-14900K");
-        assert_eq!(card("NVIDIA GeForce RTX 5090 [x]"), "GEFORCE RTX 5090 X");
+        assert_eq!(processor("AMD Ryzen 7 7800X3D 8-Core Processor           "), "AMD Ryzen 7 7800X3D 8-Core");
+        assert_eq!(processor("Intel(R) Core(TM) i9-14900K CPU @ 3.20GHz"), "Intel Core i9-14900K");
+        assert_eq!(card("NVIDIA GeForce RTX 5090 [x]"), "GeForce RTX 5090 x");
     }
 
     #[test]

@@ -2,7 +2,8 @@
 //! mirrors ([`water`]). After PengVIn's `external/{fog,water}` (GPL-3.0-or-later).
 //!
 //! The engine's own step runs as ever and ours goes over what it wrote. Where something is not as it has to be, its picture stays, and the log
-//! says once why. Both are off until the player asks (F1, `crate::rows`), and count from the next frame on.
+//! says once why. Fog and smoke is on by default (`LEVIAK_FOG_FILTER=0`, or F1, turns it off); what water mirrors is off until the player asks
+//! (F1, `crate::rows`). Both count from the next frame on.
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard};
 
@@ -12,9 +13,10 @@ use super::rr;
 use super::textures::Tex;
 
 mod fog;
+pub(crate) mod paths;
 mod water;
 
-static FOG: AtomicBool = AtomicBool::new(false);
+static FOG: AtomicBool = AtomicBool::new(true);
 static WATER: AtomicBool = AtomicBool::new(false);
 
 /// The player wants the pattern in fog and smoke evened out, or not.
@@ -52,7 +54,8 @@ impl Recorder {
     pub(super) unsafe fn smooth(&mut self, pipe: Pipe) {
         static SAID: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
         let [fog, water] = [&FOG, &WATER].map(|on| on.load(Relaxed));
-        if !(fog || water) {
+        let traced = paths::wanted();
+        if !(fog || water || traced) {
             return;
         }
         let Some(hash) = self.hashes()[0] else { return };
@@ -63,6 +66,8 @@ impl Recorder {
             } else if water && water::after(hash) && !rr::makes() {
                 // (Ray Reconstruction wants the rays as they are, and does this itself.)
                 said(&SAID[1], "what water mirrors", self.gather_water(pipe));
+            } else if traced {
+                self.paths(pipe, hash);
             }
         }
     }

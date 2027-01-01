@@ -24,7 +24,14 @@ const TURNS: u32 = 16;
 const SEEN_TURNS: u32 = 4;
 const AWAY_TURNS: u32 = 8;
 const ROWS: usize = 1024;
+const MOST_OWED: f32 = 1.0;
 const VEHICLE: u32 = 2;
+
+// The places a scene asks the level of detail to be measured from: capacity, count, pointer.
+const PLACES: usize = 0x4cc;
+const PLACE_SIZE: usize = 0x20;
+const DETAIL_VIEWS: usize = 0xab5_6fa4;
+const DETAIL_TABLE: u32 = 256;
 
 const POSE: usize = 0;
 const WHEELS: usize = 1;
@@ -52,8 +59,20 @@ struct Row {
     bare: AtomicBool,
     away: AtomicBool,
     views: AtomicU8,
-    thought: AtomicU32,
+    owed: AtomicU32,
     place: AtomicU64,
+}
+
+impl Row {
+    /// Another vehicle in the same place: nothing of the last one may be seen under its number.
+    fn renew(&self, id: u32, driven: bool) {
+        self.still.store(0, Ordering::Release);
+        self.away.store(false, Ordering::Release);
+        self.posed.store(true, Ordering::Relaxed);
+        self.bare.store(!driven, Ordering::Relaxed);
+        self.owed.store(0, Ordering::Relaxed);
+        self.vehicle.store(id, Ordering::Release);
+    }
 }
 
 static ROW: [Row; ROWS] = [const {
@@ -65,13 +84,15 @@ static ROW: [Row; ROWS] = [const {
         bare: AtomicBool::new(false),
         away: AtomicBool::new(false),
         views: AtomicU8::new(0),
-        thought: AtomicU32::new(0),
+        owed: AtomicU32::new(0),
         place: AtomicU64::new(0),
     }
 }; ROWS];
 static FRAME: AtomicU32 = AtomicU32::new(0);
 static FRESH: AtomicU32 = AtomicU32::new(0);
 static LAST: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+/// How often a list was longer than the title's table can take.
+static CUT: AtomicU32 = AtomicU32::new(0);
 static REAL: [AtomicUsize; KINDS] = [const { AtomicUsize::new(0) }; KINDS];
 
 type Pass = unsafe extern "win64" fn();
@@ -201,11 +222,7 @@ impl Scene {
                 if row.vehicle.load(Ordering::Relaxed) != id
                     || row.bare.load(Ordering::Relaxed) == driven
                 {
-                    row.still.store(0, Ordering::Release);
-                    row.posed.store(true, Ordering::Relaxed);
-                    row.bare.store(!driven, Ordering::Relaxed);
-                    row.thought.store(frame, Ordering::Relaxed);
-                    row.vehicle.store(id, Ordering::Release);
+                    row.renew(id, driven);
                 }
                 let place = fingerprint(entity);
                 let moved = put(row.place.load(Ordering::Relaxed), place, |place| {
@@ -303,6 +320,52 @@ unsafe fn stirred(entity: *mut u8) -> bool {
     }
 }
 
+/// Places whose distances fit in the table the title keeps on its stack, which it fills unchecked
+/// (`+0x51ecde0`): at the entity itself and at each place one distance to the camera, then one to
+/// every view, or one to a single other point where there are no views.
+fn most_places(views: u32) -> u32 {
+    (DETAIL_TABLE / views.max(1).saturating_add(1)).saturating_sub(1)
+}
+
+/// The views there are now, each measured from every place.
+unsafe fn views() -> u32 {
+    TITLE.get().map_or(0, |title| unsafe {
+        ((title.base + DETAIL_VIEWS) as *const u32).read_volatile()
+    })
+}
+
+/// Keeps the newest places when there are more than fit.
+unsafe fn bound_places(component: *mut u8, views: u32) {
+    unsafe {
+        let count: u32 = read(component, PLACES);
+        let most = most_places(views);
+        if count <= most {
+            return;
+        }
+        let first: *mut u8 = read(component, PLACES + 4);
+        let newest = first.add((count - most) as usize * PLACE_SIZE);
+        ptr::copy(newest, first, most as usize * PLACE_SIZE);
+        component.add(PLACES).cast::<u32>().write_unaligned(most);
+        let times = CUT.fetch_add(1, Ordering::Relaxed) + 1;
+        if times.is_power_of_two() {
+            tracing::warn!(
+                "fast simulation: {count} places to measure a vehicle's detail from with {views} \
+                 views are more than the title's table holds, the newest {most} are kept \
+                 ({times} times so far)"
+            );
+        }
+    }
+}
+
+unsafe fn real<const KIND: usize>(component: *mut u8) -> usize {
+    unsafe {
+        if KIND == DETAIL {
+            bound_places(component, views());
+        }
+        std::mem::transmute::<usize, Tick>(REAL[KIND].load(Ordering::Acquire))(component)
+    }
+}
+
 unsafe fn spared<const KIND: usize>(component: *mut u8) -> bool {
     unsafe {
         let Some((row, entity, id)) = row(component) else {
@@ -325,7 +388,12 @@ unsafe fn spared<const KIND: usize>(component: *mut u8) -> bool {
                 !row.posed.load(Ordering::Acquire)
                     && (drifts(row, id) || waits(row, id, SEEN_TURNS))
             }
-            DETAIL => drifts(row, id) || waits(row, id, SEEN_TURNS),
+            // Only the title's own pass empties the list, and scenes add to it every frame, also
+            // while the frame counted here stands still (the pause menu).
+            DETAIL => {
+                read::<u32>(component, PLACES) == 0
+                    && (drifts(row, id) || waits(row, id, SEEN_TURNS))
+            }
             OUTLINE => drifts(row, id) || waits(row, id, TURNS),
             SHOWN => waits(row, id, SEEN_TURNS),
             _ => waits(row, id, TURNS),
@@ -338,7 +406,7 @@ unsafe extern "win64" fn tick<const KIND: usize>(component: *mut u8) -> usize {
         if spared::<KIND>(component) {
             return 1;
         }
-        std::mem::transmute::<usize, Tick>(REAL[KIND].load(Ordering::Acquire))(component)
+        real::<KIND>(component)
     }
 }
 
@@ -348,7 +416,7 @@ unsafe extern "win64" fn straight<const KIND: usize>(component: *mut u8) -> usiz
             row.still.store(0, Ordering::Release);
             row.posed.store(true, Ordering::Release);
         }
-        std::mem::transmute::<usize, Tick>(REAL[KIND].load(Ordering::Acquire))(component)
+        real::<KIND>(component)
     }
 }
 
@@ -358,12 +426,15 @@ unsafe extern "win64" fn think(component: *mut u8, step: f32) -> usize {
         let Some((row, _, id)) = row(component) else {
             return real(component, step);
         };
+        // The steps it did not get, added up: they differ, and the title skips frames of its own.
+        let owed = f32::from_bits(row.owed.load(Ordering::Relaxed));
         if waits(row, id, TURNS) {
+            let owed = (owed + step).min(MOST_OWED);
+            row.owed.store(owed.to_bits(), Ordering::Relaxed);
             return 1;
         }
-        let frame = FRAME.load(Ordering::Relaxed);
-        let passed = frame.wrapping_sub(row.thought.swap(frame, Ordering::Relaxed));
-        real(component, step * passed.clamp(1, TURNS) as f32)
+        row.owed.store(0, Ordering::Relaxed);
+        real(component, step + owed)
     }
 }
 
@@ -556,4 +627,198 @@ pub(super) unsafe fn prepare(base: usize, plan: &mut Plan) -> Result<(), String>
             .push(call(base, "parked_vehicles_direct", at, start, with));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Mutex, MutexGuard};
+
+    static ALONE: Mutex<()> = Mutex::new(());
+    static STEPS: Mutex<Vec<f32>> = Mutex::new(Vec::new());
+    static COUNTS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+    #[repr(C, align(16))]
+    struct Bytes<const N: usize>([u8; N]);
+
+    /// A vehicle at rest that is a multiple of no turn, with the component that points to it.
+    struct Parked {
+        entity: Box<Bytes<0x100>>,
+        component: Box<Bytes<0x600>>,
+        id: u32,
+        _alone: MutexGuard<'static, ()>,
+    }
+
+    impl Parked {
+        fn new(slot: u32) -> Self {
+            let alone = ALONE.lock().unwrap_or_else(|held| held.into_inner());
+            let id = 5 << 22 | VEHICLE << 17 | slot;
+            let mut entity = Box::new(Bytes([0; 0x100]));
+            entity.0[0x9c..0xa0].copy_from_slice(&id.to_ne_bytes());
+            let mut component = Box::new(Bytes([0; 0x600]));
+            let at = entity.0.as_ptr().expose_provenance();
+            component.0[8..16].copy_from_slice(&at.to_ne_bytes());
+            let row = row_of(id).unwrap();
+            row.still.store(SETTLED, Ordering::Relaxed);
+            row.away.store(false, Ordering::Relaxed);
+            row.vehicle.store(id, Ordering::Release);
+            FRESH.store(0, Ordering::Relaxed);
+            let parked = Self {
+                entity,
+                component,
+                id,
+                _alone: alone,
+            };
+            parked.frame(1);
+            parked
+        }
+
+        /// Frames counted from one in which every turn of this vehicle comes up.
+        fn frame(&self, past: u32) {
+            let whole = 1024 - self.id % 1024;
+            FRAME.store(whole + past, Ordering::Release);
+        }
+
+        fn at(&mut self) -> *mut u8 {
+            assert_eq!(self.entity.0[0x9c..0xa0], self.id.to_ne_bytes());
+            self.component.0.as_mut_ptr()
+        }
+
+        fn list(&mut self, count: u32) {
+            self.component.0[0x4cc..0x4d0].copy_from_slice(&count.to_ne_bytes());
+        }
+    }
+
+    unsafe extern "win64" fn counts(component: *mut u8) -> usize {
+        let count = unsafe { read(component, 0x4cc) };
+        COUNTS.lock().unwrap().push(count);
+        1
+    }
+
+    unsafe extern "win64" fn steps(_: *mut u8, step: f32) -> usize {
+        STEPS.lock().unwrap().push(step);
+        1
+    }
+
+    #[test]
+    fn detail_runs_while_its_list_holds_anything() {
+        let mut parked = Parked::new(700);
+        // SAFETY: the component and the entity are local and large enough for every read.
+        unsafe {
+            assert!(spared::<DETAIL>(parked.at()));
+            parked.list(1);
+            // The frame does not move, as in the pause menu.
+            assert!(!spared::<DETAIL>(parked.at()));
+            row_of(parked.id).unwrap().still.store(0, Ordering::Relaxed);
+            row_of(parked.id)
+                .unwrap()
+                .away
+                .store(true, Ordering::Relaxed);
+            assert!(!spared::<DETAIL>(parked.at()));
+            parked.list(0);
+            assert!(spared::<DETAIL>(parked.at()));
+        }
+    }
+
+    /// The distances the title writes into its table for a list as long as this, one after the
+    /// other as `+0x51ecde0` does for the entity itself and then for each place.
+    fn distances(views: u32, places: u32) -> usize {
+        let mut table = Vec::new();
+        for place in 0..=places {
+            // To the camera, always (`+0x51ece50`).
+            table.push((place, 0));
+            if views == 0 {
+                // To one more point, if there is one (`+0x51ed05f`).
+                table.push((place, 1));
+            }
+            // To every view (`+0x51ecf79`).
+            for view in 0..views {
+                table.push((place, 1 + view));
+            }
+        }
+        table.len()
+    }
+
+    #[test]
+    fn detail_never_gets_more_places_than_fit_in_its_table() {
+        let mut parked = Parked::new(701);
+        let mut places: Vec<[u32; 8]> = (0..585).map(|i| [i; 8]).collect();
+        parked.component.0[0x4d0..0x4d8]
+            .copy_from_slice(&places.as_mut_ptr().expose_provenance().to_ne_bytes());
+        parked.list(585);
+        REAL[DETAIL].store(counts as *const () as usize, Ordering::Release);
+        parked.frame(0);
+        // SAFETY: as above, and the list has as many places as it says.
+        unsafe {
+            tick::<DETAIL>(parked.at());
+            assert_eq!(read::<u32>(parked.at(), 0x4cc), most_places(0));
+            straight::<DETAIL>(parked.at());
+        }
+        for &count in COUNTS.lock().unwrap().iter() {
+            assert!(count != 0 && distances(0, count) <= 256, "{count}");
+        }
+        let mut kept = Vec::new();
+        for views in 0..=255 {
+            places = (0..585).map(|i| [i; 8]).collect();
+            parked.component.0[0x4d0..0x4d8]
+                .copy_from_slice(&places.as_mut_ptr().expose_provenance().to_ne_bytes());
+            parked.list(585);
+            let cut = CUT.load(Ordering::Relaxed);
+            // SAFETY: as above.
+            let count = unsafe {
+                bound_places(parked.at(), views);
+                read::<u32>(parked.at(), 0x4cc)
+            };
+            let written = distances(views, count);
+            assert!(written <= 256, "{views} views: {written} distances");
+            for (i, place) in places[..count as usize].iter().enumerate() {
+                assert_eq!(place[0], 585 - count + i as u32);
+            }
+            kept.push(count);
+            assert_eq!(CUT.load(Ordering::Relaxed), cut + 1);
+            // What fits is left as it is.
+            unsafe { bound_places(parked.at(), views) };
+            assert_eq!(unsafe { read::<u32>(parked.at(), 0x4cc) }, count);
+            assert_eq!(CUT.load(Ordering::Relaxed), cut + 1);
+        }
+        assert_eq!(kept[..6], [127, 127, 84, 63, 50, 41]);
+        // No more is left out than has to be.
+        for (views, count) in (0..).zip(kept) {
+            assert!(distances(views, count + 1) > 256, "{views} views");
+        }
+    }
+
+    #[test]
+    fn a_vehicle_in_a_used_place_starts_without_the_state_of_the_last_one() {
+        let parked = Parked::new(703);
+        let row = row_of(parked.id).unwrap();
+        row.away.store(true, Ordering::Relaxed);
+        assert!(drifts(row, parked.id));
+        row.renew(parked.id + (1 << 22), true);
+        assert!(!drifts(row, parked.id + (1 << 22)));
+        assert!(!waits(row, parked.id + (1 << 22), TURNS));
+    }
+
+    #[test]
+    fn a_parked_mind_is_given_the_time_it_waited_and_no_other() {
+        let mut parked = Parked::new(702);
+        REAL[MIND].store(steps as *const () as usize, Ordering::Release);
+        // SAFETY: as above, the pretended function only notes the step.
+        unsafe {
+            for past in 1..TURNS {
+                parked.frame(past);
+                think(parked.at(), 0.01);
+            }
+            parked.frame(TURNS);
+            think(parked.at(), 0.1);
+            // The title itself left it alone for some frames: that time is not owed.
+            parked.frame(TURNS + 10);
+            row_of(parked.id).unwrap().still.store(0, Ordering::Relaxed);
+            think(parked.at(), 0.01);
+        }
+        let steps = STEPS.lock().unwrap();
+        assert_eq!(steps.len(), 2);
+        assert!((steps[0] - 0.25).abs() < 1e-5, "{}", steps[0]);
+        assert!((steps[1] - 0.01).abs() < 1e-5, "{}", steps[1]);
+    }
 }

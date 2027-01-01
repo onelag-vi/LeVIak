@@ -1,4 +1,4 @@
-//! The Photos page: the photos photo mode saved and the ones the title's phone camera took, newest first, and
+//! The Photos page: the photos photo mode and the screenshot key saved and the ones the title's phone camera took, newest first, and
 //! one of them shown large.
 
 use super::{App, Page, open, post, s, short, view};
@@ -28,13 +28,38 @@ pub(super) struct Photos {
     pending: Option<PathBuf>,
 }
 
-/// When a photo mode file's name says it was taken, as `2026-12-12 16:38:11`, and which of that second's photos
-/// it is. The file's own time changes when it is copied. `None` for any file photo mode did not name.
+/// When a photo of the photos folder was taken, as `2026-12-12 16:38:11`, and which of that second's photos it is.
+/// Its name says it; the player may choose other names in the engine's menu, and then the file's own time does,
+/// which changes when it is copied. `None` for anything but a PNG: the title's phone photos have no ending.
 fn taken(path: &Path) -> Option<(String, u32)> {
     if path.extension()? != "png" {
         return None;
     }
-    let mut parts = path.file_stem()?.to_str()?.strip_prefix("photo-")?.split('-');
+    let stem = path.file_stem()?.to_str()?;
+    mode_name(stem).or_else(|| key_name(stem)).or_else(|| {
+        let written = path.metadata().ok()?.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+        Some((crate::run::clock::journal(libc::time_t::try_from(written.as_secs()).ok()?), 1))
+    })
+}
+
+/// The screenshot key's names: `LeVIak_2026-12-30_19-05-42`, with `_1` after it for the second one of that second.
+fn key_name(stem: &str) -> Option<(String, u32)> {
+    let mut parts = stem.strip_prefix(leviak_gui::brand::NAME)?.strip_prefix('_')?.split('_');
+    let (date, time) = (parts.next()?, parts.next()?);
+    let shape = |part: &str, lengths: [usize; 3]| {
+        let numbers: Vec<_> = part.split('-').collect();
+        numbers.len() == 3 && numbers.iter().zip(lengths).all(|(n, length)| n.len() == length && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    if !shape(date, [4, 2, 2]) || !shape(time, [2, 2, 2]) {
+        return None;
+    }
+    let nth = parts.next().map_or(Some(1), |nth| nth.parse::<u32>().ok()?.checked_add(1))?;
+    parts.next().is_none().then(|| (format!("{date} {}", time.replace('-', ":")), nth))
+}
+
+/// Photo mode's names: `photo-20261212-163811`, with `-2` after it for the second one of that second.
+fn mode_name(stem: &str) -> Option<(String, u32)> {
+    let mut parts = stem.strip_prefix("photo-")?.split('-');
     let (date, time) = (parts.next()?, parts.next()?);
     let digits = |part: &str, length| part.len() == length && part.bytes().all(|byte| byte.is_ascii_digit());
     if !digits(date, 8) || !digits(time, 6) {
@@ -106,7 +131,7 @@ fn files(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
         .map(|entry| entry.path())
 }
 
-/// The photos photo mode saved in `folder` and the phone photos under `saves`, newest first, each with when it
+/// The photos the engine saved in `folder` and the phone photos under `saves`, newest first, each with when it
 /// was taken.
 fn list(folder: &Path, saves: &Path) -> Vec<(PathBuf, String)> {
     let mut found: Vec<_> = files(folder)
@@ -435,17 +460,20 @@ mod tests {
             "photo-20261212-163811-10.png",
             "photo-20261213-000000.png",
             "photo-20251231-235959.png",
-            // Not photo mode's names.
+            // The screenshot key's.
+            "LeVIak_2026-12-12_16-38-12.png",
+            "LeVIak_2026-12-12_16-38-12_1.png",
+            // Not photos.
             "photo-20261212-163811.jpg",
-            "photo-20261212-163811-2-3.png",
-            "photo-20261212-1638.png",
-            "photo-2026121x-163811.png",
-            "photo-20261212-163811-b.png",
-            "shot-20261212-163811.png",
             "notes.txt",
         ];
         for name in names {
             std::fs::write(folder.path().join(name), "").unwrap();
+        }
+        // Names of the player's own: the file's time counts.
+        for (name, year) in [("minha foto 0001.png", 58), ("LeVIak_2026-12-12_1638.png", 59)] {
+            let file = std::fs::File::create(folder.path().join(name)).unwrap();
+            file.set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(year * 31_557_600)).unwrap();
         }
 
         let found = list(folder.path(), saves.path());
@@ -454,7 +482,11 @@ mod tests {
         assert_eq!(
             listed,
             [
+                "LeVIak_2026-12-12_1638.png",
+                "minha foto 0001.png",
                 "photo-20261213-000000.png",
+                "LeVIak_2026-12-12_16-38-12_1.png",
+                "LeVIak_2026-12-12_16-38-12.png",
                 "photo-20261212-163811-10.png",
                 "photo-20261212-163811-2.png",
                 "photo-20261212-163811.png",
@@ -462,7 +494,8 @@ mod tests {
                 "photo-20251231-235959.png",
             ]
         );
-        assert_eq!(found[3].1, "2026-12-12 16:38:11");
+        assert_eq!(found[4].1, "2026-12-12 16:38:12");
+        assert_eq!(found[7].1, "2026-12-12 16:38:11");
     }
 
     #[test]

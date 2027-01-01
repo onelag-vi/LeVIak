@@ -101,6 +101,15 @@ fn op(kind: D3D12_AUTO_BREADCRUMB_OP) -> &'static str {
     }
 }
 
+/// A mark in a list whose commands have no names of ours, if the record is kept: [`other`] says how many were passed.
+pub(super) fn step(list: &ID3D12GraphicsCommandList7) {
+    if on() {
+        const TEXT: [u16; 2] = [b'.' as u16, 0];
+        // SAFETY: a list that is being recorded; the text is copied.
+        unsafe { list.SetMarker(0, Some(TEXT.as_ptr().cast()), 4) };
+    }
+}
+
 /// The numbers of the indirect draws and dispatches of the last frames.
 struct Sizes {
     at: *mut [u32; WORDS],
@@ -167,16 +176,22 @@ impl Sizes {
     }
 }
 
+/// Those of the markers' commands, and those [`super::groups`] asks for: a crowded frame's draws would come round to the places of the others before they are read.
+static SIZED: [OnceLock<Option<Sizes>>; 2] = [const { OnceLock::new() }; 2];
+
 fn sizes(list: Option<&ID3D12GraphicsCommandList7>) -> Option<&'static Sizes> {
-    static ALL: OnceLock<Option<Sizes>> = OnceLock::new();
-    let Some(list) = list else { return ALL.get()?.as_ref() };
+    sizes_in(&SIZED[0], list)
+}
+
+fn sizes_in(all: &'static OnceLock<Option<Sizes>>, list: Option<&ID3D12GraphicsCommandList7>) -> Option<&'static Sizes> {
+    let Some(list) = list else { return all.get()?.as_ref() };
     let new = || {
         let mut device: Option<ID3D12Device> = None;
         // SAFETY: a plain query.
         unsafe { list.GetDevice(&mut device) }.ok()?;
         Sizes::new(&device?).inspect_err(|why| tracing::warn!("PC renderer: the sizes of the card's draws are not kept: {why}")).ok()
     };
-    ALL.get_or_init(new).as_ref()
+    all.get_or_init(new).as_ref()
 }
 
 /// The command of the last marker takes its numbers from the card's memory, there.
@@ -188,6 +203,22 @@ pub(super) unsafe fn sized(open: &mut Open, kind: usize, from: &ID3D12Resource, 
         // SAFETY: the caller's.
         crumb.size = Some((unsafe { sizes.take(&open.list, kind, from, offset) }, kind));
     }
+}
+
+/// The three numbers of a dispatch at `offset` of `from` are written down by the card, whether or not anything else is kept: where ([`super::groups`]).
+///
+/// # Safety
+/// As [`Sizes::take`].
+pub(super) unsafe fn note_groups(list: &ID3D12GraphicsCommandList7, from: &ID3D12Resource, offset: u64) -> Option<u32> {
+    // SAFETY: the caller's. (2: a dispatch.)
+    sizes_in(&SIZED[1], Some(list)).map(|sizes| unsafe { sizes.take(list, 2, from, offset) })
+}
+
+/// What the card wrote there. `None`: nothing so far.
+pub(super) fn noted_groups(n: u32) -> Option<[u32; 3]> {
+    // SAFETY: a place inside our memory.
+    let [x, y, z, ..] = unsafe { sizes_in(&SIZED[1], None)?.at.add(n as usize).read_volatile() };
+    (x != UNWRITTEN).then_some([x, y, z])
 }
 
 impl Crumb {
@@ -212,6 +243,11 @@ static GONE: AtomicBool = AtomicBool::new(false);
 /// Before the first list of a device that is gone is given back.
 pub(super) fn stops() {
     GONE.store(true, Relaxed);
+}
+
+/// The card is gone, and nothing it is asked for comes any more.
+pub(super) fn is_gone() -> bool {
+    GONE.load(Relaxed)
 }
 
 fn keep(list: usize, crumbs: Vec<Crumb>) {
@@ -241,11 +277,12 @@ pub(crate) fn told(device: &ID3D12Device) -> String {
     let Err(why) = (unsafe { device.GetDeviceRemovedReason() }) else { return known(device) };
     SAID.get_or_init(|| {
         crate::settings::watch_next_start();
+        super::groups::lost();
         let known = known(device);
         let options = to_blame(&known);
         if !options.is_empty() {
             BLAMED.store(true, Relaxed);
-            crate::settings::off_after_loss(options);
+            crate::settings::off_after_loss(options, true);
         }
         format!("; the card's device is gone: {why}{known}")
     })
@@ -287,6 +324,11 @@ fn known(device: &ID3D12Device) -> String {
 
 const COULD_NOT_READ: &str = "; it could not read ";
 
+/// An address as the device gives it. Intel's begin above bit 47, which is repeated above there, and the one its card could not read comes without that.
+fn whole(at: u64) -> u64 {
+    if at >> 47 == 1 { at | 0xffff << 48 } else { at }
+}
+
 /// The address the card could not read, what is there now, and what was there and went lately.
 fn fault(device: &ID3D12Device) -> String {
     let Ok(kept) = device.cast::<ID3D12DeviceRemovedExtendedData>() else { return "; the runtime keeps nothing".into() };
@@ -298,7 +340,7 @@ fn fault(device: &ID3D12Device) -> String {
             Err(e) => return format!("; nothing of an address it could not read ({e})"),
         };
         let mut text = format!("{COULD_NOT_READ}{:#x}", found.PageFaultVA);
-        if let Some(what) = WHERE.get().and_then(|says| says(found.PageFaultVA)) {
+        if let Some(what) = WHERE.get().and_then(|says| says(found.PageFaultVA).or_else(|| says(whole(found.PageFaultVA)))) {
             let _ = write!(text, ": {what}");
         }
         for (what, mut node) in [("there now", found.pHeadExistingAllocationNode), ("gone lately", found.pHeadRecentFreedAllocationNode)] {
@@ -363,7 +405,12 @@ fn other(list: &str, queue: &str, history: &[D3D12_AUTO_BREADCRUMB_OP], done: us
     let called = |name: &str| if name.is_empty() { "without a name".to_owned() } else { format!("\"{name}\"") };
     let (from, to) = (done.saturating_sub(4), (done + 4).min(history.len()));
     let around: Vec<_> = (from..to).map(|i| format!("{}{}", history[i].0, if i == done { " HERE" } else { "" })).collect();
-    format!("another list ({}, on the queue {}) stopped at command {done} of {}; the ops there: {}", called(list), called(queue), history.len(), around.join(", "))
+    let marks = |of: &[D3D12_AUTO_BREADCRUMB_OP]| of.iter().filter(|op| **op == D3D12_AUTO_BREADCRUMB_OP_SETMARKER).count();
+    let marks = match marks(history) {
+        0 => String::new(),
+        all => format!(", behind mark {} of {all}", marks(&history[..done.min(history.len())])),
+    };
+    format!("another list ({}, on the queue {}) stopped at command {done} of {}{marks}; the ops there: {}", called(list), called(queue), history.len(), around.join(", "))
 }
 
 /// The work between the barriers around command `done`, which may all have been under way: nothing there waits for another.
@@ -386,6 +433,14 @@ fn at(history: &[D3D12_AUTO_BREADCRUMB_OP], names: &[String], done: usize) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_without_its_upper_bits_is_made_whole() {
+        assert_eq!(super::whole(0xb803_06e2_5000), 0xffff_b803_06e2_5000);
+        for as_it_is in [0, 0x12_3456_7890, 0x7fff_ffff_ffff, 0xffff_8004_0403_0000] {
+            assert_eq!(super::whole(as_it_is), as_it_is);
+        }
+    }
 
     #[test]
     fn the_record_is_on_when_asked_for_and_after_a_loss() {
@@ -464,6 +519,10 @@ mod tests {
         let says = other("theirs", "", &[B, D, B], 1);
         assert!(says.contains("(\"theirs\", on the queue without a name) stopped at command 1 of 3"), "{says}");
         assert!(says.ends_with(&format!("{}, {} HERE, {}", B.0, D.0, B.0)), "{says}");
+        assert!(!says.contains("mark"), "{says}");
+        const M: D3D12_AUTO_BREADCRUMB_OP = D3D12_AUTO_BREADCRUMB_OP_SETMARKER;
+        let says = other("the present's list", "", &[M, B, D, B, M, B, D, B, M], 3);
+        assert!(says.contains("stopped at command 3 of 9, behind mark 1 of 3;"), "{says}");
     }
 
     #[test]

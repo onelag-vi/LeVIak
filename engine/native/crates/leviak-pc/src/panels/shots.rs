@@ -92,7 +92,7 @@ fn the_awards_page_on_every_screen() {
 #[test]
 fn the_frame_rate_in_its_corner() {
     for size in [[1920, 1080], [3440, 1440]] {
-        let pane = overlay::line::Line::default().pane(Some(16.4), Some(118), size).unwrap();
+        let pane = overlay::line::Line::default().pane(&Figures { frame: Some(16.4), shown: Some(118), ..Figures::default() }, false, size).unwrap();
         save(&format!("linea-fps-{}x{}", size[0], size[1]), size, &[&pane]);
     }
 }
@@ -101,7 +101,7 @@ fn the_frame_rate_in_its_corner() {
 fn what_limits_the_frames() {
     let mut panels = Panels { picture: [1920, 1080], ..Default::default() };
     let page = limits::page(&Figures::of_frames(&[16.0; 200]), &limits::Also::now());
-    let pane = panels.paint(&page, 1.0, Place::Left).unwrap();
+    let pane = panels.paint(&page, 1.0, &[Place::Left]).unwrap();
     save("limites", [1920, 1080], &[&pane]);
 }
 

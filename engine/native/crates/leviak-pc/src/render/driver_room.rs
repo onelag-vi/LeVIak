@@ -3,7 +3,7 @@
 //! The driver reads its size when the game's process begins, and only an administrator may change it. So a start that finds too little has this program
 //! do it as administrator (`nv-profile --mb`), for which Windows asks the player, and the game begins again with it. If nothing came of it, the file
 //! [`DECLINED`] stays in Darner's folder, and later starts only say what to do. A question nobody answered is asked again by the next start.
-//! `LEVIAK_NV_HEAP_OFFER=0`: never asked.
+//! `LEVIAK_NV_HEAP_OFFER=0`: never asked. A smaller size chosen in F1 ([`CHOSEN`]) is left as it is, and nothing is asked or said of it.
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -13,6 +13,31 @@ use windows_sys::Win32::UI::Shell::{SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, S
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 const DECLINED: &str = "nv-heap-declined";
+
+/// The size the player chose in F1, in MiB: a start leaves a smaller one than usual alone then.
+const CHOSEN: &str = "nv-heap-chosen";
+
+fn keep_choice(home: &Path, mib: u32) -> std::io::Result<()> {
+    std::fs::create_dir_all(home)?;
+    std::fs::write(home.join(CHOSEN), format!("{mib}\r\n"))
+}
+
+fn choice(home: &Path) -> Option<u32> {
+    std::fs::read_to_string(home.join(CHOSEN)).ok()?.trim().parse().ok().filter(|mib| crate::panels::HEAP_SIZES.contains(mib))
+}
+
+/// F1's row has this size set.
+pub(crate) fn chosen(mib: u32) {
+    let Some(home) = crate::panels::leviak_folder() else { return };
+    if let Err(e) = keep_choice(&home, mib) {
+        tracing::warn!("PC renderer: the size chosen for the driver's shader heap could not be kept ({e}); the next start may ask to raise it");
+    }
+}
+
+/// The least a start is content with, in bytes: `usual`, or less if the player chose less.
+pub(super) fn least(usual: u32) -> u32 {
+    crate::panels::leviak_folder().and_then(|home| choice(&home)).map_or(usual, |mib| usual.min(mib << 20))
+}
 
 /// Why there is no more than before.
 #[derive(Debug, PartialEq)]
@@ -174,6 +199,22 @@ mod tests {
         let home = folder("off");
         assert!(!raised(&home, Some(" 0"), || unreachable!("asked"), || true));
         assert!(!home.exists());
+    }
+
+    #[test]
+    fn the_size_chosen_in_the_menu_is_kept() {
+        let home = folder("chosen");
+        assert_eq!(choice(&home), None);
+        for mib in crate::panels::HEAP_SIZES {
+            keep_choice(&home, mib).unwrap();
+            assert_eq!(choice(&home), Some(mib));
+        }
+        // (No size of the row's: as if nobody had chosen.)
+        for text in ["", "0", "64", "much"] {
+            std::fs::write(home.join(CHOSEN), text).unwrap();
+            assert_eq!(choice(&home), None, "{text:?}");
+        }
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

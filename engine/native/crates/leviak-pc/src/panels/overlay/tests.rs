@@ -23,7 +23,7 @@ fn facts() -> Facts {
         memory: Some(Memory { game: gb(9.4), committed: gb(14.2), free: gb(12.6), all: gb(31.2), left: gb(30.1) }),
         warm: Some(("64 °C".into(), temps::Heat::Normal)),
         lanes: None,
-        specs: ["CPU RYZEN 7 7800X3D 8-CORE", "CPU 4.85 GHZ  16 THREADS", "RAM 31 GB  6000 MT/S  2 STICKS", "GPU GEFORCE RTX 5070  12 GB"].map(str::to_owned).to_vec(),
+        specs: ["CPU Ryzen 7 7800X3D 8-Core", "CPU 4.85 GHz  16 threads", "RAM 31 GB  6000 MT/s  2 sticks", "GPU GeForce RTX 5070  12 GB"].map(str::to_owned).to_vec(),
         graphs: std::array::from_fn(|g| (0..HISTORY).map(|i| 0.55 + 0.2 * ((i + g * 30) as f32 / 17.0).sin()).collect()),
         cost: 12.0,
     }
@@ -35,7 +35,36 @@ fn values(rows: &[Row]) -> Vec<(&str, &str)> {
 
 #[test]
 fn f3_shows_all_or_nothing() {
-    assert_eq!([0, 1, 2].map(shown_or_not), [2, 0, 0]);
+    assert_eq!([NOTHING, SMALL, MEDIUM, ALL].map(shown_or_not), [ALL, NOTHING, NOTHING, NOTHING]);
+}
+
+#[test]
+fn f9_goes_through_every_size() {
+    assert_eq!([NOTHING, SMALL, MEDIUM, ALL].map(next_size), [SMALL, MEDIUM, NOTHING, NOTHING]);
+    // The menu's values, by their places in its row, and what a player may write.
+    assert_eq!(["0", "mini", "1", "large"].map(size_named), [NOTHING, SMALL, MEDIUM, ALL]);
+    assert_eq!(["", " Off ", "simple", "medium", "FULL"].map(size_named), [NOTHING, NOTHING, SMALL, MEDIUM, ALL]);
+}
+
+/// The medium panel is read while playing: how fast it runs, what is full, what makes the picture.
+#[test]
+fn the_medium_one_has_what_one_looks_at_most() {
+    let mut facts = facts();
+    let look = Look::default();
+    let of = facts.glance(&look);
+    let meters = |of: &Stats| -> Vec<_> {
+        of.rows.iter().filter_map(|r| if let Row::Meter { label, value, part, warn } = r { Some((*label, value.clone(), (part * 100.0).round() as u32, *warn)) } else { None }).collect()
+    };
+    let said = |label, value: &str, part, warn| (label, value.to_owned(), part, warn);
+    assert_eq!(meters(&of), [said("GPU", "97%", 97, false), said("VRAM", "8.6 / 11.0 GB", 78, false), said("CPU", "55%", 55, false), said("RAM", "18.6 / 31 GB", 60, false)]);
+    assert_eq!(values(&of.rows), [("1% low", "32 FPS"), ("Longest", "31 ms"), ("Upscaler", "DLSS"), ("Output", "2560 \u{d7} 1440"), ("Shaders", "12 queued")]);
+    assert!(of.graphs.is_none() && of.below.is_empty());
+    let gb = |n: f64| (n * f64::from(1 << 30)) as u64;
+    facts.card = Some([[gb(10.8), gb(11.0)], [0, gb(8.0)]]);
+    assert!(meters(&facts.glance(&look))[1].3, "a full card");
+    // Nothing known: no meters, no two lines after another.
+    let none = Facts::default().glance(&look);
+    assert!(meters(&none).is_empty() && none.rows.windows(2).all(|two| two != [Row::Divider, Row::Divider]));
 }
 
 #[test]
@@ -44,56 +73,56 @@ fn the_upscaler_s_line_says_what_ray_reconstruction_does() {
     let mut line = |state, upscaler| {
         (facts.made.reconstruction, facts.made.upscaler) = (state, upscaler);
         let rows = facts.stats(&Look::default()).rows;
-        rows.iter().find_map(|r| if let Row::Metric { label: "UPSCALER", value, colour, .. } = r { Some((value.clone(), *colour == theme::AMBER)) } else { None }).unwrap()
+        rows.iter().find_map(|r| if let Row::Metric { label: "Upscaler", value, colour, .. } = r { Some((value.clone(), *colour == theme::AMBER)) } else { None }).unwrap()
     };
     let dlss = Some(("DLSS", [1704, 960]));
     for (state, want) in [
         (State::Off, ("DLSS", false)),
-        (State::Waits, ("DLSS + RR WAITS", false)),
+        (State::Waits, ("DLSS + RR waits", false)),
         (State::Makes, ("DLSS + RR", false)),
-        (State::Filtered { next: true }, ("DLSS + RR (RESTART)", true)),
-        (State::Filtered { next: false }, ("DLSS + RR (FILTERED)", true)),
-        (State::Not("ray tracing is off".into()), ("DLSS, NO RR", true)),
+        (State::Filtered { next: true }, ("DLSS + RR (restart)", true)),
+        (State::Filtered { next: false }, ("DLSS + RR (filtered)", true)),
+        (State::Not("ray tracing is off".into()), ("DLSS, no RR", true)),
     ] {
         assert_eq!(line(state, dlss), (want.0.to_owned(), want.1));
     }
-    assert_eq!(line(State::Not("DLSS is not the upscaler".into()), None), ("TITLE'S OWN, NO RR".to_owned(), true));
+    assert_eq!(line(State::Not("DLSS is not the upscaler".into()), None), ("Title's own, no RR".to_owned(), true));
 }
 
 #[test]
 fn a_picture_larger_than_the_window_has_both_sizes() {
     let mut facts = facts();
     let line = |facts: &Facts, of: &str| values(&facts.stats(&Look::default()).rows).iter().find(|(label, _)| *label == of).map(|(_, v)| (*v).to_owned());
-    assert_eq!(line(&facts, "WINDOW"), None);
+    assert_eq!(line(&facts, "Window"), None);
     facts.size = [1920, 1080];
-    assert_eq!([line(&facts, "OUTPUT"), line(&facts, "WINDOW")], [Some("2560X1440  HDR".into()), Some("1920X1080".into())]);
+    assert_eq!([line(&facts, "Output"), line(&facts, "Window")], [Some("2560 × 1440  HDR".into()), Some("1920 × 1080".into())]);
 }
 
 #[test]
-fn generated_pictures_have_a_line_while_there_are_any() {
+fn generated_pictures_are_said_while_there_are_any() {
     let mut facts = facts();
-    let line = |facts: &Facts| values(&facts.stats(&Look::default()).rows).iter().find(|(label, _)| *label == "WITH FRAME GEN").map(|(_, v)| (*v).to_owned());
-    assert_eq!(line(&facts), None);
+    let beside = |facts: &Facts| facts.head().into_iter().find_map(|r| if let Row::Head { beside, .. } = r { Some(beside.into_iter().map(|b| b.0).collect::<Vec<_>>()) } else { None });
+    assert_eq!(beside(&facts), Some(vec!["16.7 ms".into()]));
     facts.numbers.shown = Some(118);
-    assert_eq!(line(&facts), Some("118 FPS".into()));
+    assert_eq!(beside(&facts), Some(vec!["16.7 ms".into(), "118 with frame gen".into()]));
 }
 
 #[test]
 fn fewer_generated_pictures_than_asked_for_have_a_line() {
     let mut facts = facts();
-    let line = |facts: &Facts| values(&facts.stats(&Look::default()).rows).iter().find(|(label, _)| *label == "FRAME GEN").map(|(_, v)| (*v).to_owned());
+    let line = |facts: &Facts| values(&facts.stats(&Look::default()).rows).iter().find(|(label, _)| *label == "Frame gen").map(|(_, v)| (*v).to_owned());
     assert_eq!(line(&facts), None);
     facts.numbers.less = Some([3, 2]);
-    assert_eq!(line(&facts), Some("2X OF 3X".into()));
+    assert_eq!(line(&facts), Some("2x of 3x".into()));
 }
 
 #[test]
 fn a_card_with_too_few_lanes_has_a_line() {
     let mut facts = facts();
-    let line = |facts: &Facts| values(&facts.stats(&Look::default()).rows).iter().find(|(label, _)| *label == "PCIE LANES").map(|(_, v)| (*v).to_owned());
+    let line = |facts: &Facts| values(&facts.stats(&Look::default()).rows).iter().find(|(label, _)| *label == "PCIe lanes").map(|(_, v)| (*v).to_owned());
     assert_eq!(line(&facts), None);
     facts.lanes = Some(2);
-    assert_eq!(line(&facts), Some("ONLY 2".into()));
+    assert_eq!(line(&facts), Some("only 2".into()));
 }
 
 #[test]
@@ -102,27 +131,27 @@ fn only_what_is_known_has_a_line() {
     let all = facts().stats(&look);
     let said = values(&all.rows);
     for want in [
-        ("SCENE", "1704X960"),
-        ("OUTPUT", "2560X1440  HDR"),
-        ("UPSCALER", "DLSS"),
-        ("REFLEX", "ON"),
-        ("CONSOLE", "SERIES X"),
-        ("DRAWS", "5312"),
-        ("WAITS FOR GPU", "5.2 MS"),
-        ("REFLEX WAITS", "37.4 MS"),
+        ("Scene", "1704 × 960"),
+        ("Output", "2560 × 1440  HDR"),
+        ("Upscaler", "DLSS"),
+        ("Reflex", "On"),
+        ("Console", "Series X"),
+        ("Draws", "5312"),
+        ("Waits for GPU", "5.2 ms"),
+        ("Reflex waits", "37.4 ms"),
         ("VRAM", "8.6/11.0 GB"),
-        ("SHADERS", "12 QUEUED"),
+        ("Shaders", "12 queued"),
     ] {
         assert!(said.contains(&want), "{want:?}: {said:?}");
     }
-    assert!(!said.iter().any(|(name, _)| ["FRAME GEN", "THIS PANEL"].contains(name)), "{said:?}");
+    assert!(!said.iter().any(|(name, _)| ["Frame gen", "This panel"].contains(name)), "{said:?}");
     let below = values(&all.below);
-    assert_eq!(below[..2], [("HELD UP, ALL THREADS", "7.5 MS"), ("WAITS FOR GPU", "5.2 MS")]);
-    assert!(below.contains(&("FILES' TEXTURES", "4.10 GB")) && below.contains(&("NAMED BY NO POOL", "0.60 GB")), "{below:?}");
+    assert_eq!(below[..2], [("Held up, all threads", "7.5 ms"), ("Waits for GPU", "5.2 ms")]);
+    assert!(below.contains(&("Files' textures", "4.10 GB")) && below.contains(&("Named by no pool", "0.60 GB")), "{below:?}");
     // Before there is a frame or a card there is little to say, and nothing is divided by nought.
     let none = Facts::default().stats(&look);
-    assert_eq!(values(&none.rows)[..3], [("FPS", "-"), ("FRAME", "-"), ("LONGEST", "-")]);
-    assert!(none.below.is_empty() && !values(&none.rows).iter().any(|v| ["VRAM", "DRAWS", "CPU PC"].contains(&v.0)));
+    assert_eq!((&none.rows[0], values(&none.rows)[0]), (&Row::Head { rate: "-".into(), beside: Vec::new() }, ("Longest", "-")));
+    assert!(none.below.is_empty() && !values(&none.rows).iter().any(|v| ["VRAM", "Draws", "CPU, whole PC"].contains(&v.0)));
     assert!(none.rows.windows(2).all(|two| two != [Row::Divider, Row::Divider]));
 }
 
@@ -130,7 +159,7 @@ fn only_what_is_known_has_a_line() {
 fn reflex_that_rests_for_xess_is_not_called_off() {
     let mut facts = facts();
     facts.made.reflex = crate::render::reflex::RESTING;
-    assert!(values(&facts.stats(&Look::default()).rows).contains(&("REFLEX", "RESTS (XESS)")));
+    assert!(values(&facts.stats(&Look::default()).rows).contains(&("Reflex", "Rests (XeSS)")));
 }
 
 /// Textures that only stay while there is room fill a large card. That is no lack of memory, and the panel says what it is.
@@ -146,7 +175,7 @@ fn a_card_filled_with_what_stays_for_later_is_not_called_full() {
             Row::Metric { label: "VRAM", colour, .. } => Some(*colour),
             _ => None,
         });
-        (colour.unwrap(), values(&said.below).iter().any(|v| *v == ("KEPT FOR LATER", "2.00 GB")))
+        (colour.unwrap(), values(&said.below).iter().any(|v| *v == ("Kept for later", "2.00 GB")))
     };
     assert_eq!(row(2.0), (theme::TEXT, true));
     assert_eq!(row(0.0), (theme::CORAL, false));
@@ -180,7 +209,12 @@ fn what_says_the_same_is_not_painted_again() {
         assert!((0..2).all(|i| pane.at[i] + pane.size[i] <= picture[i]), "{picture:?}: {:?} at {:?}", pane.size, pane.at);
     }
     let little = Says::Little(Said::of(Some(16.7), None, None, true));
-    assert!(paint(&little, [2560, 1440], 1.0, false).size[1] < 60);
+    let small = paint(&little, [2560, 1440], 1.0, false);
+    assert!(small.size[1] < 60);
+    // Every size begins at the same place.
+    let medium = paint(&Says::Medium(facts().glance(&Look::default())), [2560, 1440], 1.0, false);
+    assert_eq!([small.at, medium.at], [first.at; 2]);
+    assert!(medium.size[1] * 2 < first.size[1]);
 }
 
 /// This PC and nothing drawn: every question has an answer or none, and the panel is there.
@@ -188,26 +222,50 @@ fn what_says_the_same_is_not_painted_again() {
 fn it_is_there_before_the_first_frame() {
     let (mut overlay, now) = (Overlay::default(), Instant::now());
     let numbers = Figures::of_frames(&[]);
-    for (i, all) in [true, true, false].into_iter().enumerate() {
-        assert!(overlay.pane(&numbers, all, [1920, 1080], now + EVERY * i as u32).is_some());
+    for (i, how) in [ALL, MEDIUM, SMALL].into_iter().enumerate() {
+        assert!(overlay.pane(&numbers, how, [1920, 1080], now + EVERY * i as u32).is_some());
     }
     assert_eq!(overlay.graphs[0].len(), 2);
 }
 
-/// Both sizes over a picture, as files to look at: in the folder `pictures` of the folder that was built in.
 #[test]
-fn pictures_of_both_sizes() {
+fn the_middle_is_a_place_as_the_corners_are() {
+    let mut overlay = Overlay::default();
+    let says = Says::All(facts().stats(&Look::default()));
+    let mut at = |place: &str| {
+        let mut look = Look::default();
+        assert!(look.set("panel_corner", place));
+        let pane = overlay.painted(says.clone(), look, [1920, 1080], 1.0, false).unwrap();
+        (pane.at, pane.size)
+    };
+    let (left, size) = at("top-left");
+    let free = [1920 - size[0], 1080 - size[1]];
+    assert_eq!(at("top-center").0, [free[0] / 2, left[1]]);
+    assert_eq!(at("bottom-center").0, [free[0] / 2, free[1] - left[1]]);
+    assert_eq!(at("top-right").0, [free[0] - left[0], left[1]]);
+    // (Nothing free: it begins where the picture does.)
+    assert_eq!([End::Near, End::Middle, End::Far].map(|e| e.begins(0, 16)), [0; 3]);
+}
+
+/// Every size over a picture, as files to look at: in the folder `pictures` of the folder that was built in.
+#[test]
+fn pictures_of_every_size() {
     let folder = std::env::current_exe().unwrap().ancestors().nth(3).unwrap().join("pictures");
     std::fs::create_dir_all(&folder).unwrap();
     let mut overlay = Overlay::default();
-    let n = facts().numbers;
-    let little = Says::Little(Said::of(n.frame, n.slow.map(|s| s[0]), None, true));
-    for (name, says) in [("small", little), ("full", Says::All(facts().stats(&Look::default())))] {
-        for picture in [[1920, 1080], [2560, 1440], [3840, 2160]] {
+    let mut facts = facts();
+    facts.numbers.shown = Some(118);
+    let n = facts.numbers.clone();
+    let line = Says::Little(Said::of(n.frame, None, n.shown, false));
+    let little = Says::Little(Said::of(n.frame, n.slow.map(|s| s[0]), n.shown, true));
+    let medium = Says::Medium(facts.glance(&Look::default()));
+    for (name, says) in [("line", line), ("small", little), ("medium", medium), ("full", Says::All(facts.stats(&Look::default())))] {
+        // (Over an ordinary picture, and over one so bright that words are hard to read on it.)
+        for (picture, bright) in [([1280, 720], 0), ([1920, 1080], 0), ([2560, 1440], 0), ([3840, 2160], 0), ([2560, 1440], 1)] {
             let pane = overlay.painted(says.clone(), Look::default(), picture, 1.0, false).unwrap();
             // (Of the picture only the corner.)
             let size = [0, 1].map(|i| (pane.at[i] * 2 + pane.size[i]).min(picture[i]));
-            let mut texels: Vec<u8> = (0..size[0] * size[1]).flat_map(|i| [70 + (i % size[0] * 120 / size[0]) as u8, 110, 90 + (i / size[0] * 100 / size[1]) as u8]).collect();
+            let mut texels: Vec<u8> = (0..size[0] * size[1]).flat_map(|i| if bright == 1 { [225, 235, 245] } else { [70 + (i % size[0] * 120 / size[0]) as u8, 110, 90 + (i / size[0] * 100 / size[1]) as u8] }).collect();
             for (i, &t) in pane.texels.iter().enumerate() {
                 let at = (pane.at[1] + i as u32 / pane.size[0]) * size[0] + pane.at[0] + i as u32 % pane.size[0];
                 let under = &mut texels[3 * at as usize..][..3];
@@ -215,7 +273,7 @@ fn pictures_of_both_sizes() {
                     *c = (u32::from(*c) * (255 - (t >> 24)) / 255 + (t >> shift & 255)).min(255) as u8;
                 }
             }
-            std::fs::write(folder.join(format!("{name}-{}.png", picture[1])), render::pictures::png(size, &texels)).unwrap();
+            std::fs::write(folder.join(format!("{name}-{}{}.png", picture[1], ["", "-bright"][bright])), render::pictures::png(size, &texels)).unwrap();
         }
     }
 }

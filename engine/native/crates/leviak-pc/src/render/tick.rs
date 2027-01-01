@@ -97,7 +97,7 @@ fn cores() -> Vec<(u8, u8, u8)> {
             let set = one.Anonymous.CpuSet;
             if one.Type == 0 && set.Group == 0 {
                 // SAFETY: Windows fills it in, and any bits are a number.
-                let preferred = unsafe { set.Anonymous2.SchedulingClass };
+                let preferred = set.Anonymous2.SchedulingClass;
                 all.push((set.LogicalProcessorIndex, set.EfficiencyClass, preferred));
             }
             at += (one.Size as usize).max(1);

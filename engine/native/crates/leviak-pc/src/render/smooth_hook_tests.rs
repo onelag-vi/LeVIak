@@ -96,6 +96,11 @@ impl Step {
     /// The step runs. After that a row in the middle of two of its textures: a word, and the first of four numbers.
     fn row(&mut self, whole: usize, flat: usize) -> Vec<(u32, f32)> {
         self.run(0);
+        self.shown(whole, flat)
+    }
+
+    /// That row as it is.
+    fn shown(&mut self, whole: usize, flat: usize) -> Vec<(u32, f32)> {
         for (slot, i) in [(16, whole), (18, flat)] {
             self.d.bind(0, slot, self.d.record(40 + 2 * i as u32));
             self.d.rec.texture_barrier([3, 6], self.pictures[i], [u32::MAX, 0, 0, 0, 0, 0]);
@@ -112,6 +117,7 @@ impl Step {
 #[test]
 fn fog_is_evened_out_behind_the_step_that_makes_it() {
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    ask_fog(false);
     let textures = [(42, 8, 22, None), (24, 8, 25, None), (41, 8, 30, Some(15))];
     let Some(mut step) = Step::new("fog", 0x982f_3ccc_d5c0_4294, FOG, &textures, &[], &[]) else { return };
     // Off: as the step leaves it.
@@ -120,10 +126,37 @@ fn fog_is_evened_out_behind_the_step_that_makes_it() {
     ask_fog(true);
     let row = step.row(0, 1);
     ask_fog(false);
-    assert!((2..6).all(|x| (red(row[x].0) - 1.75).abs() < 0.01 && (row[x].1 - 0.625).abs() < 0.002), "{row:x?}");
+    // (The last point at x = 7 borders the texture: the first round clamps there and the second carries that edge two points in, to x = 5.)
+    assert!((2..5).all(|x| (red(row[x].0) - 1.75).abs() < 0.01 && (row[x].1 - 0.625).abs() < 0.002), "{row:x?}");
     // Another program with the same textures is left alone.
     assert!((red(step.row(0, 1)[1].0) - 4.0).abs() < 0.01);
     step.d.quiet();
+}
+
+/// The engine names the record of the half size, which holds no group where the rays were traced at the full one; that one's lies 64 bytes before.
+#[test]
+fn water_traced_at_full_size_is_resolved_by_its_own_record() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    ask_water(false);
+    let source = "RWTexture2D<uint> light : register(u0, space2); RWTexture2D<uint> lit : register(u1, space2); RWTexture2D<float4> more : register(u2, space2);
+        [numthreads(8, 8, 1)] void main(uint2 p : SV_DispatchThreadID) { light[p] = 1; lit[p] = lit[p] + 1; more[p] = 1; }";
+    for (traced, runs) in [(8, 1), (4, 0)] {
+        let textures = [(42, traced, 30, Some(13)), (42, 8, 18, None), (28, 8, 33, None)];
+        let Some(mut step) = Step::new("water's record", 0x9a33_a94e_2820_9a2f, source, &textures, &[], &[]) else { return };
+        step.d.write(HIGH + 0x5000, &[1, 1, 1]);
+        step.d.write(HIGH + 0x5040, &[0, 1, 1]);
+        let before = step.row(1, 2);
+        for offset in [None, Some(0x1040)] {
+            let was = step.shown(1, 2);
+            step.d.set(at::PROGRAM, step.programs[0]);
+            step.d.raise(engine::table_bits(0) | engine::table_bits(1));
+            // SAFETY: the context is as the engine leaves it before a dispatch, and this is its thread.
+            unsafe { step.d.rec.dispatch([0; 3], Some(Record { address: HIGH + 0x5040, offset })) };
+            let now = step.shown(1, 2);
+            assert!(was.iter().zip(&now).all(|(a, b)| b.0 == a.0 + runs), "{traced} {offset:?}: {before:x?} {was:x?} {now:x?}");
+        }
+        step.d.quiet();
+    }
 }
 
 #[test]
@@ -170,4 +203,30 @@ fn water_is_gathered_behind_the_step_that_resolves_it() {
     assert!(own.iter().all(|w| w.0 == 7), "{own:x?}");
     assert!(others.iter().all(|w| (red(w.0) - 4.0).abs() < 0.03), "{others:x?}");
     step.d.quiet();
+}
+
+/// Behind the engine's program that has its light ready, with path tracing off: nothing is recorded, no list more than without it, and the light is
+/// the engine's to the bit. With it on where the engine has traced nothing yet the same, and the menu says why.
+#[test]
+fn paths_add_nothing_while_they_are_off_or_have_nothing_to_go_by() {
+    use super::super::super::smooth::paths::{self, Stands};
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    // (Its light, and something plain to look at beside it.)
+    const READY: &str = "RWTexture2D<uint> light : register(u0, space2); RWTexture2D<float4> flat : register(u1, space2);
+        [numthreads(8, 8, 1)] void main(uint2 p : SV_DispatchThreadID) { light[p] = 0x80000100 | 256 << 9 | 256 << 18; flat[p] = 1; }";
+    let Some(mut s) = Step::new("paths", 0x34fb_51b8_a031_2e82, READY, &[(42, 8, 22, None), (28, 8, 30, None)], &[], &[]) else { return };
+    let mut lists = |value: Option<f64>| {
+        paths::ask(value);
+        let before = s.d.rec.last();
+        s.run(0);
+        (s.d.rec.last() - before, s.shown(0, 1), paths::stands())
+    };
+    let _ = lists(None);
+    let (off, light, stands) = lists(None);
+    assert_eq!(stands, Stands::Off);
+    let (on, still, stands) = lists(Some(1.0));
+    assert_eq!((on, &still), (off, &light));
+    assert!(matches!(&stands, Stands::NoLight | Stands::NoRays), "{stands:?}");
+    assert_eq!(lists(None), (off, light, Stands::Off));
+    s.d.quiet();
 }

@@ -1730,6 +1730,85 @@ pub(super) mod gpu {
         body
     }
 
+    /// `inner` over and over, by a counter of the wave's (`s<count>`), until as many rounds are done as `s<rounds>` says; with 0 there, not in
+    /// this life. The round's end is a jump back on its own (`jumps`), as the title's compiler mostly has it, or a branch that goes back.
+    fn rounds_of(inner: &[u32], count: u8, rounds: u8, jumps: bool) -> Vec<u32> {
+        let (count, rounds) = (u32::from(count), u32::from(rounds));
+        let mut body = vec![s_mov_b32(count as u8, 128)];
+        body.extend_from_slice(inner);
+        body.push(0x8000_0000 | 0x02 << 23 | count << 16 | 129 << 8 | count); // s_add_i32 s<count>, s<count>, 1
+        body.push(0xBF00_0000 | 0x06 << 16 | rounds << 8 | count); // s_cmp_eq_u32 s<count>, s<rounds>
+        let back = -(inner.len() as i32 + 3);
+        if jumps {
+            body.push(0xBF80_0000 | 0x05 << 16 | 1); // s_cbranch_scc1 behind the loop
+            body.push(0xBF80_0000 | 0x02 << 16 | (back - 1) as u32 & 0xFFFF); // s_branch the round
+        } else {
+            body.push(0xBF80_0000 | 0x04 << 16 | back as u32 & 0xFFFF); // s_cbranch_scc0 the round
+        }
+        body
+    }
+
+    /// A loop with a limit is left through its own end when it gets there, not out of the middle of the program: what comes after it runs, here the
+    /// store of the rounds done. The loops around it end with it, so that three without an end are not 4,096 times 4,096 times 4,096 rounds.
+    #[test]
+    fn a_loop_at_its_limit_leaves_by_its_end_and_so_do_those_around_it() {
+        const LIMIT: u32 = 4096;
+        for middle_jumps in [true, false] {
+            let mut body = vec![vop1(0x001, 0, 128)]; // v_mov_b32 v0, 0
+            let inner = rounds_of(&[vop2(V_ADD_NC_U32, 0, 129, 0)], 22, 2, true);
+            body.extend(rounds_of(&rounds_of(&inner, 21, 1, middle_jumps), 20, 0, true));
+            let shader = build_valu_cs(&body);
+            let mut cases = vec![[3, 4, 5], [1, 1, 1], [7, 1, 300], [2, 3, 0], [0, 3, 5], [0, 0, 0]];
+            // (A branch that goes back stops its own loop alone when that gets to the limit by itself, as ever.)
+            if middle_jumps {
+                cases.extend([[3, 0, 5], [0, 0, 2]]);
+            }
+            run_cases(&shader, &cases.iter().map(|&[a, b, c]| [a, b, c, 0]).collect::<Vec<_>>(), |backend, [a, b, c, _], got| {
+                // (The innermost loop without an end is the one that stops them all.)
+                let want = match [a, b, c] {
+                    [_, _, 0] => LIMIT,
+                    [_, 0, c] => LIMIT * c,
+                    [0, b, c] => LIMIT * b * c,
+                    [a, b, c] => a * b * c,
+                };
+                assert_eq!(got, want, "{backend}: {a} times {b} times {c}, the middle one jumps back: {middle_jumps}");
+            });
+        }
+    }
+
+    /// Loops that stay below the limit give the same to the bit, left at the limit by their own end or, as before, out of the program: three
+    /// inside each other, about a sum that depends on every round and on their order.
+    #[test]
+    fn loops_below_their_limit_give_what_they_gave() {
+        for middle_jumps in [true, false] {
+            // v1 = v1 * 0.5 + (the rounds so far, as a float), v0 = those rounds.
+            let step = [vop2(V_ADD_NC_U32, 0, 129, 0), vop1(0x006, 2, 256), vop2(0x08, 1, 240, 1), vop2(0x03, 1, 257, 2)];
+            let mut body = vec![vop1(0x001, 0, 128), vop1(0x001, 1, 128)];
+            let inner = rounds_of(&step, 22, 2, true);
+            body.extend(rounds_of(&rounds_of(&inner, 21, 1, middle_jumps), 20, 0, true));
+            body.push(vop1(0x001, 0, 257)); // v_mov_b32 v0, v1
+            let new = build_valu_cs(&body);
+            super::super::leave::AS_BEFORE.set(true);
+            let old = build_valu_cs(&body);
+            super::super::leave::AS_BEFORE.set(false);
+            assert_ne!(new.dxil, old.dxil, "the two forms are one");
+            let counts = [1, 2, 3, 7, 16, 33];
+            let mut cases: Vec<[u32; 4]> = counts.iter().flat_map(|&a| counts.iter().flat_map(move |&b| counts.map(|c| [a, b, c, 0]))).collect();
+            cases.extend([[4095, 1, 1, 0], [1, 4095, 1, 0], [1, 1, 4095, 0], [2, 3, 4095, 0]]);
+            let mut gave = Vec::new();
+            run_cases(&old, &cases, |backend, case, got| {
+                let want = (1..=case[0] * case[1] * case[2]).fold(0f32, |sum, round| sum * 0.5 + round as f32);
+                assert_eq!(got, want.to_bits(), "{backend}: {case:?} rounds as before");
+                gave.push(got);
+            });
+            let mut gave = gave.into_iter();
+            run_cases(&new, &cases, |backend, case, got| {
+                assert_eq!(Some(got), gave.next(), "{backend}: {case:?} rounds, the middle one jumps back: {middle_jumps}");
+            });
+            assert!(gave.next().is_none());
+        }
+    }
+
     /// The LDS meetings (made, left out) of `body` in a group that is one console wave64, on a
     /// host of 32-lane waves; `own_part`: as a program of `by_hash::OWN_PART_LDS`.
     fn meetings(body: &[u32], own_part: bool) -> [u32; 2] {
@@ -1865,6 +1944,85 @@ pub(super) mod gpu {
             for (number, want) in [(0, none), (1, 0), (0x400, 10), (0x600, 9), (1 << 31, 31), (u32::MAX, 0)] {
                 run_cases(&shader, &[[number, 0, 0, 0]], |backend, _, got| {
                     assert_eq!(got, want, "{backend}: of {number:#x}, asked for: {on}");
+                });
+            }
+        }
+    }
+
+    /// Three times a point's number, reckoned with floats: at the place that is named every one comes out whole, up to a picture of 11 million
+    /// points, and nothing else of the program changes.
+    #[test]
+    fn three_times_a_number_is_exact_where_named() {
+        // v_cvt_f32_u32 v0, v1; v_mul_legacy_f32 v0, 3.0, v0; v_cvt_u32_f32 v0, v0
+        let body = [vop1(0x06, 0, vgpr(1)), 0x07 << 25 | 0xFF, 3f32.to_bits(), vop1(0x07, 0, vgpr(0))];
+        let build = |place| lower::with_exact_thirds(place, || build_valu_cs(&body));
+        let first = 1 << 24;
+        let points = [0, 1, 1000, first / 3 - 1, first / 3, first / 3 + 1, first / 3 + 2, first / 3 + 3, 3840 * 2160 - 2, 3840 * 2160 - 1, 11_184_809, 11_184_810];
+        let cases = points.map(|n| [n, 0, 0, 0]);
+        let named = (0..64).step_by(4).filter(|&at| {
+            let mut right = true;
+            run_cases(&build(Some(at)), &cases, |_, [n, ..], got| right &= got == 3 * n);
+            right
+        });
+        assert_eq!(named.count(), 1, "one place of the program alone");
+        run_cases(&build(None), &cases, |backend, [n, ..], got| {
+            assert_eq!(got, (n as f32 * 3.0) as u32, "{backend}: {n} without the rule");
+        });
+    }
+
+    /// A strand of hair's width and how much of it is there, and the spread of the blur over it (`strands.rs`), as the card reckons them. Asked for
+    /// the whole part all is as the title has it.
+    #[test]
+    fn strands_are_as_wide_as_asked_and_as_dense_as_before() {
+        use crate::emit::strands::pieces;
+        let near = |a: f32, b: f32| (a - b).abs() <= 2e-5 * b.abs().max(1e-6);
+        let slope = f32::from_bits(0x4034_B4B5);
+        // v7 the strand's own width, v8 the least there is, v2 and the second byte of s44 for how much more there is behind.
+        let cases: Vec<[u32; 4]> = [(1e-4f32, 1e-3f32), (4e-4, 1e-3), (6e-4, 1e-3), (1e-3, 1e-3), (3e-3, 1e-3), (0., 1e-3), (2e-5, 1e-2)]
+            .into_iter()
+            .flat_map(|(own, least)| [(0.5f32, 0u32), (0.5, 40), (1.7, 255)].map(|(at, byte)| [own.to_bits(), least.to_bits(), at.to_bits(), byte << 8 | 0x7F]))
+            .collect();
+        for part in [0.5f32, 1.0] {
+            let (words, _) = pieces(part);
+            for (what, result) in [("width", 11), ("share", 24)] {
+                let mut body = vec![vop1(1, 7, vgpr(1)), vop1(1, 8, vgpr(2)), vop1(1, 2, vgpr(3)), vop1(V_READFIRSTLANE_B32, 44, vgpr(4))];
+                body.extend(&words);
+                body.push(vop1(1, 0, vgpr(result)));
+                run_cases(&build_valu_cs(&body), &cases, |backend, case, got| {
+                    let [own, least, at] = [case[0], case[1], case[2]].map(f32::from_bits);
+                    let more = slope * at * (case[3] >> 8 & 0xFF) as f32 + 1.0;
+                    let (wide, share) = (own.max(least), (more * (own / least).min(1.0)).min(1.0));
+                    let covers = wide * share;
+                    let narrow = covers.max(least * part);
+                    let want = if what == "width" { narrow } else { covers / narrow };
+                    let got = f32::from_bits(got);
+                    assert!(near(got, want), "{backend}: {what} of {own} at least {least}, {more} times, part {part}: {got}, not {want}");
+                    if part == 1.0 {
+                        assert!(near(want, if what == "width" { wide } else { share }), "not the title's {what}");
+                    }
+                });
+            }
+        }
+        // v5 the title's spread (squared), v31 the drawn height, v32 the metres from the middle up.
+        let cases: Vec<[u32; 4]> = [0.2f32, 0.9, 1.7, 1.75, 2., 2.4, 2.9, 3., 3.1, 8., 60.].map(|far| [0.49f32.to_bits(), 1440f32.to_bits(), far.to_bits(), 0]).to_vec();
+        for part in [0.5f32, 1.0] {
+            let (_, words) = pieces(part);
+            for (what, result) in [("spread", 5), ("way", 31)] {
+                let mut body = vec![vop1(1, 5, vgpr(1)), vop1(1, 31, vgpr(2)), vop1(1, 32, vgpr(3))];
+                body.extend(&words);
+                body.push(vop1(1, 0, vgpr(result)));
+                run_cases(&build_valu_cs(&body), &cases, |backend, case, got| {
+                    let [own, tall, far] = [case[0], case[1], case[2]].map(f32::from_bits);
+                    let way = ((420.0 - tall * 0.5 / far) / 180.0).clamp(0.0, 1.0);
+                    let wide = way * way * (3.0 - 2.0 * way) * 0.5;
+                    let want = match (what, part < 1.0) {
+                        ("spread", true) => wide * wide,
+                        ("spread", false) => own,
+                        (_, true) => way,
+                        _ => 1.0,
+                    };
+                    let got = f32::from_bits(got);
+                    assert!((got - want).abs() < 1e-4, "{backend}: {what} at {far} m, part {part}: {got}, not {want}");
                 });
             }
         }

@@ -1,4 +1,4 @@
-VIctory Bogdy 3.4 - third-party files in this package
+VIctory Bogdy 3.5 - third-party files in this package
 ============================================================
 
 The program (victory-amd.exe and its scripts) is under the GNU General Public License version 3: see LICENSE and
@@ -18,5 +18,10 @@ Intel XeSS SDK 3.0.2 - xess\libxess.dll, libxess_fg.dll, libxell.dll
 
 SDL 3.4.22 - SDL3.dll (zlib licence)
   SDL3-LICENSE.txt
+
+Compiled into the program, with the full text of its licence here:
+
+LatencyFleX 2 by Tatsuyuki Ishi (Apache License 2.0; changed by VIctory Bogdy)
+  LatencyFleX-LICENSE.txt
 
 Not included: the Microsoft Visual C++ Redistributable (VCRedist-NOTICE.txt) and any NVIDIA library.

@@ -25,7 +25,7 @@ use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInst
 use windows::Win32::System::Variant::{VT_LPWSTR, VT_UI4};
 use windows::core::{GUID, HSTRING, Interface};
 
-use crate::{guard, lock, program};
+use crate::{backs, guard, lock, program};
 
 /// The engine's function: its object, the output, whether that is worn on the head, whether it is another than before, its settings; whether it
 /// worked ([`yes`]).
@@ -65,7 +65,11 @@ pub unsafe extern "system" fn begin(this: *mut c_void, output: *mut c_void, worn
 /// The engine's function and arguments.
 unsafe fn begin_with(engines: Begin, this: *mut c_void, output: *mut c_void, worn: u32, changed: u32, settings: *const c_void) -> u32 {
     // SAFETY: by contract; only the output and how it is worn may be others.
-    let begin = move |output, worn| unsafe { engines(this, output, worn, changed, settings) };
+    let begin = move |output: *mut c_void, worn| unsafe {
+        // (Sets of six with two at the back; the engine keeps nothing of the output itself, only what it gets from it.)
+        let ours = guard(None, || IMMDevice::from_raw_borrowed(&output).and_then(backs::turned));
+        engines(this, ours.as_ref().map_or(output, Interface::as_raw), worn, changed, settings)
+    };
     // SAFETY: the output is the engine's as long as it is in here.
     let named = unsafe { IMMDevice::from_raw_borrowed(&output) };
     guard((), || rich_again(named));
@@ -376,7 +380,7 @@ fn outputs() -> windows::core::Result<Vec<IMMDevice>> {
     }
 }
 
-fn id_of(output: &IMMDevice) -> Option<String> {
+pub(crate) fn id_of(output: &IMMDevice) -> Option<String> {
     // SAFETY: Windows' interface; what it allocated is freed.
     unsafe {
         let id = output.GetId().ok()?;

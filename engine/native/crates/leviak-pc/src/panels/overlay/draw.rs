@@ -1,196 +1,160 @@
-//! What the panels are drawn with: boxes, and Windows' own letters with a shadow under them, at the sizes and in the colours of Darner's panels
-//! (its `overlay/dfont.rs`).
-use std::ptr::null_mut;
-
-use windows_sys::Win32::Foundation::SIZE;
-use windows_sys::Win32::Graphics::Gdi::*;
-
+//! What the figures are drawn with, whichever size of them is shown: the canvas, the letters and the colours of Darner's menu
+//! ([`super::super::f1::overlay::dfont`]), on a ground one sees through, with round corners.
+use super::super::f1::overlay::dfont::{Canvas, Face as Letters, Rgb};
+pub(super) use super::super::f1::overlay::dfont::{border, layout_scale, s, shadow, text_px};
 use super::super::page::Colour;
-use super::super::paint::Canvas;
 
-/// The colours of every box.
+/// The colours of every box: the menu's.
 pub(super) mod theme {
-    use super::Colour;
-    pub const BG: Colour = [17, 13, 28];
-    pub const BORDER: Colour = [58, 43, 82];
-    pub const DIVIDER: Colour = [42, 32, 61];
-    pub const GRAPH_BG: Colour = [24, 18, 40];
+    use super::super::super::f1::overlay::dfont::theme as menu;
+    use super::{Colour, Rgb};
+    const fn of(c: Rgb) -> Colour {
+        [c.0, c.1, c.2]
+    }
+    pub const BG: Colour = of(menu::BG);
+    /// The ground's other end: it is a little more violet to the right.
+    pub const BG_FAR: Colour = of(menu::ROW_HI);
+    pub const BORDER: Colour = of(menu::BORDER);
+    /// Behind graphs, bars and meters. (Darker than any of the ground: what has a colour of the ground is seen through as that is.)
+    pub const GRAPH_BG: Colour = [12, 8, 21];
     /// The bar on top runs from one to the other.
-    pub const PINK: Colour = [255, 79, 163];
-    pub const CYAN: Colour = [92, 235, 255];
+    pub const PINK: Colour = of(menu::PINK);
+    pub const CYAN: Colour = of(menu::CYAN);
     /// On; changed; too much.
-    pub const MINT: Colour = [92, 255, 184];
-    pub const AMBER: Colour = [255, 184, 92];
-    pub const CORAL: Colour = [255, 110, 140];
+    pub const MINT: Colour = of(menu::MINT);
+    pub const AMBER: Colour = of(menu::AMBER);
+    pub const CORAL: Colour = of(menu::CORAL);
     /// A value, the name beside it, and what matters less.
-    pub const TEXT: Colour = [232, 226, 244];
-    pub const LABEL: Colour = [198, 190, 218];
-    pub const MUTED: Colour = [146, 136, 172];
-    pub const SHADOW: Colour = [5, 3, 10];
+    pub const TEXT: Colour = of(menu::TEXT);
+    pub const LABEL: Colour = of(menu::LABEL);
+    /// (Lighter than the menu's: the letters are smaller, and there may be a bright sky under them.)
+    pub const MUTED: Colour = [172, 163, 197];
+    pub const SHADOW: Colour = of(menu::SHADOW);
 }
 
 /// The scale of a box in percent for a picture so many lines high.
 pub(super) fn scale_for(height: u32) -> u32 {
-    (height * 117 / 1080).clamp(95, 275)
-}
-
-/// `base` texels (at 100 %) at `pct` percent.
-pub(super) const fn s(base: u32, pct: u32) -> u32 {
-    (base * pct + 50) / 100
-}
-
-/// The smallest text that can still be read, and the scale below which the room for a text does not shrink any more.
-const SMALLEST: u32 = 8;
-const LEAST_LAYOUT: u32 = 73;
-
-pub(super) fn text_px(base: u32, pct: u32) -> u32 {
-    s(base, pct).max(SMALLEST)
-}
-
-pub(super) fn layout_scale(pct: u32) -> u32 {
-    pct.max(LEAST_LAYOUT)
-}
-
-/// How thick a line is, and how far a text's shadow lies from it.
-pub(super) fn border(pct: u32) -> u32 {
-    if pct < 200 { 1 } else { pct / 100 }
-}
-
-pub(super) fn shadow(pct: u32) -> i32 {
-    if pct < 220 { 1 } else { (pct / 110) as i32 }
-}
-
-fn mix(a: Colour, b: Colour, t: f32) -> Colour {
-    [0, 1, 2].map(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t).round() as u8)
-}
-
-fn texel([r, g, b]: Colour) -> u32 {
-    u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)
-}
-
-pub(super) fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().collect()
+    super::super::f1::overlay::dfont::scale_for(height, None)
 }
 
 /// How a text looks: its height in texels, and whether it is bold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Face(pub(super) u32, pub(super) bool);
 
+impl Face {
+    fn letters(self, even: bool) -> Letters {
+        if even { Letters::mono(self.0, self.1) } else { Letters::ui(self.0, self.1) }
+    }
+}
+
+const fn rgb([r, g, b]: Colour) -> Rgb {
+    (r, g, b)
+}
+
+/// The ground of a box: its colours at the corners (top left, top right, bottom left, bottom right), and how much of it covers (0 to 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Ground {
+    pub(super) colours: [Colour; 4],
+    pub(super) covers: f32,
+    /// What is written on it has letters all as wide as each other (Consolas), as Darner's display had them at first.
+    pub(super) even: bool,
+}
+
 /// A box that is drawn.
 pub(super) struct Sheet {
     canvas: Canvas,
     pub(super) size: [u32; 2],
-    fonts: Vec<(Face, HFONT)>,
+    /// Its ground before anything lay on it, how much of that covers, and how round the corners are.
+    bare: Vec<u8>,
+    covers: f32,
+    round: f32,
+    /// How far a text's shadow lies from it.
+    shadow: i32,
+    even: bool,
 }
 
 impl Sheet {
-    pub(super) fn new(size: [u32; 2]) -> Result<Sheet, String> {
-        Ok(Sheet { canvas: Canvas::new(size.map(|n| n.max(1) as usize))?, size, fonts: Vec::new() })
+    /// A box with its ground, a line around it, and the coloured bar along its top, at so many percent.
+    pub(super) fn new(size: [u32; 2], ground: &Ground, pct: u32) -> Result<Sheet, String> {
+        let [w, h] = size.map(|n| n.max(1));
+        let mut canvas = Canvas::new(w, h).ok_or_else(|| format!("Windows has no room for a panel of {w}x{h}"))?;
+        let [a, b, c, d] = ground.colours.map(|colour| colour.map(f32::from));
+        let (wide, last) = (w as f32, h.saturating_sub(1).max(1) as f32);
+        if ground.colours[..2] == ground.colours[2..] {
+            canvas.shade((0.0, 0.0, wide, h as f32), rgb(ground.colours[0]), rgb(ground.colours[1]), 1.0, 1.0);
+        } else {
+            for y in 0..h {
+                let mixed = |top: [f32; 3], low: [f32; 3]| {
+                    let [r, g, b] = [0, 1, 2].map(|i| (top[i] + (low[i] - top[i]) * y as f32 / last).round() as u8);
+                    (r, g, b)
+                };
+                canvas.shade((0.0, y as f32, wide, (y + 1) as f32), mixed(a, c), mixed(b, d), 1.0, 1.0);
+            }
+        }
+        let scale = layout_scale(pct);
+        let round = s(6, scale) as f32;
+        let bare = canvas.pixels().to_vec();
+        let line = rgb(theme::BORDER);
+        canvas.round_rect((0.0, 0.0, wide, h as f32), round, line, line, 1.0, Some(border(pct) as f32));
+        canvas.shade((0.0, 0.0, wide, s(3, scale).max(2) as f32), rgb(theme::PINK), rgb(theme::CYAN), 1.0, 1.0);
+        Ok(Sheet { canvas, size: [w, h], bare, covers: ground.covers.clamp(0.0, 1.0), round, shadow: shadow(pct), even: ground.even })
     }
 
     /// From one corner to before the other, as far as it lies in the box.
     pub(super) fn fill(&mut self, [x0, y0]: [u32; 2], [x1, y1]: [u32; 2], colour: Colour) {
-        let [w, h] = self.size;
-        let (x0, x1, y0, y1) = (x0.min(w) as usize, x1.min(w) as usize, y0.min(h) as usize, y1.min(h) as usize);
-        if x0 < x1 && y0 < y1 {
-            self.canvas.texels().chunks_exact_mut(w as usize).take(y1).skip(y0).for_each(|row| row[x0..x1].fill(texel(colour)));
-        }
+        self.canvas.fill_rect(x0, y0, x1, y1, rgb(colour));
     }
 
-    /// The box's ground, a line around it, and the coloured bar along its top.
-    pub(super) fn ground(&mut self, line: u32, bar: u32) {
-        let [w, h] = self.size;
-        self.fill([0, 0], [w, h], theme::BORDER);
-        self.fill([line, line], [w.saturating_sub(line), h.saturating_sub(line)], theme::BG);
-        let across: Vec<u32> = (0..w).map(|x| texel(mix(theme::PINK, theme::CYAN, x as f32 / w.saturating_sub(1).max(1) as f32))).collect();
-        self.canvas.texels().chunks_exact_mut(w as usize).take(bar as usize).for_each(|row| row.copy_from_slice(&across));
+    /// A line that fades into the ground, between two parts.
+    pub(super) fn divide(&mut self, [x0, x1]: [u32; 2], y: u32, thick: u32) {
+        let colour = rgb(theme::LABEL);
+        self.canvas.shade((x0 as f32, y as f32, x1 as f32, (y + thick) as f32), colour, colour, 0.22, 0.06);
     }
 
-    /// Runs `with` while the letters of `face` are chosen.
-    fn chosen<R>(&mut self, face: Face, with: impl FnOnce(HDC) -> R) -> R {
-        let font = match self.fonts.iter().find(|f| f.0 == face) {
-            Some(f) => f.1,
-            None => {
-                let name: Vec<u16> = wide("Consolas\0");
-                let weight = if face.1 { FW_BOLD } else { FW_NORMAL } as i32;
-                // (A PC without them gives others whose letters are all as wide as each other.)
-                let family = u32::from(FIXED_PITCH | FF_MODERN);
-                // SAFETY: a plain creation; the name ends with a nought.
-                let font = unsafe { CreateFontW(-(face.0 as i32), 0, 0, 0, weight, 0, 0, 0, 0, 0, 0, ANTIALIASED_QUALITY as u32, family, name.as_ptr()) };
-                self.fonts.push((face, font));
-                font
-            }
-        };
-        let dc = self.canvas.dc();
-        // SAFETY: the canvas's own; the letters live as long as the sheet, and are not chosen any more after this.
-        unsafe {
-            let before = SelectObject(dc, font);
-            let done = with(dc);
-            SelectObject(dc, before);
-            done
-        }
+    /// The same with round ends, in a colour that runs from `left` to `right`.
+    pub(super) fn pill(&mut self, [x0, y0]: [f32; 2], [x1, y1]: [f32; 2], left: Colour, right: Colour) {
+        self.canvas.round_rect((x0, y0, x1, y1), (y1 - y0) / 2.0, rgb(left), rgb(right), 1.0, None);
     }
 
     pub(super) fn width(&mut self, text: &str, face: Face) -> i32 {
-        let text = wide(text);
-        self.chosen(face, |dc| width(dc, &text))
+        self.canvas.text_width(text, face.letters(self.even))
     }
 
     /// As much of a text from its beginning as fits.
     pub(super) fn fitted<'a>(&mut self, text: &'a str, face: Face, room: i32) -> &'a str {
-        let units = wide(text);
-        let (mut fits, mut size) = (0, SIZE::default());
-        // SAFETY: the text is as long as is said; there is room for the answers.
-        self.chosen(face, |dc| unsafe { GetTextExtentExPointW(dc, units.as_ptr(), units.len() as i32, room.max(0), &mut fits, null_mut(), &mut size) });
-        let mut left = fits.max(0) as usize;
-        let end = text.char_indices().find(|(_, c)| {
-            let fits = c.len_utf16() <= left;
-            left = left.saturating_sub(c.len_utf16());
-            !fits
-        });
-        &text[..end.map_or(text.len(), |(at, _)| at)]
+        let mut left = text;
+        while !left.is_empty() && self.width(left, face) > room {
+            left = &left[..left.char_indices().next_back().map_or(0, |(at, _)| at)];
+        }
+        left
     }
 
-    /// A text with its upper left corner there, or (`from_right`) its upper right one, over a shadow so far away (0: none).
-    pub(super) fn text(&mut self, [x, y]: [i32; 2], text: &str, face: Face, colour: Colour, shadow: i32, from_right: bool) {
-        let text = wide(text);
-        self.chosen(face, |dc| {
-            let x = if from_right { x - width(dc, &text) } else { x };
-            let put = |by: i32, [r, g, b]: Colour| {
-                // SAFETY: the canvas's own; the text is as long as is said, and Windows draws nothing outside of the canvas.
-                unsafe {
-                    SetTextColor(dc, u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16);
-                    TextOutW(dc, x + by, y + by, text.as_ptr(), text.len() as i32);
-                }
-            };
-            if shadow > 0 {
-                put(shadow, theme::SHADOW);
-            }
-            put(0, colour);
-        });
+    /// A text with its middle at that height, its left end there or (`from_right`) its right one, over its shadow. How wide it is.
+    pub(super) fn text(&mut self, [x, mid]: [i32; 2], text: &str, face: Face, colour: Colour, from_right: bool) -> i32 {
+        let by = self.shadow;
+        self.canvas.text_mid(x + by, mid + by, text, face.letters(self.even), rgb(theme::SHADOW), from_right);
+        self.canvas.text_mid(x, mid, text, face.letters(self.even), rgb(colour), from_right)
     }
 
-    /// The box as [`super::Pane`] has it: all of it covers, but for its ground, which does so much (0 to 1).
-    pub(super) fn texels(&mut self, ground: f32) -> Vec<u32> {
-        let covers = (ground.clamp(0.0, 1.0) * 255.0).round() as u32;
-        let part = |shift: u32, c: u8| (u32::from(c) * covers + 127) / 255 << shift;
-        let [r, g, b] = theme::BG;
-        let (plain, laid) = (texel(theme::BG), covers << 24 | part(16, r) | part(8, g) | part(0, b));
-        self.canvas.texels().iter().map(|&t| if t & 0xff_ffff == plain { laid } else { t | 0xff00_0000 }).collect()
+    /// The same without a shadow, for what lies on a coloured part.
+    pub(super) fn plain(&mut self, [x, mid]: [i32; 2], text: &str, face: Face, colour: Colour, from_right: bool) {
+        self.canvas.text_mid(x, mid, text, face.letters(self.even), rgb(colour), from_right);
     }
-}
 
-/// How wide a text is in the letters chosen now.
-pub(super) fn width(dc: HDC, text: &[u16]) -> i32 {
-    let mut size = SIZE::default();
-    // SAFETY: the text is as long as is said, and there is room for the answer.
-    unsafe { GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &mut size) };
-    size.cx
-}
-
-impl Drop for Sheet {
-    fn drop(&mut self) {
-        // SAFETY: made here, once each, and not chosen any more.
-        self.fonts.iter().for_each(|&(_, font)| _ = unsafe { DeleteObject(font) });
+    /// The box as [`super::Pane`] has it: all of it covers but its bare ground, and what lies outside of its round corners is not there.
+    pub(super) fn texels(&self) -> Vec<u32> {
+        let ([w, h], r) = (self.size, self.round);
+        let corner = |x: u32, y: u32| {
+            let beyond = |at: u32, all: u32| (r - at as f32 - 0.5).max(at as f32 + 0.5 - (all as f32 - r)).max(0.0);
+            let (dx, dy) = (beyond(x, w), beyond(y, h));
+            if dx > 0.0 && dy > 0.0 { (r + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0) } else { 1.0 }
+        };
+        let texel = |(i, (now, bare)): (usize, (&[u8], &[u8]))| {
+            let covers = if now[..3] == bare[..3] { self.covers } else { 1.0 };
+            let a = (covers * corner(i as u32 % w, i as u32 / w) * 255.0).round() as u32;
+            let part = |c: u8| (u32::from(c) * a + 127) / 255;
+            a << 24 | part(now[2]) << 16 | part(now[1]) << 8 | part(now[0])
+        };
+        self.canvas.pixels().chunks_exact(4).zip(self.bare.chunks_exact(4)).enumerate().map(texel).collect()
     }
 }

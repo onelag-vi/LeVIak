@@ -109,7 +109,7 @@ Our HLSL has no content of the game in it, so its compiled form may be handed ou
 ## How it is made
 
 `crates/leviak-pack`, called by the first start (`apps/darner/src/native/programs.rs`) or by itself:
-`make-pack <the game's folder> <render.pack> [--check] [--against <a pack>] [--before <a pack>]`. With `--raw` it makes `render.raw.pack` alone: the raw forms of five programs
+`make-pack <the game's folder> <render.pack> [--check] [--against <a pack>] [--before <a pack>]`. With `--raw` it makes `render.raw.pack` alone: the raw forms of four programs
 of the reflections and twenty-one of the light for Ray Reconstruction (PC_RENDER.md), in a file of the same kind and under the same hashes.
 
 Programs that are in none of the game's files, because a mod brings them, come one start later: the renderer writes down each it was asked for and does
@@ -139,7 +139,9 @@ for AMD's cards (`emit::set_radeon`, all of it Vodka's, see `NOTICE.md`), which 
 * a pixel program reads a place that is the same for all its lanes of the first one, and bounds it after that (`views_of_the_first_lane`). It is the
   last thing done to a program, because the clean-up before it takes such reads away as needless;
 * no lane asks its quad whether it goes on past a kill: on RX 6000 cards killed lanes leave there, on later ones all go on, and what the killed ones
-  write is thrown away;
+  write is thrown away. On RX 6000 cards the neighbours of a killed lane so read textures at a wrong level: thin stepped lines above trees (issue 1303).
+  `LEVIAK_KILLS_GO_ON=1` has all lanes go on there too, in a pack of its own word, `amd-64-rdna2-going-on`; on trial, since a wrong form of these
+  programs costs AMD's driver the card;
 * what the threads of a group hand each other through a view behind a barrier is coherent for the whole card;
 * `3e28ebd6128bd351` says of its places that they differ between lanes, on RX 6000 cards.
 
@@ -201,6 +203,37 @@ card was reported to stop in this loop, on Linux; that the count was 0 there, or
 lights reach glass and other see-through things. The outline of a light was placed by the picture's true size, and a tile's edges by the count of whole
 tiles, so the two were apart by up to a tile toward the right and lower edge: at 1704 by 960 (2560 by 1440 with DLSS Quality) by three quarters of one
 in width. A light missing from a tile it reaches is a dark triangle there. The edges go by the true size now (`by_hash/code.rs`, "Light grid").
+
+**A lamp's shadow, written by one lane and read by all (version 7 for NVIDIA, 6 for the others).** The program that lights by the lamps
+(`5cf00dc39042edaf`) has one lane write the place of a lamp's shadow into the group's memory, and all lanes read it there. Its group is one wave of a
+PC's card, so no meeting stood between, and nothing else said that the lanes see what was written. A fence of the group's memory stands before the read
+now (`emit::with_fenced_lds`), without a wait for the group: not every lane has to come by. That it went wrong on a card was never seen.
+
+**The depth is tested first where only the loops' limit discards (the same version).** The converter ends a loop that goes on for too long, and a pixel
+program then discards. That one discard kept the word from 674 programs that nothing but their colours comes of them, and with it the early test of the
+depth. Now it does not count (`lean_writes_outputs_alone`). `stops.rs` of `leviak-pack` names them, for those who have a pack already. What it gains is
+not measured.
+
+**Eight cells in a loop (version 8 for NVIDIA, 7 for the others).** The program that places the light probes (`39f0e9aeb156a61c`) asks in two places whether
+one of the eight cells about a point is free. The title's compiler wrote that out for every way it can go: 320 of the program's 326 KiB. AMD's compiler
+runs out of registers over it, and the whole program works out of memory: 3 ms a frame on an RX 6600. The converter puts a loop of 77 instructions in
+either place (`by_hash/code.rs`, "Light probes"), with the same answer; a test walks through it for every way the eight can lie and be used.
+
+**The clean-up on AMD's RX 6000 cards too (version 8 there).** NVIDIA's programs go through a clean-up stage of their own since version 2 (`emit::set_lean`,
+`emit/bitcode/opt/lean.rs`); those of the RX 6000 kind do now too (`emit::set_tidy`), but for what else goes with it there: the slots looked up in the heap keep their bounds, our
+own programs stay ours, mesh programs keep their groups, and nothing asks for the early depth test. Most of what it saves is the console's rule that 0 times
+anything is 0, for which AMD's driver has no instruction from DXIL: two compares, an `or` and a select for each product. The stage writes `c ? false : true` as
+a negation, and AMD's driver can take the wrong side of a branch on one: in `CS_ShadowTileClassify` (`9991e29feaa26e3e`) that put out the sun. So each branch is
+put on the plain condition once more behind it (`clean_up_for`). Every program of these cards is made again for this version, and none is taken from a pack
+from before 8 (`rdna2_anew` of `making.rs` in the app, which knows the old pack's number; `--before` of `make-pack` takes what it is given). From 8 on only what
+has changed is made, as elsewhere. Later Radeons keep the programs they had: nobody has seen the shorter ones there yet. `LEVIAK_AMD_CLEAN_UP=1` makes them, in a pack of its
+own word, `amd-64-later-cleaned`.
+
+**Loops that end by their own end (version 8 for NVIDIA, 7 for the others).** The converter ends a loop that goes on for too long. In a compute program a
+lane left the whole program for it, from the middle of the loop, and AMD's compiler kept the values of the whole program through the loop for that way
+out: 3 KB a lane in the two programs that put the light of lamps into the air, 2 ms a frame on an RX 6600 in a room. A lane leaves by the loop's own end
+now, where the loop has one behind which it only jumps back, and the loops around it end with it (`emit/leave.rs`). 1,310 programs come out otherwise;
+`loops.rs` of `leviak-pack` names them, for those who have a pack already.
 
 **What a new version costs.** `make` takes the pack of the version before (`--before`), and only what has changed is converted. Version 4 of the last
 release was for NVIDIA's cards alone; the next one (5 there, 4 elsewhere) changes some sixty programs for everybody.

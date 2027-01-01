@@ -31,3 +31,29 @@ pub(crate) const USUAL: Config = Config {
     hangover_ms: 250.0,
     least: 1.0 / 32767.0,
 };
+
+/// [`USUAL`], but what is above `hz` (`LEVIAK_GRIPS_LOWPASS_HZ`, 60 to 1300) is taken away: the actuators make tones that can be heard. The motors' own
+/// tones stay as they are.
+pub(crate) fn asked(hz: Option<&str>) -> Config {
+    let Some(text) = hz.map(str::trim).filter(|text| !text.is_empty()) else { return USUAL };
+    match text.parse::<f32>() {
+        Ok(hz) if hz.is_finite() => Config { lowpass_hz: hz.clamp(60.0, USUAL.lowpass_hz), ..USUAL },
+        _ => {
+            tracing::warn!("LEVIAK_GRIPS_LOWPASS_HZ is a number from 60 to 1300, not `{text}`");
+            USUAL
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_too_high_to_feel_may_be_taken_away() {
+        let hz = |text| asked(text).lowpass_hz;
+        assert_eq!([None, Some(""), Some("much"), Some("NaN")].map(asked), [USUAL; 4]);
+        assert_eq!([Some("150"), Some(" 180.5 "), Some("5"), Some("9000")].map(hz), [150.0, 180.5, 60.0, 1300.0]);
+        assert_eq!(Config { lowpass_hz: USUAL.lowpass_hz, ..asked(Some("150")) }, USUAL);
+    }
+}

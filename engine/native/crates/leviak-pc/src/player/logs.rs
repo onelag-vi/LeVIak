@@ -18,6 +18,7 @@ fn sanitize_text(input: &str) -> String {
         // Only absolute paths. Leave ordinary asset folders like data/users/ intact.
         if input[..i]
             .ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/' | '\\'))
+            && !at_a_drives_top(&input[..i])
         {
             continue;
         }
@@ -49,6 +50,26 @@ fn sanitize_text(input: &str) -> String {
     }
     out.push_str(&input[copied..]);
     out
+}
+
+/// Whether a folder that comes right behind `before` lies at the top of a drive all the same: Git Bash writes `/c/Users/name`, WSL `/mnt/c/Users/name`,
+/// Cygwin `/cygdrive/c/Users/name`, and some Linux systems have `/var/home/name`.
+fn at_a_drives_top(before: &str) -> bool {
+    let sep = ['/', '\\'];
+    let last = |path: &str| -> Option<(usize, String)> {
+        let at = path.rfind(sep)?;
+        Some((path[..at].trim_end_matches(sep).len(), path[at + 1..].to_ascii_lowercase()))
+    };
+    let begins = |path: &str| !path.ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    let Some((rest, folder)) = last(before) else { return false };
+    let above = &before[..rest];
+    if folder == "var" {
+        return begins(above);
+    }
+    if folder.len() != 1 || !folder.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    begins(above) || last(above).is_some_and(|(rest, folder)| matches!(folder.as_str(), "mnt" | "cygdrive") && begins(&above[..rest]))
 }
 
 /// The components of a profile folder's path (`D:\Profiles\Alice` gives
@@ -152,7 +173,7 @@ fn redact_profile(input: &str, profile: &str) -> String {
 }
 
 /// The user's profile folder as Windows gives it (`USERPROFILE`), read once.
-fn own_profile() -> Option<&'static str> {
+pub(crate) fn own_profile() -> Option<&'static str> {
     static PROFILE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     PROFILE
         .get_or_init(|| std::env::var("USERPROFILE").ok().filter(|p| !p.trim().is_empty()))
@@ -162,11 +183,35 @@ fn own_profile() -> Option<&'static str> {
 /// Every redaction of a text entry: the user's own profile folder by its
 /// exact path ([`redact_profile`]), then profile folders by where they
 /// lie ([`sanitize_text`]).
-fn redact(input: &str, profile: Option<&str>) -> String {
+pub(crate) fn redact(input: &str, profile: Option<&str>) -> String {
     match profile {
         Some(profile) => sanitize_text(&redact_profile(input, profile)),
         None => sanitize_text(input),
     }
+}
+
+pub(crate) fn mask_names(input: &str, names: &[(&str, &str)]) -> String {
+    const SHORTEST: usize = 3;
+    let long_enough = names.iter().filter(|(name, _)| name.chars().count() >= SHORTEST);
+    long_enough.fold(input.to_owned(), |text, &(name, mask)| mask_word(&text, name, mask))
+}
+
+fn mask_word(input: &str, word: &str, mask: &str) -> String {
+    let in_a_word = |c: char| c.is_alphanumeric();
+    let mut masked = String::with_capacity(input.len());
+    let mut copied = 0;
+    for (start, _) in input.char_indices() {
+        if start < copied || input[..start].ends_with(in_a_word) {
+            continue;
+        }
+        if let Some(end) = component_end(&input[start..], word).map(|len| start + len).filter(|&end| !input[end..].starts_with(in_a_word)) {
+            masked.push_str(&input[copied..start]);
+            masked.push_str(mask);
+            copied = end;
+        }
+    }
+    masked.push_str(&input[copied..]);
+    masked
 }
 
 /// The text of a log or settings file whatever its encoding: UTF-16 by its
@@ -196,11 +241,10 @@ fn decode_text(bytes: &[u8]) -> String {
 /// Adds the file at `path`, decoded ([`decode_text`]) and redacted
 /// ([`redact`]), to `entries` as `zip_name`; a file that cannot be
 /// read is left out.
-fn add_text_file(entries: &mut Vec<zip::Entry>, zip_name: String, path: &Path) {
-    if let Ok(bytes) = fs::read(path) {
-        let clean = redact(&decode_text(&bytes), own_profile());
-        entries.push((zip_name, clean.into_bytes()));
-    }
+fn add_text_file(entries: &mut Vec<zip::Entry>, zip_name: String, path: &Path) -> io::Result<()> {
+    let clean = redact(&decode_text(&fs::read(path)?), own_profile());
+    entries.push((zip_name, clean.into_bytes()));
+    Ok(())
 }
 
 /// Whether a file in a folder of logs goes into the zip.
@@ -208,8 +252,14 @@ fn is_log_text(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("log") || e.eq_ignore_ascii_case("txt"))
 }
 
+/// Whether a log is one of Darner's own, by its name. In any other folder than Darner's, other programs' lie beside them.
+fn is_ours(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    name.starts_with("leviak-") || matches!(name.as_str(), "play.log" | "native.log")
+}
+
 /// Writes them into a new file `<name>.zip` in `folder`, or one with a number behind the name: none that is there is written over.
-fn write_new(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
+pub(crate) fn write_new(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
     fs::create_dir_all(folder)?;
     for n in 1u32.. {
         let to = folder.join(if n == 1 { format!("{name}.zip") } else { format!("{name}-{n}.zip") });
@@ -235,34 +285,71 @@ pub fn keys(home: &Path) -> Vec<(String, PathBuf)> {
     all.filter(|(path, _)| path.is_file()).map(|(path, name)| (name, path)).collect()
 }
 
-/// Zips what is in the folders of logs (`logs`: each with its name in the zip) and `files` (the same). Where the zip is.
+/// Zips what [`entries`] takes. Where the zip is.
 pub fn collect(logs: &[(&str, PathBuf)], files: &[(&str, PathBuf)], to: &Path, stamp: &str, when: (u16, u16)) -> io::Result<PathBuf> {
-    let (mut entries, mut seen) = (Vec::new(), Vec::new());
-    for (name, folder) in logs {
-        let is = fs::canonicalize(folder).unwrap_or_else(|_| folder.clone());
-        if seen.contains(&is) {
-            continue;
-        }
-        seen.push(is);
-        let mut there: Vec<_> = fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && is_log_text(p)).collect();
-        there.sort();
-        for path in there {
-            let file = path.file_name().unwrap_or_default().to_string_lossy();
-            add_text_file(&mut entries, format!("{name}/{file}"), &path);
-        }
-    }
-    for (name, path) in files {
-        add_text_file(&mut entries, (*name).to_owned(), path);
-    }
+    let entries = entries(logs, files);
     if entries.is_empty() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "there are no logs yet"));
     }
     write_new(to, &format!("leviak-logs-{stamp}"), &zip::write_packed(&entries, when, 9)?)
 }
 
+/// What is in the folders of logs (`logs`: each with its name in the zip) and `files` (the same). All of Darner's own folder, `logs`, goes in; of any
+/// other only what is Darner's.
+pub(crate) fn entries(logs: &[(&str, PathBuf)], files: &[(&str, PathBuf)]) -> Vec<zip::Entry> {
+    let (mut entries, mut seen) = (Vec::new(), Vec::new());
+    // (For a zip without any log: whoever reads it has to know whether there was none, or none that could be read.)
+    let mut missing = String::from("No log came into this zip.\r\n");
+    for (name, folder) in logs {
+        let is = fs::canonicalize(folder).unwrap_or_else(|_| folder.clone());
+        if seen.contains(&is) {
+            continue;
+        }
+        seen.push(is);
+        let all = fs::read_dir(folder);
+        let how = all.as_ref().map_or_else(|e| format!("cannot be read ({e})"), |_| "read".to_owned());
+        let mut there: Vec<_> = all.into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && is_log_text(p) && (*name == "logs" || is_ours(p))).collect();
+        there.sort();
+        missing += &format!("{name}: {how}, {} logs in it\r\n", there.len());
+        for path in there {
+            let file = path.file_name().unwrap_or_default().to_string_lossy();
+            if let Err(e) = add_text_file(&mut entries, format!("{name}/{file}"), &path) {
+                missing += &format!("{name}/{file}: cannot be read ({e})\r\n");
+            }
+        }
+    }
+    let none = entries.is_empty();
+    for (name, path) in files {
+        // (Most are not there for most players.)
+        let _ = add_text_file(&mut entries, (*name).to_owned(), path);
+    }
+    if none && !entries.is_empty() {
+        entries.push(("no-logs.txt".to_owned(), missing.into_bytes()));
+    }
+    entries
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_zip_without_a_log_says_why() {
+        let at = std::env::temp_dir().join(format!("larp-no-logs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&at);
+        fs::create_dir_all(at.join("logs")).unwrap();
+        fs::write(at.join("settings.ini"), "hdr = on").unwrap();
+        let go = || entries(&[("logs", at.join("logs")), ("other", at.join("none"))], &[("settings.ini", at.join("settings.ini"))]);
+        let none = go();
+        assert_eq!(none.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["settings.ini", "no-logs.txt"]);
+        let said = String::from_utf8(none[1].1.clone()).unwrap();
+        assert!(said.contains("logs: read, 0 logs in it") && said.contains("other: cannot be read"), "{said}");
+        fs::write(at.join("logs/leviak-play-1.log"), "a").unwrap();
+        assert_eq!(go().iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["logs/leviak-play-1.log", "settings.ini"]);
+        // Nothing at all is no zip, as before.
+        assert!(entries(&[("logs", at.join("none"))], &[]).is_empty());
+        fs::remove_dir_all(&at).unwrap();
+    }
 
     #[test]
     fn logs_and_settings_go_into_a_new_zip_without_the_name() {
@@ -282,6 +369,31 @@ mod tests {
         let read = zip::read(&fs::read(first).unwrap()).unwrap();
         assert_eq!(read, [("logs/play.log".to_owned(), br"in C:\Users\<user>\x".to_vec()), ("settings.ini".to_owned(), b"hdr = on".to_vec())]);
         fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn other_programs_logs_beside_the_game_stay_out() {
+        let at = std::env::temp_dir().join(format!("leviak-zip-others-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&at);
+        for name in ["own/a.txt", "beside/Leviak-play-1.log", "beside/native.log", "beside/server.log", "beside/notes.txt"] {
+            fs::create_dir_all(at.join(name).parent().unwrap()).unwrap();
+            fs::write(at.join(name), name).unwrap();
+        }
+        let zip = collect(&[("logs", at.join("own")), ("logs-beside-the-game", at.join("beside"))], &[], &at, "t", (0, 0)).unwrap();
+        let names: Vec<String> = zip::read(&fs::read(zip).unwrap()).unwrap().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(names, ["logs/a.txt", "logs-beside-the-game/Leviak-play-1.log", "logs-beside-the-game/native.log"]);
+        // (What a bug bundle takes too.)
+        assert_eq!(entries(&[("logs-beside-the-game", at.join("beside"))], &[]).len(), 2);
+        fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn a_name_is_masked_where_it_is_a_word_of_its_own() {
+        let names = [("DESK-7", "<computer>"), ("Ana", "<user>"), ("Jo", "<user>")];
+        let masked = mask_names("ana@desk-7: ANA's run, banana Anas DESK-70 Jo", &names);
+        assert_eq!(masked, "<user>@<computer>: <user>'s run, banana Anas DESK-70 Jo");
+        assert_eq!(mask_names("", &names), "");
+        assert_eq!(mask_names("x", &[("", "<user>")]), "x");
     }
 
     #[test]
@@ -321,6 +433,23 @@ mod redaction_tests {
         ] {
             assert_eq!(sanitize_text(input), expected);
             assert_eq!(sanitize_text(expected), expected);
+        }
+    }
+
+    #[test]
+    fn masks_profiles_written_as_other_shells_and_systems_do() {
+        for (input, expected) in [
+            ("/c/Users/Alice/x", "/c/Users/<user>/x"),
+            ("cd /mnt/c/Users/Alice/x", "cd /mnt/c/Users/<user>/x"),
+            ("at=/cygdrive/d/users/Alice/x", "at=/cygdrive/d/users/<user>/x"),
+            ("/var/home/alice/games", "/var/home/<user>/games"),
+            (r"Z:\var\home\alice\games", r"Z:\var\home\<user>\games"),
+        ] {
+            assert_eq!(sanitize_text(input), expected);
+            assert_eq!(sanitize_text(expected), expected);
+        }
+        for input in ["data/c/users/mesh/a", "x/var/home/mesh/a", "ab/users/mesh/a"] {
+            assert_eq!(sanitize_text(input), input);
         }
     }
 

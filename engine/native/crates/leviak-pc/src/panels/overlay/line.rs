@@ -1,62 +1,23 @@
-//! The frame rate in a small box, while no panel says it (F4, the menu's "FPS at the top"): Darner's (its `overlay/display.rs`).
+//! The frame rate in a small box, while no panel says it (F4, the menu's "FPS at the top"): the small panel without its details, at the same place.
 use std::sync::Arc;
 
 use super::super::Pane;
-use super::draw::{Face, Sheet, border, layout_scale, s, scale_for, shadow, text_px, theme};
-use super::look;
+use super::super::figures::Figures;
+use super::small::Said;
+use super::{Overlay, Says, look};
 use crate::settings;
 
-/// As it was painted last: from which text, for which picture, in which corner.
 #[derive(Default)]
-pub(in super::super) struct Line {
-    before: Option<(String, [u32; 2], [bool; 2], Option<u32>, Arc<Pane>)>,
-}
-
-/// `frame`: milliseconds; `shown`: pictures a second, if some are generated.
-fn said(frame: f32, shown: Option<u32>) -> String {
-    let text = leviak_core::i18n::text;
-    let line = format!("{} {:.1}", text("hud.fps"), 1000.0 / frame.max(0.001));
-    shown.map_or(line.clone(), |n| format!("{line}  {} {n}", text("hud.frame_generation")))
-}
-
-fn paint(text: &str, pct: u32) -> Result<([u32; 2], Vec<u32>), String> {
-    let of = |base| s(base, layout_scale(pct));
-    let (room, high, pad, face) = (of(340), of(30), of(10), Face(text_px(14, pct), true));
-    let wide = (Sheet::new([room, high])?.width(text, face).max(0) as u32 + 2 * pad).min(room);
-    let mut c = Sheet::new([wide, high])?;
-    let bar = of(2).max(2);
-    c.ground(border(pct), bar);
-    let text = c.fitted(text, face, wide.saturating_sub(2 * pad) as i32);
-    c.text([pad as i32, (bar + of(5)) as i32], text, face, theme::CYAN, shadow(pct), false);
-    Ok(([wide, high], c.texels(1.0)))
-}
+pub(in super::super) struct Line(Overlay);
 
 impl Line {
-    /// The box for a picture of this size. None: there is no frame yet, or it cannot be painted.
-    pub(in super::super) fn pane(&mut self, frame: Option<f32>, shown: Option<u32>, picture: [u32; 2]) -> Option<Arc<Pane>> {
-        let (text, look) = (said(frame?, shown), look::now());
-        let corner = look.corner.unwrap_or([!settings::panel_left(), false]);
-        if let Some((said, over, at, large, pane)) = &self.before
-            && (said, over, at, large) == (&text, &picture, &corner, &look.percent)
-        {
-            return Some(pane.clone());
-        }
-        let pct = look.percent.unwrap_or_else(|| scale_for(picture[1]));
-        let (size, texels) = match paint(&text, pct) {
-            Ok(painted) => painted,
-            Err(why) => {
-                tracing::debug!("panels: the frame rate: {why}");
-                return None;
-            }
-        };
-        let margin = s(10, layout_scale(pct));
-        let at = std::array::from_fn(|i| {
-            let free = picture[i].saturating_sub(size[i]);
-            if corner[i] { free.saturating_sub(margin) } else { margin.min(free) }
-        });
-        let pane = Arc::new(Pane { at, size, texels, glass: None });
-        self.before = Some((text, picture, corner, look.percent, pane.clone()));
-        Some(pane)
+    /// The box for a picture of this size; `full`: with a frame's time and the slowest hundredth of the last minute's. None: there is no frame yet, or
+    /// it cannot be painted.
+    pub(in super::super) fn pane(&mut self, numbers: &Figures, full: bool, picture: [u32; 2]) -> Option<Arc<Pane>> {
+        let slow = numbers.slow.filter(|_| numbers.last.len() >= super::ENOUGH).map(|s| s[0]);
+        let says = Says::Little(Said::of(Some(numbers.frame?), slow, numbers.shown, full));
+        let painted = self.0.painted(says, look::now(), picture, settings::panel_scale(), !settings::panel_left());
+        painted.inspect_err(|why| tracing::debug!("panels: the frame rate: {why}")).ok()
     }
 }
 
@@ -65,10 +26,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn it_says_the_shown_pictures_with_frame_generation() {
-        let plain = said(16.9, None);
-        assert!(plain.ends_with(" 59.2"), "{plain}");
-        let more = said(16.9, Some(118));
-        assert!(more.starts_with(&plain) && more.ends_with(" 118"), "{more}");
+    fn it_lies_where_the_small_panel_does() {
+        assert!(Line::default().pane(&Figures::default(), true, [2560, 1440]).is_none());
+        let numbers = Figures { frame: Some(16.9), shown: Some(118), slow: Some([20.0; 3]), last: vec![16.9; 200], ..Figures::default() };
+        let pane = Line::default().pane(&numbers, false, [2560, 1440]).unwrap();
+        let small = Overlay::default().painted(Says::Little(Said::of(Some(16.9), Some(20.0), Some(118), true)), look::now(), [2560, 1440], 1.0, false).unwrap();
+        assert_eq!((pane.at, pane.size[1]), (small.at, small.size[1]));
+        assert!(pane.size[0] < small.size[0]);
+        let full = Line::default().pane(&numbers, true, [2560, 1440]).unwrap();
+        assert_eq!((full.at, full.size, &full.texels), (small.at, small.size, &small.texels), "all of it is what the small panel says");
     }
 }

@@ -13,6 +13,7 @@ pub const MOST: u64 = 1 << 30;
 const LOCAL: u32 = 0x0403_4b50;
 const CENTRAL: u32 = 0x0201_4b50;
 const END: u32 = 0x0605_4b50;
+const END_BYTES: usize = 22;
 
 /// `(name, bytes)`; a name ending in `/` is a folder.
 pub type Entry = (String, Vec<u8>);
@@ -40,18 +41,38 @@ pub fn write(entries: &[Entry], when: (u16, u16)) -> io::Result<Vec<u8>> {
 }
 
 /// [`write`] at deflate's `level` (0 to 9): 9 for logs, which shrink most and are read once.
-pub fn write_packed(entries: &[Entry], (time, date): (u16, u16), level: i32) -> io::Result<Vec<u8>> {
-    if entries.len() >= 0xffff {
-        return Err(bad("too many files for a zip"));
-    }
-    let (mut out, mut central) = (Vec::new(), Vec::new());
+pub fn write_packed(entries: &[Entry], when: (u16, u16), level: i32) -> io::Result<Vec<u8>> {
+    let mut packing = Packing::new(when, level);
     for (name, data) in entries {
-        let packed = if name.ends_with('/') { None } else { deflate(data, level) };
+        packing.add(name, data, usize::MAX)?;
+    }
+    packing.done()
+}
+
+pub struct Packing {
+    out: Vec<u8>,
+    central: Vec<u8>,
+    files: usize,
+    when: (u16, u16),
+    level: i32,
+}
+
+impl Packing {
+    pub fn new(when: (u16, u16), level: i32) -> Packing {
+        Packing { out: Vec::new(), central: Vec::new(), files: 0, when, level }
+    }
+
+    pub fn add(&mut self, name: &str, data: &[u8], most: usize) -> io::Result<bool> {
+        if self.files + 1 >= 0xffff {
+            return Err(bad("too many files for a zip"));
+        }
+        let (time, date) = self.when;
+        let packed = if name.ends_with('/') { None } else { deflate(data, self.level) };
         let (method, body): (u16, &[u8]) = match &packed {
             Some(p) => (8, p),
             None => (0, data),
         };
-        let offset = u32::try_from(out.len()).map_err(|_| bad("zip over 4 GB"))?;
+        let offset = u32::try_from(self.out.len()).map_err(|_| bad("zip over 4 GB"))?;
         let crc = zlib_rs::crc32::crc32(0, data);
         let head = |sig: u32| {
             let mut h = Vec::with_capacity(46 + name.len());
@@ -78,20 +99,31 @@ pub fn write_packed(entries: &[Entry], (time, date): (u16, u16), level: i32) -> 
             h.extend_from_slice(name.as_bytes());
             h
         };
-        out.extend_from_slice(&head(LOCAL));
-        out.extend_from_slice(body);
-        central.extend_from_slice(&head(CENTRAL));
+        let (local, central) = (head(LOCAL), head(CENTRAL));
+        let size = self.out.len() + local.len() + body.len() + self.central.len() + central.len() + END_BYTES;
+        if size > most {
+            return Ok(false);
+        }
+        self.out.extend_from_slice(&local);
+        self.out.extend_from_slice(body);
+        self.central.extend_from_slice(&central);
+        self.files += 1;
+        Ok(true)
     }
-    let at = u32::try_from(out.len()).map_err(|_| bad("zip over 4 GB"))?;
-    out.extend_from_slice(&central);
-    out.extend_from_slice(&END.to_le_bytes());
-    for v in [0u16, 0, entries.len() as u16, entries.len() as u16] {
-        out.extend_from_slice(&v.to_le_bytes());
+
+    pub fn done(self) -> io::Result<Vec<u8>> {
+        let Packing { mut out, central, files, .. } = self;
+        let at = u32::try_from(out.len()).map_err(|_| bad("zip over 4 GB"))?;
+        out.extend_from_slice(&central);
+        out.extend_from_slice(&END.to_le_bytes());
+        for v in [0u16, 0, files as u16, files as u16] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&(central.len() as u32).to_le_bytes());
+        out.extend_from_slice(&at.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        Ok(out)
     }
-    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
-    out.extend_from_slice(&at.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    Ok(out)
 }
 
 fn u16_at(b: &[u8], at: usize) -> io::Result<u16> {

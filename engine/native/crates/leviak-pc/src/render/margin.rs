@@ -127,17 +127,6 @@ pub(super) fn under(outside: u64, used: u64, room: u64) -> u64 {
     under
 }
 
-/// Whether textures that Windows moved out may be brought back now, into new memory ([`super::files_card`]): what is outside has room beside what we have,
-/// and as much again as counts as short of memory. (With less, new heaps drove other things out: twice in players' games more was outside after it.)
-pub(super) fn may_fetch(outside: u64, used: u64, room: u64) -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| is_on("LEVIAK_PC_RENDER_FETCH_BACK")) && has_room(outside, used, room)
-}
-
-fn has_room(outside: u64, used: u64, room: u64) -> bool {
-    used.saturating_add(outside).saturating_add(LEAST) <= room
-}
-
 /// Whether the engine's buffers count as much as structures for rays when Windows chooses what goes, and heaps of the files' textures less than what
 /// others make without a word (`LEVIAK_PC_RENDER_RANKS`).
 pub(super) fn ranks() -> bool {
@@ -225,13 +214,6 @@ mod tests {
     fn a_card_that_is_half_empty_keeps_them_for_as_long_as_it_likes() {
         assert_eq!(kept_for(4000 * MIB, 8000 * MIB), None);
         assert_eq!(kept_for(4001 * MIB, 8000 * MIB), Some(Duration::from_secs(60 * MINUTES)));
-    }
-
-    #[test]
-    fn what_was_moved_out_comes_back_only_with_room_to_spare() {
-        // As it was in two players' games when it went wrong, and as it should be.
-        assert!(!has_room(224 * MIB, 13_499 * MIB, 14_311 * MIB) && !has_room(758 * MIB, 13_213 * MIB, 13_990 * MIB));
-        assert!(has_room(224 * MIB, 12_500 * MIB, 14_311 * MIB));
     }
 
     /// Another program that wants the card's memory, so that Windows moves some of the game's out: `HUSTLER_TEST_FILL_MB` of it, in use the whole time,

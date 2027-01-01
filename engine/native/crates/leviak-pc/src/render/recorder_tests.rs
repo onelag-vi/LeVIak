@@ -70,11 +70,13 @@ impl Lists for AtOnce {
     fn send(&self, open: Open, token: usize) {
         let allocator = self.open.lock().unwrap().remove(&open.number);
         listing::ran(open.name, 0);
+        super::super::handed::over(open.name);
         self.gpu.execute(&open.list);
         drop(allocator);
         self.ran.lock().unwrap().tokens.push(token);
     }
     fn waste(&self, open: Open) {
+        super::super::handed::lost(open.name);
         self.open.lock().unwrap().remove(&open.number);
         self.ran.lock().unwrap().wasted += 1;
     }
@@ -426,7 +428,43 @@ fn only_the_far_windows_wait_unasked() {
 }
 
 #[test]
+fn whatever_makes_blocks_waits_unasked() {
+    let of = |compute, pixel| [compute, None, pixel];
+    assert!(waits_for_blocks(of(None, Some(0x7684_dd77_8f02_c82f)), false) && !waits_for_blocks(of(None, Some(0x52)), false));
+    assert!(waits_for_blocks(of(Some(0x542c_f11d_9113_c8ad), None), true) && !waits_for_blocks(of(Some(0x54), None), true));
+    assert!([0x6c41_60ea_b4a5_73bb, 0xdc33_a831_d92a_ddd1].into_iter().all(|skin| waits_for_blocks(of(Some(skin), None), true)));
+    // (A context keeps the names of the last program of the other kind.)
+    assert!(!waits_for_blocks(of(Some(0x542c_f11d_9113_c8ad), Some(0x52)), false) && !waits_for_blocks(of(None, None), true));
+}
+
+#[test]
+fn the_exposure_is_added_up_behind_what_clears_it() {
+    assert!(waits_for_clear(Some(0x214c_ae4f_6e1e_f745), true) && !waits_for_clear(Some(0x214c_ae4f_6e1e_f745), false));
+    assert!([None, Some(0xd511_f57a_b09c_0a90), Some(0x214c_ae4f_6e1e_f744)].into_iter().all(|other| !waits_for_clear(other, true)));
+}
+
+/// A copy out of a texture shaders write waits for them, also where the engine has no barrier in between; one out of any other does not.
+#[test]
+fn a_copy_waits_for_the_shaders_that_wrote_its_source() {
+    let Some(mut d) = Desk::new("copy_waits", &[], &[]) else { return };
+    let (to, ..) = d.texture(28, 0, 1, false, 0x9_0000_0000);
+    let (written, ..) = d.texture(28, UNORDERED, 1, false, 0);
+    let (plain, ..) = d.texture(28, 0, 1, false, 0x9_0010_0000);
+    for (from, waits) in [(written, 1), (plain, 0), (written, 1)] {
+        let (to, from) = (d.end(0, to, [0; 2], [0; 6], 0), d.end(0, from, [0; 2], [0; 6], 0));
+        // Once so that all three are known, and then with nothing left to wait for.
+        d.copy(to, from);
+        let list = d.rec.list();
+        d.rec.tracker.emit(&list);
+        let before = d.rec.tracker.counts.emitted;
+        d.copy(to, from);
+        assert_eq!(d.rec.tracker.counts.emitted - before, waits);
+    }
+}
+
+#[test]
 fn a_dispatch_reads_everything_the_engine_bound() {
+    let _listed = listing::TESTED.lock().unwrap_or_else(|e| e.into_inner());
     for (flags, raw) in [(0, "plain_raw"), (1, "packed_raw")] {
         let Some(code) = compiled("cs_6_6", &format!("#define raw {raw}\n#define OWN_VIEW\n{FINDS}{READS}")) else { return };
         if !reads(raw, flags, code) {
@@ -555,9 +593,9 @@ fn reads(name: &str, flags: u32, code: Vec<u8>) -> bool {
     listing::begin(&d.gpu.device, &looks).unwrap();
     unsafe {
         d.set(constants + 8, 79u32);
-        d.rec.dispatch([0; 3], Some(HIGH + 0x2000));
+        d.rec.dispatch([0; 3], Some(Record { address: HIGH + 0x2000, offset: None }));
         assert_eq!(d.results(want.len()), want);
-        d.rec.dispatch([0; 3], Some(HIGH + 0x200c));
+        d.rec.dispatch([0; 3], Some(Record { address: HIGH + 0x200c, offset: None }));
         want[0] = 79;
         assert_eq!(d.results(want.len()), want);
     }
@@ -661,6 +699,8 @@ fn tables_that_change_places_show_what_they_hold_now() {
     let object = Object { programs: vec![(5, 0xc0de)], parts: vec![] };
     let Some(mut d) = Desk::new("tables-change-places", &[(0xc0de, 3, 0, data.written(), code)], &[object]) else { return };
     persistent(&d);
+    // (After the change the program looks for entry 7 of the ready table, which begins at 20. A view nobody described is whatever the heap's memory held.)
+    assert!(d.r.views.buffer(27, &BufferView { unordered: false, form: Form::Typed { format: 2, texel: 16 }, address: HIGH + 0x400, count: 8, shift: 0, stride: 0 }));
     d.write(HIGH + 0x100, &[0, 70, 71, 72, 73]);
     d.write(HIGH + 0x200, &[0, 0, 80, 81, 82]);
     d.write(HIGH + 0x300, &[0, 0.5f32.to_bits(), 0, 0, 9.25f32.to_bits(), 0, 0, 0]);
@@ -705,6 +745,7 @@ fn tables_that_change_places_show_what_they_hold_now() {
     unsafe { d.rec.dispatch([1, 1, 1], None) };
     let fresh_list = d.results(18);
     assert_eq!(same_list, fresh_list, "a list goes on with what a new one would show");
+    assert_eq!(same_list[11], 10.5f32.to_bits(), "what the view in entry 7 shows");
     d.rec.segment();
     d.r.frame();
 }
@@ -836,6 +877,7 @@ fn drawing(topology: u32, pixel: u64, writes: bool) -> Object {
 /// Draws of every kind into one picture, read by a dispatch after a barrier of the engine's.
 #[test]
 fn draws_of_every_kind_make_the_picture_they_should() {
+    let _listed = listing::TESTED.lock().unwrap_or_else(|e| e.into_inner());
     let _one = crate::render::rr::MEASURES.lock().unwrap_or_else(|e| e.into_inner());
     let quad = format!("#define QUAD\n{FINDS}{COLOURS}");
     let sources = [("vs_6_0", PLACES), ("ps_6_6", &format!("{FINDS}{COLOURS}")), ("ps_6_6", &quad), ("ps_6_0", SHOWS_DEPTH), ("cs_6_0", READS_PICTURE), ("cs_6_0", WRITES_PICTURE)];
@@ -1041,7 +1083,7 @@ fn draws_of_every_kind_make_the_picture_they_should() {
     // The list's end is written down too: what became of the draws, and what is in the textures behind them.
     let listing = listing::end().unwrap();
     // SAFETY: as above.
-    assert!(unsafe { d.rec.aside(&[], |list| listing.resolve(list, &d.gpu.device)) });
+    assert!(unsafe { d.rec.aside("test resolve", &[], |list| listing.resolve(list, &d.gpu.device)) });
     assert_eq!(d.results(1).len(), 1);
     let line = d.r.textures.of(0xb000, &[2, 0, 0, 0, 64, 0, 1, 1 | 1 << 16, 10, 1, 0, 0, UNORDERED, 0]).expect("a texture of one dimension");
     let views: ID3D12DescriptorHeap = unsafe {
@@ -1053,7 +1095,7 @@ fn draws_of_every_kind_make_the_picture_they_should() {
     let list = listing.text().unwrap();
     println!("{list}");
     let counts: Vec<&str> = list.lines().filter_map(|l| l.split(" COUNTS ").nth(1)).collect();
-    assert_eq!(counts, ["vertices 3 groups 0 triangles 1 clipped 1 pixels 16", "vertices 3 groups 0 triangles 1 clipped 1 pixels 0"], "{list}");
+    assert_eq!(counts, ["vertices 3 mesh threads 0 triangles 1 clipped 1 pixels 16", "vertices 3 mesh threads 0 triangles 1 clipped 1 pixels 0"], "{list}");
     let left = |object: usize| {
         let name = format!(" LEFT tex{}: ", d.r.textures.get(object).unwrap().id);
         list.lines().find_map(|l| l.split(&name).nth(1)).unwrap_or_else(|| panic!("{name}: {list}"))
@@ -1153,6 +1195,81 @@ impl Desk {
         let (buffer, at) = self.r.space.place(address).expect("memory");
         self.gpu.read_buffer(buffer, at, 4 * count as u64).chunks(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect()
     }
+}
+
+/// What the particles' program is asked to run is written down, whoever says the numbers, and it runs all of it; another program is not looked at.
+#[test]
+fn the_particles_groups_are_counted_and_run_as_asked() {
+    // (Each group adds one to a word of its dispatch's, by its constants.)
+    const ADDS: &str = "cbuffer W : register(b0) { uint4 w[1]; }; cbuffer C : register(b128, space1) { uint at; }; RWByteAddressBuffer to : register(u0, space2);
+        [numthreads(1, 1, 1)] void main() { uint was; to.InterlockedAdd(at * 4, 1, was); }";
+    const PARTICLES: u64 = 0x186d_e577_8eb5_55c8;
+    let Some(code) = compiled("cs_6_6", ADDS) else { return };
+    super::super::groups::count(true);
+    for (hash, name) in [(PARTICLES, "counted"), (0xc0de, "not_counted")] {
+        let a = u32::from(TABLE_A);
+        let data = Data { cbvs: vec![[128, a, 0]], uavs: vec![[0, a, 1, 11]], roots: [vec![128], vec![], vec![]], shift_base: 1, ..Data::of(COMPUTE) };
+        let object = Object { programs: vec![(5, hash)], parts: vec![] };
+        let Some(mut d) = Desk::new(name, &[(hash, 3, 0, data.written(), code.clone())], &[object]) else { return };
+        let layout = d.layout(2, &[], &[(3, 1)], &[(3, 0)]);
+        let program = d.m.take(0x130);
+        put(program + 0xe8, layout);
+        put(program + 0x108, [TABLE_A, 0xff, 0xff, 0xff]);
+        put(program + 0x120, 1usize);
+        d.set(at::PROGRAM, program);
+        // (The third comes to more than 2^20 together. Nobody asks a card for more on an axis than it promises here.)
+        let many: [[u32; 3]; 4] = [[3, 2, 1], [0, 5, 1], [1024, 1025, 1], [7, 1, 1]];
+        let words = 2 * many.len() + 1;
+        let raw = [39, 1, 0, 0, words as u32, 0, 0, 0, 1, 0];
+        put(d.record(30), super::super::records::of_object(true, Name::of(api::buffer(RESULTS, 4 * words as u64)), Some(&raw), super::super::records::NOWHERE).expect("a record"));
+        // SAFETY: just written.
+        let says = unsafe { d.r.views.read(d.record(30) as u64) }.expect("it says something");
+        d.r.views.describe(30, &says);
+        d.bind(1, 3, d.record(30));
+        let numbers = HIGH + 0x2000;
+        d.write(numbers, &many.concat());
+        let mut want = vec![0u32; words];
+        for n in 0..words {
+            let asked = many.get(n / 2).copied().unwrap_or([1; 3]);
+            d.arena_words(0x100 * n, &[n as u32]);
+            d.constants(3, ARENA + 0x100 * n as u64, 16);
+            d.raise(engine::table_bits(0));
+            // The card's numbers first, then the same of the processor's.
+            let cards = (n % 2 == 0 && n + 1 < words).then_some(numbers + 12 * (n as u64 / 2));
+            // SAFETY: the context is as the engine leaves it before a dispatch, and this is its thread.
+            unsafe { d.rec.dispatch(if cards.is_some() { [0; 3] } else { asked }, cards.map(|address| Record { address, offset: None })) };
+            want[n] = asked.iter().product();
+        }
+        assert_eq!(d.results(words), want, "{hash:x}");
+        d.quiet();
+        d.rec.segment();
+    }
+    super::super::groups::count(false);
+    super::super::groups::frame(u64::MAX);
+    assert_eq!(
+        super::super::groups::line().as_deref(),
+        Some("groups asked for since the start: 186de5778eb555c8 9 dispatches (2 of nothing), 2 of too many, the most 1024 x 1025 x 1 in frame 0")
+    );
+}
+
+/// The engine asks for the numbers of a dispatch as such alone. What we make of it is a wait for all memory, for any use: they can be copied and read by a
+/// shader behind it too ([`super::super::groups`]).
+#[test]
+fn a_barrier_for_a_dispatchs_numbers_is_one_for_all_memory() {
+    let mut memory = vec![0u64; block::GROUP_ROOM / 8 + 1];
+    let b = memory.as_mut_ptr() as usize;
+    let between = [D3D12_BARRIER_SYNC_COMPUTE_SHADING.0 as u32, D3D12_BARRIER_SYNC_EXECUTE_INDIRECT.0 as u32, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS.0 as u32, D3D12_BARRIER_ACCESS_INDIRECT_ARGUMENT.0 as u32];
+    let mut buffer = [0u32; 10];
+    buffer[..4].copy_from_slice(&between);
+    for (g, (kind, record)) in [(D3D12_BARRIER_TYPE_GLOBAL, between.as_ptr() as usize), (D3D12_BARRIER_TYPE_BUFFER, buffer.as_ptr() as usize)].into_iter().enumerate() {
+        put(b + block::GROUPS + 16 * g, [kind.0 as u32, 1]);
+        put(b + block::GROUPS + 16 * g + 8, record);
+    }
+    put(b + block::GROUP_COUNT, 2u32);
+    let mut said = Vec::new();
+    // SAFETY: a block of our own, as large as what is read of it, with records that live for the call.
+    unsafe { waiting(b, &mut said) };
+    assert_eq!(said, [Said::Memory; 2]);
 }
 
 /// Clears, copies of every kind and queries.
@@ -1648,3 +1765,5 @@ mod structures;
 mod estimate;
 #[path = "smooth_hook_tests.rs"]
 mod smooth;
+#[path = "glass_tests.rs"]
+mod glass;

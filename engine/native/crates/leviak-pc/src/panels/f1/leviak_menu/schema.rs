@@ -2,14 +2,14 @@
 //! English, Spanish and Portuguese, and those of the F9 panel, which the menu's own file (`menu_style.ini`) keeps. Written where `LEVIAK_SCHEMA_OUT` says; checked either way.
 use std::collections::BTreeSet;
 
-use leviak_game::settings as game;
+use leviak_game::{generation, settings as game};
 
 use super::*;
 use crate::panels::f1::base::game::settings::Target;
 use crate::panels::f1::base::ours;
 use crate::panels::f1::{Opt, SETTINGS, display_choice, file, menu::Menu};
 
-const ENGINE: &str = "0.2.3";
+const ENGINE: &str = "0.3.0";
 /// The groups, one for each category of F10.
 const GROUPS: [&str; CONTROLS] = ["display", "upscaling", "performance", "image", "ray_tracing", "textures", "game", "untested"];
 const LANGUAGES: [&str; 3] = ["en", "es", "pt-BR"];
@@ -72,11 +72,13 @@ fn made(s: &State, page: usize, row: Row) -> Option<Made> {
     }
     let scaler = of.key == "upscaler";
     // (This edition is for AMD's cards: 3x and 4x are Leviak FG's, more is DLSS's alone.)
-    let offered = |word: &str| word != "dlss" && !(of.key == "frame_generation" && !matches!(word, "off" | "2x" | "3x" | "4x"));
+    let offered = |word: &str| word != "dlss" && !(of.key == generation::TIMES && !matches!(word, "off" | "2x" | "3x" | "4x"));
     let choices: Vec<(usize, &str)> = of.choices.iter().enumerate().filter(|(_, c)| offered(c.text)).map(|(i, c)| (i, c.text)).collect();
     let word = |i: usize, value: &str| match row {
         // (Not the screens of the PC the file is made on.)
         _ if of.key == "monitor" => format!("Monitor {}", value.trim_start_matches('#')),
+        // (Nor who makes them in the menu this is made with: the launcher says it of the player's own file.)
+        _ if of.key == generation::TIMES => display_choice(Target::Other(""), value),
         Row::Option(_) => text_of(s, row, i + 1),
         Row::Start(n) => {
             let start = &extra::STARTS[n];
@@ -102,7 +104,7 @@ fn made(s: &State, page: usize, row: Row) -> Option<Made> {
         game::When::Start(why) => ("restart", Some(why)),
         game::When::Now | game::When::Reset => ("live", None),
     };
-    let rays = matches!(of.key, "ray_tracing" | "rt_preset" | "bvh_quality" | "distant_rt_shadows" | "steady_light") || of.key.starts_with("rt_");
+    let rays = matches!(of.key, "ray_tracing" | "rt_preset" | "bvh_quality" | "distant_rt_shadows" | "steady_light" | "path_tracing") || of.key.starts_with("rt_");
     let json = object(&[
         ("key", text(of.key)),
         ("group", text(GROUPS.get(page).copied().unwrap_or("overlay"))),
@@ -122,7 +124,8 @@ fn made(s: &State, page: usize, row: Row) -> Option<Made> {
         ("force_env", or_null(of.env)),
         ("alias_env", "null".into()),
         ("views", list(&[text("launcher"), text("f10")])),
-        ("level", text(if of.page == game::Page::Untested { "advanced" } else { "basic" })),
+        // (How many generated pictures there are is one row, and who makes the 2x is for the view with everything: here as there.)
+        ("level", text(if of.page == game::Page::Untested || of.key == generation::BY { "advanced" } else { "basic" })),
         ("read_only", "false".into()),
         ("implies", implies),
     ]);
@@ -226,6 +229,11 @@ fn the_launcher_gets_what_f10_keeps_in_settings_ini() {
     assert!(generation.contains(r#""values": ["off", "2x", "3x", "4x"]"#), "{generation}");
     let generator = &all.iter().find(|m| m.key == "frame_generator").unwrap().json;
     assert!(generator.contains(r#""values": ["fsr", "xess", "leviak"]"#), "{generator}");
+    // (The launcher makes one row of the two where a Radeon is offered these.)
+    assert!(generation.contains(r#""offers": {"amd": ["off", "2x", "3x", "4x"]}"#) && generation.contains(r#""level": "basic""#), "{generation}");
+    assert!(generation.contains(r#""en": {"off": "off", "2x": "2x", "3x": "3x", "4x": "4x"}"#), "{generation}");
+    assert!(generator.contains(r#""offers": {"amd": ["fsr", "xess", "leviak"]}"#) && generator.contains(r#""level": "advanced""#), "{generator}");
+    assert!(!keys.contains(generation::NOTE), "a note is no row");
     let mode = &all.iter().find(|m| m.key == "rt_preset").unwrap().json;
     assert!(mode.contains(r#""values": ["off", "lite", "full", "high", "max"]"#) && mode.contains(r#""max": {"ray_tracing": "default", "#), "{mode}");
     assert!(leviak_game::presets::RT_MODES.iter().all(|(key, _)| keys.contains(key)), "every row of the mode is there");

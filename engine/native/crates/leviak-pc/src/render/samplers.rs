@@ -14,6 +14,12 @@ const TAG: u32 = u32::from_le_bytes(*b"smPC");
 /// Room for as many as differ. (The engine has 128 at a time.)
 const ROOM: usize = 4096;
 
+/// The engine's samplers for rays lie so many places behind those for pictures. (The converter's rule, `emit::with_samplers_for_rays`, has the number, too.)
+pub(super) const RAYS: u32 = 128;
+/// And those with no more texels at a slant than the engine asks for so many (`emit::with_samplers_as_described`): for paint that cuts the mask of its
+/// pattern off at a limit. The mean of 16 texels along a slant is so pale where a line is thin that all of it was cut away.
+pub(super) const DESCRIBED: u32 = 256;
+
 /// A sampler's record.
 pub(super) type Record = [u32; 4];
 /// `D3D12_SAMPLER_DESC` as words.
@@ -23,7 +29,7 @@ pub(super) struct Samplers {
     numbers: Numbers<Desc>,
     /// Texels an anisotropic sampler takes at least, and whether those that only mix two levels become such ones.
     finer: (u32, bool),
-    /// What the player wants added to the level they read, in place of what the engine adds for its upscaler. `None`: the engine's own.
+    /// What the player wants added to the level they read.
     bias: fn() -> Option<f32>,
 }
 
@@ -32,21 +38,28 @@ impl Samplers {
         Samplers { numbers: Numbers::new(ROOM), finer: finer(), bias }
     }
 
-    /// What the engine keeps for the sampler it describes. `None`: there is no room for another one.
+    /// What the engine keeps for the sampler it describes: the one for pictures, the one for rays ([`for_its_upscaler`]), and the one
+    /// that is only as fine as it says ([`DESCRIBED`]). `None`: there is no
+    /// room for another one.
     pub(super) fn record(&self, described: &[u32; 27]) -> Option<Record> {
-        let d = sharpened(plain(described), self.finer);
-        let d = match (self.bias)() {
-            Some(bias) => moved(d, bias),
-            None => for_its_upscaler(d, f32::from_bits(described[12])),
+        let own = plain(described);
+        let d = sharpened(own, self.finer);
+        let number = |d: D3D12_SAMPLER_DESC| {
+            // SAFETY: 52 bytes of numbers.
+            let words = unsafe { (&raw const d).cast::<Desc>().read() };
+            Some(u32::from(self.numbers.number(&words)?))
         };
-        // SAFETY: 52 bytes of numbers.
-        let words = unsafe { (&raw const d).cast::<Desc>().read() };
-        Some([TAG, self.numbers.number(&words)?.into(), 0, 0])
+        let bias = (self.bias)();
+        let for_rays = |d| number(for_its_upscaler(d, f32::from_bits(described[12])));
+        let shown = |d| bias.map_or_else(|| for_rays(d), |bias| number(moved(d, bias)));
+        // (LeVIak: unless the player says otherwise pictures are as fine as the engine wants them for its upscaler, as they were up to 3.4. Darner has
+        // them softer by itself: `mip_bias = auto-soft` or a number is there for that.)
+        Some([TAG, shown(d)?, for_rays(d)?, shown(own)?])
     }
 
-    /// What a record says.
-    pub(super) fn read(&self, r: &Record) -> Option<&Desc> {
-        (r[0] == TAG).then(|| self.numbers.at(r[1] as usize)).flatten()
+    /// What a record says: the sampler for pictures, the one for rays, and the one as the engine describes it.
+    pub(super) fn read(&self, r: &Record) -> Option<[&Desc; 3]> {
+        (r[0] == TAG).then(|| Some([self.numbers.at(r[1] as usize)?, self.numbers.at(r[2] as usize)?, self.numbers.at(r[3] as usize)?])).flatten()
     }
 }
 
@@ -94,8 +107,10 @@ fn added(wanted: f32, part: Option<f32>) -> f32 {
 }
 
 /// The engine has a second number to add to a sampler's level (`second`, word 12): `log2(drawn / output) - 1` for those of its materials while an
-/// upscaler makes the picture larger, 0 for all others. It asks for more than sharpness: the program that lights what a ray hits takes glass for
-/// solid where its texture says so, and a level too coarse knows of no clear glass at all, so that no daylight came through a window.
+/// upscaler makes the picture larger, 0 for all others. The program that lights what a ray hits needs it: it takes glass for solid where the glass's
+/// texture says so, and a level too coarse knows of no clear glass at all, so that no daylight came through a window. So that program has samplers
+/// of its own with it ([`RAYS`]). In the picture it is left out unless the player asks for it (F1's "Auto (DLSS)" is the same number): with it for
+/// everything, surfaces took a card twice the time (9.6 and 18.2 ms at 3440x1440), and asphalt, carpets and cloth had waves.
 /// The console's card has it in steps from -2 to 31/16.
 fn for_its_upscaler(mut d: D3D12_SAMPLER_DESC, second: f32) -> D3D12_SAMPLER_DESC {
     if second.is_finite() && second != 0.0 {
@@ -224,19 +239,38 @@ mod tests {
 
     /// Without it the glass of a window was solid to every ray (its texture is 1024 texels wide, of which 128 are loaded).
     #[test]
-    fn what_the_engine_adds_for_its_upscaler_is_kept_unless_the_player_chose() {
+    fn what_the_engine_adds_for_its_upscaler_counts_unless_the_player_says_otherwise() {
         let level = |second: f32, bias: fn() -> Option<f32>| {
-            let all = Samplers { numbers: Numbers::new(1), finer: (16, true), bias };
+            let all = Samplers { numbers: Numbers::new(3), finer: (16, true), bias };
             let mut w = described([1, 1, 2], 0, 0);
             w[12] = second.to_bits();
-            let d: D3D12_SAMPLER_DESC = as_desc(all.read(&all.record(&w).unwrap()).unwrap());
-            d.MipLODBias
+            let [seen, by_rays, _] = all.read(&all.record(&w).unwrap()).unwrap().map(|d| as_desc::<D3D12_SAMPLER_DESC, 13>(d).MipLODBias);
+            [seen, by_rays]
         };
-        assert_eq!(level(-1.75, || None), -2.25, "on top of its first number");
-        assert_eq!([level(0.0, || None), level(f32::NAN, || None)], [-0.5; 2]);
-        assert_eq!(level(-9.0, || None), -2.5, "no more than the console's card can");
-        assert_eq!(level(-1.75, || Some(-1.0)), -1.5, "the player's stands in its place, not on top");
-        assert_eq!(level(-1.75, || Some(added(MIP_NONE as f32, Some(0.5)))), -0.5, "neither");
+        assert_eq!(level(-1.75, || None), [-2.25; 2], "on top of its first number");
+        assert_eq!([level(0.0, || None), level(f32::NAN, || None)], [[-0.5; 2]; 2]);
+        assert_eq!(level(-9.0, || None), [-2.5; 2], "no more than the console's card can");
+        assert_eq!(level(-1.75, || Some(-1.0)), [-1.5, -2.25], "the player's is for the picture");
+        assert_eq!(level(-1.75, || Some(added(MIP_NONE as f32, Some(0.5)))), [-0.5, -2.25], "neither");
+    }
+
+    /// A pattern's thin lines went from the paint of cars seen at a slant.
+    #[test]
+    fn one_of_them_takes_no_more_texels_than_the_engine_asks_for() {
+        let all = Samplers { numbers: Numbers::new(8), finer: (16, true), bias: || Some(-1.0) };
+        let of = |filters| all.read(&all.record(&described(filters, 0, 0)).unwrap()).unwrap().map(|d| as_desc::<D3D12_SAMPLER_DESC, 13>(d));
+        let texels = |filters| of(filters).map(|d| (d.Filter, d.MaxAnisotropy));
+        let (many, two_levels) = ((D3D12_FILTER_ANISOTROPIC, 16), (D3D12_FILTER_MIN_MAG_MIP_LINEAR, 1));
+        assert_eq!(texels([1, 1, 2]), [many, many, two_levels]);
+        assert_eq!(texels([3, 3, 2]), [many, many, (D3D12_FILTER_ANISOTROPIC, 1)]);
+        assert_eq!(of([1, 1, 2]).map(|d| d.MipLODBias), [-1.5, -0.5, -1.5], "the player's level counts for it");
+        // (LeVIak: without a word of the player's all three are as fine as the engine wants them for its upscaler.)
+        let all = Samplers { numbers: Numbers::new(8), finer: (16, true), bias: || None };
+        let mut w = described([1, 1, 2], 0, 0);
+        w[12] = (-1.75f32).to_bits();
+        let read = all.read(&all.record(&w).unwrap()).unwrap().map(|d| as_desc::<D3D12_SAMPLER_DESC, 13>(d));
+        assert_eq!(read.map(|d| d.MipLODBias), [-2.25; 3], "paint with a pattern is no softer than the rest");
+        assert_eq!(read.map(|d| d.MaxAnisotropy), [16, 16, 1]);
     }
 
     #[test]
@@ -246,7 +280,7 @@ mod tests {
         let (first, second) = (all.record(&a).unwrap(), all.record(&b).unwrap());
         assert_ne!(first, second);
         assert_eq!(all.record(&a), Some(first));
-        let d: D3D12_SAMPLER_DESC = as_desc(all.read(&second).unwrap());
+        let d: D3D12_SAMPLER_DESC = as_desc(all.read(&second).unwrap()[0]);
         assert_eq!((d.Filter, d.MaxLOD), (D3D12_FILTER_MIN_MAG_MIP_POINT, 8.0));
         assert!(all.record(&described([3, 3, 2], 0, 0)).is_none(), "there is no room");
         assert!(all.read(&[0; 4]).is_none() && all.read(&[TAG, 7, 0, 0]).is_none());

@@ -55,7 +55,7 @@ fn causes(f: &Figures, also: &Also) -> Vec<(String, &'static str)> {
         (None, Some(busy)) if busy >= BUSY => all.push((format!("The graphics card, busy {busy:.0}%"), "A lower render size or upscaler mode, or less ray tracing")),
         (None, Some(busy)) if busy >= NEARLY && also.reflex.is_some_and(|ms| ms >= HELD * frame) => {
             let held = also.reflex.unwrap_or_default();
-            all.push((format!("The graphics card, busy {busy:.0}%: Reflex holds each frame back {held:.0} ms for it"), "A lower render size or upscaler mode, or less ray tracing"));
+            all.push((format!("The graphics card, busy {busy:.0}%: {} holds each frame back {held:.0} ms for it", crate::render::reflex::holder()), "A lower render size or upscaler mode, or less ray tracing"));
         }
         (None, Some(busy)) if busy >= NEARLY => {
             all.push((format!("The graphics card and the processor: the card is busy {busy:.0}%"), "A lower render size helps a little, frame generation more"));

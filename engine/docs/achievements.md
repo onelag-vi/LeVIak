@@ -17,6 +17,15 @@ the file to start again. A damaged line is skipped, not the whole file.
 
 `LEVIAK_ACHIEVEMENTS=0` turns the whole feature off from the next start.
 
+Progress is saved to `Achievements\progress.txt` in the program's folder
+(`LEVIAK_HOME`, else `%LOCALAPPDATA%\leviak`), one line per achievement:
+`id percent unlock-time` (Unix seconds, 0 while locked). Delete the file to start
+again. A damaged line is skipped, not the whole file.
+
+Up to v2026.12.28.01 it was always in `%LOCALAPPDATA%\leviak`. With another Darner
+folder, what lies there is taken over at each start and left where it is, so to
+start again delete that file too.
+
 ## The pause menu
 
 The title's pause menu gets three more entries before Settings: **Achievements**,
@@ -40,6 +49,9 @@ and unlock date or percent.
 
 The shares are fixed numbers (`crates/leviak-hle/src/achievements/rarity.rs`);
 nothing is looked up online. Pins are kept in `pinned-achievements.txt`.
+
+While the page is open, the title gets no input. Pins are kept in
+`Achievements\pinned-achievements.txt` in the program's folder.
 
 ## Languages
 

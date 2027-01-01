@@ -94,6 +94,10 @@ pub(super) fn texture(device: &ID3D12Device, [width, height]: [u32; 2], format: 
 /// A texture as a program sees it: which, and in what format (one it was made for).
 pub(super) type Seen<'a> = (&'a ID3D12Resource, DXGI_FORMAT);
 
+fn plane_of(format: Option<DXGI_FORMAT>) -> u32 {
+    u32::from(matches!(format, Some(DXGI_FORMAT_X24_TYPELESS_G8_UINT | DXGI_FORMAT_X32_TYPELESS_G8X24_UINT)))
+}
+
 /// How many runs of a program may be on their way to the card at once; there is one in a frame.
 const RUNS: u32 = 64;
 
@@ -224,7 +228,8 @@ impl Pass {
                     Format: read.map_or(DXGI_FORMAT_R32_FLOAT, |r| r.1),
                     ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
                     Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
-                    Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() } },
+                    // (A stencil is the second plane of its texture.)
+                    Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 { Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, PlaneSlice: plane_of(read.map(|r| r.1)), ..Default::default() } },
                 };
                 device.CreateShaderResourceView(read.map(|r| r.0), Some(&desc), at(n));
             }

@@ -152,20 +152,53 @@ pub unsafe fn vehicle(base: usize, now: Option<Vehicle>) {
         slip: if by_wheels() { unsafe { model.1.read(base, throttle, brake, now_ms) } } else { None },
     });
     let (lt, rt) = model.0.update(&sample, &Config::with_gain(gain()).only(|source| vibration::on(source) && felt(drives, shifts, source)));
-    tell_triggers(feedback, vibration::vehicle_trigger(lt), vibration::vehicle_trigger(rt), now_ms);
+    let (road_lt, road_rt) = driving_levels(&sample, shifts, model.0.a_long, vibration::driving_strength(), gain());
+    // Blend with headroom: strong slip, shifts and impacts rise above the ordinary driving layer without exceeding full output.
+    tell_triggers(feedback, vibration::vehicle_trigger(lt, road_lt), vibration::vehicle_trigger(rt, road_rt), now_ms, now.is_some());
 }
 
-/// The vehicle's levels, 0 to 1, as they were made under `feedback`.
-fn tell_triggers(feedback: Feedback, lt: f32, rt: f32, now: u64) {
+/// The vehicle's levels, 0 to 1, as they were made under `feedback`. `present`: there is a vehicle.
+fn tell_triggers(feedback: Feedback, lt: f32, rt: f32, now: u64, present: bool) {
     let level = |level: f32| (level.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16;
     VEHICLE.store(feedback.motors(level(lt), level(rt)).0, Ordering::Relaxed);
-    VEHICLE_AT.store(now, Ordering::Relaxed);
+    VEHICLE_AT.store(vehicle_stamp(now, present), Ordering::Relaxed);
 }
 
 /// Nothing of the vehicle in the triggers from `now` on.
 fn rest(now: u64) {
     VEHICLE.store(Motors::NONE.0, Ordering::Relaxed);
-    VEHICLE_AT.store(now, Ordering::Relaxed);
+    VEHICLE_AT.store(vehicle_stamp(now, true), Ordering::Relaxed);
+}
+
+/// No vehicle on foot; reserve zero as the absent timestamp.
+fn vehicle_stamp(now: u64, present: bool) -> u64 {
+    if present { now.max(1) } else { 0 }
+}
+
+fn recent_vehicle(now: u64, at: u64) -> bool {
+    at != 0 && now.saturating_sub(at) < STALE_MS
+}
+
+/// Optional road feedback from pedal input, speed and measured longitudinal acceleration.
+/// The engine component at rest is a pedal-based proxy; no engine RPM is read here.
+fn driving_levels(s: &Sample, drives_road_vehicle: bool, longitudinal: f32, percent: f32, gain: f32) -> (f32, f32) {
+    if !s.valid || !drives_road_vehicle || s.airborne || percent <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let pedal = |pull: f32| ((pull - 0.08) / 0.92).clamp(0.0, 1.0);
+    let speed = s.speed.abs();
+    let fast = eased(speed, 0.0, 33.0);
+    let gas = pedal(s.throttle);
+    let brake = pedal(s.brake);
+    let strength = (percent / 100.0) * gain;
+    let acceleration = eased(longitudinal.abs(), 0.0, 6.0);
+    let deceleration = eased(-longitudinal, 0.0, 8.0);
+    let lt = brake * (0.12 + 0.24 * fast + 0.10 * deceleration) * strength;
+    let engine = gas * (0.35 + 0.15 * fast + 0.18 * acceleration);
+    // Subtle road feel in fast coasting; taper it as either pedal is used.
+    let coast = 0.10 * eased(speed, 18.0, 35.0) * (1.0 - gas.max(brake));
+    let rt = (engine + coast) * strength;
+    (lt.clamp(0.0, 1.0), rt.clamp(0.0, 1.0))
 }
 
 /// The gas and the brake the triggers are.
@@ -185,7 +218,7 @@ fn felt(drives: bool, shifts: bool, source: Source) -> bool {
 
 /// The one Xbox pad there is: ours in the first place, and the only one of Windows.Gaming.Input's (the same, then).
 fn find_pad() -> Option<Gamepad> {
-    if !pads::only_the_first() {
+    if !pads::only_an_xbox_pad() {
         return None;
     }
     let pads = Gamepad::Gamepads().ok()?;
@@ -294,7 +327,7 @@ fn levels(now: u64) -> GamepadVibration {
         let (low, high) = (f32::from(low) / 65535.0, f32::from(high) / 65535.0);
         guns::grip(low, high);
         let heard = frame::pads_are_the_games() && Feedback::current().enabled();
-        let vehicle = heard && now.saturating_sub(VEHICLE_AT.load(Ordering::Relaxed)) < STALE_MS;
+        let vehicle = heard && recent_vehicle(now, VEHICLE_AT.load(Ordering::Relaxed));
         let (mut lt, mut rt) = if vehicle {
             let (lt, rt) = Motors(VEHICLE.load(Ordering::Relaxed)).speeds();
             (f32::from(lt) / 65535.0, f32::from(rt) / 65535.0)
@@ -304,8 +337,8 @@ fn levels(now: u64) -> GamepadVibration {
         if heard {
             let pad = frame::pads_now();
             let kick = guns::kick(now, vehicle, pad.left_trigger, pad.right_trigger);
-            lt = lt.max(vibration::vehicle_trigger(kick.left));
-            rt = rt.max(vibration::vehicle_trigger(kick.right));
+            lt = lt.max(vibration::aim_trigger(kick.left));
+            rt = rt.max(vibration::gunfire_trigger(kick.right));
         }
         (low, high, lt, rt)
     };
@@ -718,14 +751,14 @@ mod tests {
         let motors = |now| steps(&levels(now));
         frame::pads_with_window(true, false);
         grip(0, Feedback::current().motors(u16::MAX, u16::MAX));
-        tell_triggers(Feedback::current(), 0.5, 1.0, 1000);
+        tell_triggers(Feedback::current(), 0.5, 1.0, 1000, true);
         assert_eq!(motors(1000), [100, 100, 50, 100]);
         frame::pads_with_window(false, false);
         assert_eq!(motors(1010), [0; 4]);
         // Back at once, and the scripts have said nothing since: what they said before is over, however young it is.
         frame::pads_with_window(true, false);
         assert_eq!(motors(1020), [0; 4]);
-        tell_triggers(Feedback::current(), 0.25, 0.5, 1030);
+        tell_triggers(Feedback::current(), 0.25, 0.5, 1030, true);
         assert_eq!(motors(1030), [0, 0, 25, 50]);
         grip(0, Feedback::current().motors(u16::MAX, 0));
         assert_eq!(motors(1040), [100, 0, 25, 50]);
@@ -742,13 +775,13 @@ mod tests {
         frame::pads_with_window(true, false);
         let before = Feedback::current();
         frame::pads_with_window(false, false);
-        tell_triggers(Feedback::current(), 0.5, 1.0, 1000);
+        tell_triggers(Feedback::current(), 0.5, 1.0, 1000, true);
         assert_eq!(motors(1000), [0; 4]);
         frame::pads_with_window(true, false);
         assert_eq!(motors(1010), [0; 4]);
-        tell_triggers(before, 0.5, 1.0, 1020);
+        tell_triggers(before, 0.5, 1.0, 1020, true);
         assert_eq!(motors(1020), [0; 4], "read before the window changed");
-        tell_triggers(Feedback::current(), 0.5, 1.0, 1030);
+        tell_triggers(Feedback::current(), 0.5, 1.0, 1030, true);
         assert_eq!(motors(1030), [0, 0, 50, 100]);
     }
 
@@ -775,6 +808,48 @@ mod tests {
         }
         frame::pads_with_window(false, false);
         assert_eq!(steps(&levels(9000)), [100; 4]);
+    }
+
+    #[test]
+    fn gunfire_is_blocked_in_a_vehicle_but_not_on_foot() {
+        assert!(!recent_vehicle(0, 0));
+        let entered = vehicle_stamp(1000, true);
+        assert!(recent_vehicle(1010, entered));
+        let exited = vehicle_stamp(1020, false);
+        assert!(!recent_vehicle(1020, exited));
+        let still_on_foot = vehicle_stamp(1030, false);
+        assert!(!recent_vehicle(1030, still_on_foot));
+        let reentered = vehicle_stamp(1040, true);
+        assert!(recent_vehicle(1050, reentered));
+        assert!(!recent_vehicle(1040 + STALE_MS, reentered));
+    }
+
+    #[test]
+    fn driving_layer_is_opt_in_and_tracks_pedals_speed_and_acceleration() {
+        let drive = car(1000, 20.0, 20.0, 0.0, 1.0, 0.0);
+        assert_eq!(driving_levels(&drive, true, 3.0, 0.0, 1.0), (0.0, 0.0));
+        assert_eq!(driving_levels(&drive, false, 3.0, 100.0, 1.0), (0.0, 0.0));
+        assert_eq!(driving_levels(&Sample::default(), true, 0.0, 100.0, 1.0), (0.0, 0.0));
+        let (lt, rt) = driving_levels(&drive, true, 3.0, 50.0, 1.0);
+        assert_eq!(lt, 0.0);
+        assert!(rt > 0.2 && rt < 0.4);
+        assert!(rt > driving_levels(&drive, true, 0.0, 50.0, 1.0).1);
+        assert_eq!(driving_levels(&drive, true, 3.0, 100.0, 0.0), (0.0, 0.0));
+        let parked = car(1020, 0.0, 0.0, 0.0, 0.0, 0.0);
+        assert_eq!(driving_levels(&parked, true, 0.0, 100.0, 1.0), (0.0, 0.0));
+        let rev = car(1030, 0.0, 0.0, 0.0, 0.8, 0.0);
+        assert!(driving_levels(&rev, true, 0.0, 100.0, 1.0).1 > 0.2);
+        let coast = car(1040, 35.0, 35.0, 0.0, 0.0, 0.0);
+        let (lt, rt) = driving_levels(&coast, true, 0.0, 100.0, 1.0);
+        assert_eq!(lt, 0.0);
+        assert!((rt - 0.10).abs() < 1e-6);
+        let braking = car(1050, 20.0, 20.0, 0.0, 0.0, 1.0);
+        let (lt, rt) = driving_levels(&braking, true, -4.0, 100.0, 1.0);
+        assert!(lt > 0.2);
+        assert_eq!(rt, 0.0);
+        assert!(lt > driving_levels(&braking, true, 0.0, 100.0, 1.0).0);
+        let air = Sample { airborne: true, ..drive };
+        assert_eq!(driving_levels(&air, true, 3.0, 100.0, 1.0), (0.0, 0.0));
     }
 
     #[test]

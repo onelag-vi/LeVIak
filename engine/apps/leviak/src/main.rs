@@ -209,7 +209,7 @@ enum Command {
     /// 1024 or 2048 MiB to prevent `0x887A0005` Device Lost crashes.
     #[cfg(windows)]
     NvProfile {
-        /// Set the shader heap to 1024 or 2048 MiB (requires Administrator).
+        /// Set the shader heap to 512, 768, 1024 or 2048 MiB (requires Administrator).
         #[arg(long, value_name = "MB")]
         mb: Option<u32>,
         /// Remove the "Leviak (shader heap)" profile (requires Administrator).
@@ -250,6 +250,7 @@ fn training_snapshot() -> Result<()> {
 
 #[cfg(windows)]
 mod embedded_dlss;
+mod game_pick;
 
 fn main() -> Result<()> {
     #[cfg(leviak_profile_train)]
@@ -284,6 +285,8 @@ fn main() -> Result<()> {
         std::thread::sleep(std::time::Duration::from_millis(300));
         std::process::exit(1);
     }
+    #[cfg(windows)]
+    play_log::finish();
     result
 }
 
@@ -339,6 +342,10 @@ fn start(args: Vec<std::ffi::OsString>) -> Result<()> {
         unsafe { std::env::set_var(leviak_core::i18n::LANGUAGE, lang) };
     }
     leviak_core::logging::init();
+    #[cfg(windows)]
+    if matches!(play_log, Some(Ok(_))) {
+        play_log::say_where_it_crashes();
+    }
     match &play_log {
         Some(Ok(log)) => println!("log            {}", log.display()),
         Some(Err(why)) => println!("log            no play log: {why}"),

@@ -1,5 +1,5 @@
 //! The engine's view through the player's eyes (`leviak_game::hooks::FirstPerson`): the setting `first_person`, its F1 row, F7, a bound pad
-//! button, and now the title's own 1P/3P prompt, which a controller reaches.
+//! button, and, with `first_person_prompt`, the title's own 1P/3P prompt.
 //!
 //! [`install`] hooks `view_state::Update` (`title+0x42240E0`) right before the native 1P toggle check to drive one-shot transitions through the
 //! title's own `SetViewMode` and distance-preset helpers, unlocks and registers the title's native 1P/3P prompt (`0x5596a781`), and suppresses
@@ -19,6 +19,8 @@ use leviak_loader::callhook::{self, Regs};
 const THIRD_PERSON: u32 = 0;
 const FIRST_PERSON: u32 = 2;
 const DEFAULT_TP_DIST: u32 = 2;
+/// How many preferred distances the view state holds (`ViewStateLayout::pref_dists_at`).
+const PREF_DISTS: usize = 5;
 const NATIVE_FP_PROMPT_HASH: u32 = 0x5596_A781;
 const FP_BLINK_LAYER: u32 = 0x11;
 // Build b99f876b prompt-manager fired list offsets (`title+0x42242BA`).
@@ -47,6 +49,8 @@ struct ViewStateRuntime {
 
 static ON: AtomicBool = AtomicBool::new(false);
 static APPLIED: AtomicBool = AtomicBool::new(false);
+/// Whether the title's own prompt is among its prompts (`first_person_prompt`). Where another one has the same button, only one of the two can be there.
+static OFFERED: AtomicBool = AtomicBool::new(false);
 /// The native prompt toggled the switch since the settings last looked.
 /// Only that is queued, not the value: the settings read [`on`] when they
 /// take it, so a direct [`set`] racing the prompt cannot leave a stale value.
@@ -61,6 +65,11 @@ thread_local! {
 pub fn set(on: bool) {
     NATIVE_SYNC.store(false, Ordering::Release);
     store(on);
+}
+
+/// Whether the title offers the change of view by its own prompt, from the next frame on.
+pub fn offer(on: bool) {
+    OFFERED.store(on, Ordering::Release);
 }
 
 /// The switch's value (frame warping reads it through [`on`]).
@@ -250,6 +259,23 @@ unsafe fn title_update_presets(vs: *mut u8) {
 ///
 /// # Safety
 /// `vs` is the live view-state object matching `layout` on the update thread.
+/// Leaves no preferred distance that means first person. The title goes back to one with every update (`title+0xD47A50`) and with its own prompt
+/// (`title+0x42244C8`), and a saved game brings them with it: a release would then not last.
+///
+/// # Safety
+/// `vs` is a live view state matching `layout`.
+unsafe fn prefer_third_person(vs: *mut u8, layout: &ViewStateLayout) {
+    for n in 0..PREF_DISTS {
+        // SAFETY: the caller's promise.
+        unsafe {
+            let dist = vs.add(layout.pref_dists_at).cast::<u32>().add(n);
+            if dist.read_unaligned() == 0 {
+                dist.write_unaligned(DEFAULT_TP_DIST);
+            }
+        }
+    }
+}
+
 unsafe fn step_view_state(vs: *mut u8, layout: &ViewStateLayout, ops: &ViewStateOps) {
     // SAFETY: caller guarantees `vs` is a valid live view-state matching `layout`.
     unsafe {
@@ -290,6 +316,7 @@ unsafe fn step_view_state(vs: *mut u8, layout: &ViewStateLayout, ops: &ViewState
                     }
                 } else {
                     log_transition(mode, THIRD_PERSON, "prompt");
+                    prefer_third_person(vs, layout);
                     store(false);
                     APPLIED.store(false, Ordering::Relaxed);
                     NATIVE_SYNC.store(true, Ordering::Release);
@@ -326,6 +353,7 @@ unsafe fn step_view_state(vs: *mut u8, layout: &ViewStateLayout, ops: &ViewState
 
         APPLIED.store(false, Ordering::Relaxed);
         log_transition(mode, THIRD_PERSON, "option");
+        prefer_third_person(vs, layout);
         (ops.set_view_mode)(vs, THIRD_PERSON);
         if use_pref_dist != 0 {
             let dist = (ops.get_pref_dist)(vs);
@@ -375,8 +403,8 @@ unsafe extern "C" fn view_state_pre_toggle_returned(_rax: u64, slot: *mut u64) {
     }
 }
 
-fn should_inject_native_fp_prompt(mgr: u64, existing_hash: u32, ctx: u64) -> bool {
-    ptr_ok(mgr) && ptr_ok(ctx) && existing_hash != NATIVE_FP_PROMPT_HASH
+fn should_inject_native_fp_prompt(offered: bool, mgr: u64, existing_hash: u32, ctx: u64) -> bool {
+    offered && ptr_ok(mgr) && ptr_ok(ctx) && existing_hash != NATIVE_FP_PROMPT_HASH
 }
 
 /// Injects `NATIVE_FP_PROMPT_HASH` (`0x5596a781`) before `redirect_call` lets the
@@ -387,7 +415,7 @@ unsafe extern "C" fn register_prompt_entered(regs: *mut Regs) {
     };
     // SAFETY: `callhook` saved volatile registers; `rcx` is prompt manager, `rdx` is hash, `r8` is context.
     let r = unsafe { &*regs };
-    if !should_inject_native_fp_prompt(r.rcx, r.rdx as u32, r.r8) {
+    if !should_inject_native_fp_prompt(OFFERED.load(Ordering::Acquire), r.rcx, r.rdx as u32, r.r8) {
         return;
     }
     // SAFETY: same `RegisterPrompt(mgr, hash, ctx)` signature as the hooked call site (`title+0x417E80`).
@@ -503,6 +531,7 @@ mod tests {
         suppress_flag_ptr_at: 0x38,
         mode_at: 0x98,
         override_target_at: 0xA8,
+        pref_dists_at: 0xBC,
         suppress_frame_at: 0xD3,
         suspended_fp_at: 0xD4,
         override_active_at: 0xD6,
@@ -553,7 +582,9 @@ mod tests {
     fn make_vs() -> Vec<u8> {
         let mut buf = vec![0u8; 0x100];
         buf[0xA8..0xAC].copy_from_slice(&(-1i32).to_le_bytes());
-        buf[0xBC..0xC0].copy_from_slice(&DEFAULT_TP_DIST.to_le_bytes());
+        for at in (0xBC..0xD0).step_by(4) {
+            buf[at..at + 4].copy_from_slice(&DEFAULT_TP_DIST.to_le_bytes());
+        }
         buf[0xD8] = 1;
         buf[0xE8] = 1;
         buf
@@ -610,7 +641,12 @@ mod tests {
         assert!(APPLIED.load(Ordering::Relaxed));
         assert_eq!(take_native_sync(), Some(true));
         wr32(&mut vs, 0x98, FIRST_PERSON);
+        // A saved game that prefers first person on foot and in one kind of vehicle: the title would go right back. Other distances stay.
+        wr32(&mut vs, 0xBC, 0);
+        wr32(&mut vs, 0xC4, 3);
+        wr32(&mut vs, 0xCC, 0);
         unsafe { step_view_state(vs.as_mut_ptr(), &TEST_LAYOUT, &MOCK_OPS) };
+        assert_eq!([0xBC, 0xC0, 0xC4, 0xC8, 0xCC].map(|at| rd32(&vs, at)), [2, 2, 3, 2, 2]);
         assert!(!on());
         assert!(!APPLIED.load(Ordering::Relaxed));
         assert_eq!(take_native_sync(), Some(false));
@@ -667,6 +703,7 @@ mod tests {
         unsafe { step_view_state(vs.as_mut_ptr(), &TEST_LAYOUT, &MOCK_OPS) };
         assert_eq!(rd32(&vs, 0x98), THIRD_PERSON);
         assert_eq!(rd32(&vs, 0xAC), DEFAULT_TP_DIST);
+        assert_eq!(rd32(&vs, 0xBC), DEFAULT_TP_DIST);
         assert_eq!(vs[0xD8], 1);
         assert!(!APPLIED.load(Ordering::Relaxed));
 
@@ -717,11 +754,13 @@ mod tests {
         const CAM_CYCLE_HASH: u32 = 0xB363_75C2;
 
         // Hooked 3P camera-cycle call injects the native 1P prompt once before proceeding with 0xb36375c2.
-        assert!(should_inject_native_fp_prompt(VALID_PTR, CAM_CYCLE_HASH, VALID_PTR));
+        assert!(should_inject_native_fp_prompt(true, VALID_PTR, CAM_CYCLE_HASH, VALID_PTR));
         // Already registering the native 1P prompt hash skips injection to prevent duplication.
-        assert!(!should_inject_native_fp_prompt(VALID_PTR, NATIVE_FP_PROMPT_HASH, VALID_PTR));
+        assert!(!should_inject_native_fp_prompt(true, VALID_PTR, NATIVE_FP_PROMPT_HASH, VALID_PTR));
+        // Nobody asked for it: the title's own prompts stay as they are.
+        assert!(!should_inject_native_fp_prompt(false, VALID_PTR, CAM_CYCLE_HASH, VALID_PTR));
         // Invalid manager or context pointers skip injection.
-        assert!(!should_inject_native_fp_prompt(0, CAM_CYCLE_HASH, VALID_PTR));
-        assert!(!should_inject_native_fp_prompt(VALID_PTR, CAM_CYCLE_HASH, 0));
+        assert!(!should_inject_native_fp_prompt(true, 0, CAM_CYCLE_HASH, VALID_PTR));
+        assert!(!should_inject_native_fp_prompt(true, VALID_PTR, CAM_CYCLE_HASH, 0));
     }
 }

@@ -177,6 +177,7 @@ impl Mapper {
         // SAFETY: our queue and fence.
         let done = unsafe { self.queue.Signal(&self.fence, value) }.map_err(err("the mapping's signal"));
         self.told.store(value, Release);
+        super::stood::sent(super::stood::MAPPING, &self.fence, value);
         done
     }
 
@@ -274,12 +275,14 @@ impl Mapper {
         Ok(n)
     }
 
-    /// Lists sent to `queue` from now on find all memory that was asked for before, and in it what the processor wrote.
-    pub(crate) fn before(&self, queue: &ID3D12CommandQueue) -> Result<(), String> {
-        if let Some(c) = &self.carrier {
-            c.before(queue, |own| self.mapped(own))?;
-        }
-        self.mapped(queue)
+    /// Lists sent to `queue` from now on find all memory that was asked for before, and in it what the processor wrote. `Ok(true)`: the queue has to wait
+    /// for that.
+    pub(crate) fn before(&self, queue: &ID3D12CommandQueue) -> Result<bool, String> {
+        let copies = match &self.carrier {
+            Some(c) => c.before(queue, |own| self.mapped(own).map(drop))?,
+            None => false,
+        };
+        Ok(self.mapped(queue)? || copies)
     }
 
     /// The bytes at `from` are copied to byte `at` of `to`, which is title address `address`: lists that are submitted from now on find them there.
@@ -290,7 +293,7 @@ impl Mapper {
         let c = self.carrier.as_ref().ok_or("nobody copies what the processor writes")?;
         // SAFETY: the caller's.
         if unsafe { c.put(to, at, address, from, len) }? {
-            c.send(|own| self.mapped(own))?;
+            c.send(|own| self.mapped(own).map(drop))?;
         }
         Ok(())
     }
@@ -298,26 +301,29 @@ impl Mapper {
     /// The engine's processor says a word: `true` if it gets its value from the card, behind what is on its way there.
     pub(super) fn says(&self, word: &ID3D12Fence, value: u64) -> bool {
         // (If that fails the device is gone, and the next call says it.)
-        self.carrier.as_ref().is_some_and(|c| c.say(word, value, |own| self.mapped(own)).unwrap_or(false))
+        self.carrier.as_ref().is_some_and(|c| c.say(word, value, |own| self.mapped(own).map(drop)).unwrap_or(false))
     }
 
     /// Sends such copies a moment after they were asked for, until the process ends. (At once back where there are none.)
     pub(crate) fn work_copies(&self) {
         if let Some(c) = &self.carrier {
-            c.work(|own| self.mapped(own));
+            c.work(|own| self.mapped(own).map(drop));
         }
     }
 
     /// Lets `queue` wait for the memory alone.
-    fn mapped(&self, queue: &ID3D12CommandQueue) -> Result<(), String> {
+    fn mapped(&self, queue: &ID3D12CommandQueue) -> Result<bool, String> {
         let n = self.hurried()?;
         if self.done() >= n {
-            return Ok(());
+            return Ok(false);
         }
         self.waits.fetch_add(1, Relaxed);
+        super::stood::wanted(n);
         // SAFETY: a queue of the same device; the signal for the value is on ours already, or the thread that puts it there is on its way. (A device that
         // is gone lets nobody wait.)
-        unsafe { queue.Wait(&self.fence, n) }.map_err(err("a wait for mappings"))
+        unsafe { queue.Wait(&self.fence, n) }.map_err(err("a wait for mappings"))?;
+        super::stood::WAITS.on(super::stood::MAPPED, &self.fence, n);
+        Ok(true)
     }
 
     pub(crate) fn line(&self) -> String {

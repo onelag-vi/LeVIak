@@ -2,8 +2,11 @@
 //! ([`for_the_log`]): a card that is slow because it runs at its lowest clock, or with too little power, looks like a heavy scene in every other
 //! line there. Darner's (its `host/temps.rs`).
 //!
-//! NVIDIA's cards only: the driver's own `nvml.dll` is asked, on a thread of its own, once a second while the panel wants it, and every five for the log. It is only asked: nothing
-//! is set on the card. Any other card, a PC without that library, two cards alike and Wine have no line, for a value might be wrong.
+//! NVIDIA's cards: the driver's own `nvml.dll` is asked, on a thread of its own, once a second while the panel wants it, and every five for the log. It is only asked: nothing
+//! is set on the card. A PC without that library, two cards alike and Wine have no line, for a value might be wrong.
+//!
+//! Any other card (AMD's, Intel's): Windows is asked for what the driver tells it, the number Task Manager shows ([`Kernel`]), once a second and only
+//! while the panel wants it. The log has no line of these cards.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -27,6 +30,9 @@ static CELSIUS: AtomicU32 = AtomicU32::new(WAITING);
 /// When the panel last asked, in milliseconds after [`epoch`] (plus one: 0 is never).
 static ASKED: AtomicU64 = AtomicU64::new(0);
 static STARTED: Once = Once::new();
+/// The card is not NVIDIA's: its reader begins when the panel asks for the first time ([`start_by_windows`]).
+static BY_WINDOWS: AtomicBool = AtomicBool::new(false);
+static STARTED_BY_WINDOWS: Once = Once::new();
 
 /// Whether the log wants to know too ([`for_the_log`]).
 static LOGGED: AtomicBool = AtomicBool::new(false);
@@ -96,10 +102,14 @@ const HOLDS: &[(u64, &str)] = &[
     (0x100, "the screen's clock"),
 ];
 
-/// Has the log say every half a minute, from now on, what the card does. (There is a card by now, or there is no line.)
+/// Has the log say every half a minute, from now on, what the card does and how fast the processor goes. (There is a card by now, or it has no line.)
 pub(crate) fn for_the_log() {
+    static PROCESSOR: Once = Once::new();
     LOGGED.store(true, Ordering::Relaxed);
     STARTED.call_once(start);
+    if !super::super::f1::base::rig::on_wine() {
+        PROCESSOR.call_once(super::specs::for_the_log);
+    }
 }
 
 /// The log's line of some looks: none where nothing was answered. `battery`: whether the PC runs on one, if that is known.
@@ -187,6 +197,9 @@ fn millis() -> u64 {
 pub(super) fn gpu() -> Reading {
     ASKED.store(millis(), Ordering::Relaxed);
     STARTED.call_once(start);
+    if BY_WINDOWS.load(Ordering::Relaxed) {
+        STARTED_BY_WINDOWS.call_once(start_by_windows);
+    }
     reading_of(CELSIUS.load(Ordering::Relaxed))
 }
 
@@ -240,11 +253,47 @@ fn start() {
     }
     let Some(card) = crate::render::figures::card_ids() else { return give_up("no card") };
     if card.0 != NVIDIA {
-        return give_up("not an NVIDIA card");
+        return BY_WINDOWS.store(true, Ordering::Relaxed);
     }
     if std::thread::Builder::new().name("pc-temperature".into()).spawn(move || run(card)).is_err() {
         give_up("no thread");
     }
+}
+
+fn start_by_windows() {
+    let Some(luid) = crate::render::figures::card_luid() else { return give_up("no card") };
+    let run = move || {
+        let Some(card) = Kernel::open(luid) else { return give_up("Windows does not open the card") };
+        tracing::info!("panel: GPU temperature from Windows");
+        let mut failed = 0;
+        while for_the_panel(|| card.celsius(), &mut failed) {
+            std::thread::sleep(EVERY);
+        }
+        give_up("Windows has no temperature of this card");
+    };
+    if std::thread::Builder::new().name("pc-temperature".into()).spawn(run).is_err() {
+        give_up("no thread");
+    }
+}
+
+/// A round of the reader: asks for the temperature if the panel wants it. False: too many readings in a row came to nothing.
+fn for_the_panel(celsius: impl FnOnce() -> Option<u32>, failed: &mut u32) -> bool {
+    if millis().saturating_sub(ASKED.load(Ordering::Relaxed)) > ASKED_WITHIN.as_millis() as u64 {
+        return true;
+    }
+    match celsius().and_then(plausible) {
+        Some(c) => {
+            CELSIUS.store(c, Ordering::Relaxed);
+            *failed = 0;
+        }
+        None => {
+            *failed += 1;
+            if *failed < GIVE_UP_AFTER {
+                CELSIUS.store(WAITING, Ordering::Relaxed);
+            }
+        }
+    }
+    *failed < GIVE_UP_AFTER
 }
 
 fn run(card: (u32, u32, u32)) {
@@ -262,26 +311,51 @@ fn run(card: (u32, u32, u32)) {
                     tracing::info!("{line}");
                 }
                 lanes_seen(&looks);
+                crate::render::says_refresh();
                 looks.clear();
             }
         }
-        let asked = ASKED.load(Ordering::Relaxed);
-        if millis().saturating_sub(asked) <= ASKED_WITHIN.as_millis() as u64 {
-            match nvml.temperature(device).and_then(plausible) {
-                Some(c) => {
-                    CELSIUS.store(c, Ordering::Relaxed);
-                    failed = 0;
-                }
-                None => {
-                    failed += 1;
-                    if failed >= GIVE_UP_AFTER {
-                        return give_up("NVML stopped answering");
-                    }
-                    CELSIUS.store(WAITING, Ordering::Relaxed);
-                }
-            }
+        if !for_the_panel(|| nvml.temperature(device), &mut failed) {
+            return give_up("NVML stopped answering");
         }
         std::thread::sleep(EVERY);
+    }
+}
+
+/// A card opened for Windows' own questions (`D3DKMTQueryAdapterInfo`, `KMTQAITYPE_ADAPTERPERFDATA`). It is only asked, and closed when it is let go.
+struct Kernel(u32);
+
+impl Kernel {
+    fn open((low, high): (u32, i32)) -> Option<Kernel> {
+        use windows_sys::Wdk::Graphics::Direct3D::{D3DKMT_OPENADAPTERFROMLUID, D3DKMTOpenAdapterFromLuid};
+        use windows_sys::Win32::Foundation::LUID;
+        let mut open = D3DKMT_OPENADAPTERFROMLUID { AdapterLuid: LUID { LowPart: low, HighPart: high }, hAdapter: 0 };
+        // SAFETY: a structure of ours that the call fills in.
+        (unsafe { D3DKMTOpenAdapterFromLuid(&mut open) } == 0).then_some(Kernel(open.hAdapter))
+    }
+
+    /// The card's temperature in °C; none where its driver does not tell it (its structure is noughts then).
+    fn celsius(&self) -> Option<u32> {
+        use windows_sys::Wdk::Graphics::Direct3D::{D3DKMT_ADAPTER_PERFDATA, D3DKMT_QUERYADAPTERINFO, D3DKMTQueryAdapterInfo, KMTQAITYPE_ADAPTERPERFDATA};
+        let mut said = D3DKMT_ADAPTER_PERFDATA::default();
+        let mut query = D3DKMT_QUERYADAPTERINFO {
+            hAdapter: self.0,
+            Type: KMTQAITYPE_ADAPTERPERFDATA,
+            pPrivateDriverData: (&raw mut said).cast(),
+            PrivateDriverDataSize: size_of::<D3DKMT_ADAPTER_PERFDATA>() as u32,
+        };
+        // SAFETY: the card opened in `open`, and room for what is asked.
+        let answered = unsafe { D3DKMTQueryAdapterInfo(&mut query) } == 0;
+        // (Tenths of a degree.)
+        answered.then(|| said.Temperature.saturating_add(5) / 10)
+    }
+}
+
+impl Drop for Kernel {
+    fn drop(&mut self) {
+        use windows_sys::Wdk::Graphics::Direct3D::{D3DKMT_CLOSEADAPTER, D3DKMTCloseAdapter};
+        // SAFETY: opened in `open`, closed once.
+        unsafe { D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER { hAdapter: self.0 }) };
     }
 }
 
@@ -495,6 +569,36 @@ mod tests {
         assert!(look.core_mhz.is_some_and(|mhz| (1..10_000).contains(&mhz)), "{look:?}");
         assert!(look.busy.is_none_or(|busy| busy <= 100), "{look:?}");
         assert!(look.link.is_none_or(|(generation, lanes)| (1..=8).contains(&generation) && (1..=32).contains(&lanes)), "{look:?}");
+    }
+
+    /// The cards of this PC, whichever they are: only asked. One whose driver tells Windows how warm it is says something a card can have.
+    #[test]
+    fn windows_says_how_warm_a_card_is() {
+        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+        // SAFETY: plain questions.
+        let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory1>() }) else { return };
+        if super::super::super::f1::base::rig::on_wine() {
+            return;
+        }
+        for i in 0.. {
+            // SAFETY: as above.
+            let Ok(said) = (unsafe { factory.EnumAdapters1(i).and_then(|a| a.GetDesc1()) }) else { break };
+            let name = String::from_utf16_lossy(&said.Description);
+            let card = Kernel::open((said.AdapterLuid.LowPart, said.AdapterLuid.HighPart));
+            let began = Instant::now();
+            let celsius = card.as_ref().and_then(Kernel::celsius);
+            println!("{}: {celsius:?} C in {:.0?}", name.trim_end_matches('\0'), began.elapsed());
+            assert!(celsius.is_none_or(|c| c <= 125), "{celsius:?}");
+        }
+    }
+
+    #[test]
+    fn a_reader_gives_up_after_some_readings_that_came_to_nothing() {
+        ASKED.store(millis(), Ordering::Relaxed);
+        let mut failed = 0;
+        assert!((1..GIVE_UP_AFTER).all(|_| for_the_panel(|| None, &mut failed)));
+        assert!(for_the_panel(|| Some(61), &mut failed) && failed == 0);
+        assert!((1..GIVE_UP_AFTER).all(|_| for_the_panel(|| Some(0), &mut failed)) && !for_the_panel(|| None, &mut failed));
     }
 
     #[test]

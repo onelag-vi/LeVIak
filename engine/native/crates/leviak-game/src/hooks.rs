@@ -677,6 +677,12 @@ pub struct SettingsManager {
     pub lod_init: Function,
     /// First float only. The settings apply stores block +0x524 (`object_detail_distance`) here.
     pub world_lod: usize,
+    /// The renderer's own gamma, a float: block +0x490 x 0.05333334 + 1.6.
+    /// Two write it: `frame_render_settings_init_q` once, at +0x1E77A74, from
+    /// what is current then, and `frame_settings_listener_gamma_q`
+    /// (+0x25F3140) at an apply that changes it. The first registers the second
+    /// only at +0x1E77B69: an apply between the two is lost to the renderer.
+    pub gamma: usize,
     /// `frame_settings_mgr_apply(manager, settings, flag)`: copies a settings
     /// block (0x6F8 bytes) over the manager's current one and applies it. The
     /// only writer of the current block: the boot preset, the pending and the
@@ -1995,6 +2001,7 @@ const HOOKS: &[Hooks] = &[Hooks {
             rip_relative: &[9],
         },
         world_lod: 0x0A15_E200,
+        gamma: 0x693_A05C,
         apply: Function {
             rva: 0x1D7_0C40,
             // push r15, r14, r13, r12, rsi, rdi, rbp, rbx.
@@ -2304,6 +2311,7 @@ const HOOKS: &[Hooks] = &[Hooks {
             suppress_flag_ptr_at: 0x38,
             mode_at: 0x98,
             override_target_at: 0xA8,
+            pref_dists_at: 0xBC,
             suppress_frame_at: 0xD3,
             suspended_fp_at: 0xD4,
             override_active_at: 0xD6,
@@ -2566,6 +2574,9 @@ pub struct ViewStateLayout {
     pub mode_at: usize,
     /// Persistent override target view mode (`-1` none, `0` third person, `2` first person).
     pub override_target_at: usize,
+    /// The preferred distances, `[u32; 5]`, one for each kind of place the player is in (on foot, in a car, ...): `1..=3` third person, `0` first person.
+    /// Saved games bring them back.
+    pub pref_dists_at: usize,
     /// Per-frame first-person suppress byte cleared during view-state update.
     pub suppress_frame_at: usize,
     /// Non-zero when first-person view was dropped to third person and will auto-restore.

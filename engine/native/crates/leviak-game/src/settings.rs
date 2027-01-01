@@ -33,6 +33,8 @@ pub enum Target {
     /// The driver's low latency mode (`leviak_gpu::reflex`): 0 off, 1 on,
     /// 2 on with boost.
     Reflex,
+    /// What holds a tick back until the card can take its frame on AMD's cards (`render/low_latency.rs`): 0 nothing, 1 Anti-Lag 2, 2 LatencyFleX 2.
+    LowLatency,
     /// Native experimental Frame Warp & Async Reprojection (`leviak_gpu::framewarp`):
     /// 0 off (default), 1 auto (NVIDIA Reflex 2 / Native), 2 nvidia, 3 native, 4 async.
     FrameWarp,
@@ -87,6 +89,8 @@ pub enum Target {
     TextureDetail,
     /// The title's first-person camera: 0 off, 1 on.
     FirstPerson,
+    /// The game's own prompt for it among its prompts.
+    FirstPersonPrompt,
     /// Horizontal field of view in whole degrees at 16:9 for one view ([`Fov`]). Default leaves the camera alone.
     Fov(Fov),
     /// One of the title's screen effects ([`ScreenEffect`]): 0 left out, 1 kept (the
@@ -162,6 +166,8 @@ pub enum Ours {
     AspectRatio,
     /// The title makes so much larger a picture than the window is for, each way.
     Supersampling,
+    /// The indirect light's temporal resolve with the steady and hold rules: 0 off, 1 on.
+    SteadyLight,
     /// The picture fills the window whatever its shape is.
     Stretch,
     /// Black beside the menus that stop the game, on a picture wider than they are.
@@ -178,8 +184,6 @@ pub enum Ours {
     HdrWhite,
     /// On a screen in HDR: the brightest it shows, in nits, as the title is told (0: as the screen says).
     HdrPeak,
-    /// The indirect light is averaged over more frames where that is safe: 0 off, 1 on.
-    SteadyLight,
     /// Whether presents wait for the screen's refresh: 0 no, 1 always, 2 while the game keeps up with it.
     VSync,
     /// For a screen of OLED: black grounds in our panels, a dimmer interface, and what stands still moves now and then.
@@ -220,6 +224,7 @@ impl Target {
             Target::NeuralRenderingScale => Some("100%"),
             Target::Sharpener => Some("rcas"),
             Target::Reflex => Some("on"),
+            Target::LowLatency => Some("off"),
             Target::FrameWarp => Some("off"),
             Target::FrameWarpReach => Some("1.9°"),
             Target::NvapiCvv => Some("off"),
@@ -228,7 +233,7 @@ impl Target {
             Target::FrameGenerator => Some("xess"),
             Target::UnderScreen | Target::SharperTextures => Some("off"),
             Target::TextureDetail => Some("full"),
-            Target::FirstPerson => Some("off"),
+            Target::FirstPerson | Target::FirstPersonPrompt => Some("off"),
             // (In a vehicle through the eyes: the angle on foot, as when there was one angle for both.)
             Target::Fov(Fov::FirstInVehicle) => Some("as on foot"),
             Target::Fov(_) => Some("game"),
@@ -254,6 +259,7 @@ impl Target {
             Target::Field { .. } | Target::OutputSize { .. } | Target::DrawScale => true,
             Target::UpscalerScale
             | Target::Reflex
+            | Target::LowLatency
             | Target::FrameWarp
             | Target::FrameWarpReach
             | Target::Upscaler
@@ -277,6 +283,7 @@ impl Target {
             | Target::SharperTextures
             | Target::TextureDetail
             | Target::FirstPerson
+            | Target::FirstPersonPrompt
             | Target::Fov(_)
             | Target::ScreenEffect(_)
             | Target::Darkening
@@ -378,6 +385,8 @@ pub enum Light {
     Mirror,
     /// Whether rays of its probes and reflections get the light last seen where they go: 0 off (the estimate is put over the picture), 1 on.
     Probes,
+    /// With rays: paths of our own for the light surfaces get from others. 0: none, 1: one for each four points, 2: one for every point.
+    Paths,
 }
 
 impl Light {
@@ -388,7 +397,7 @@ impl Light {
             Light::RaysTriangles | Light::DistantShadows | Light::Water | Light::Probes => "on",
             Light::RaysCompaction => "title",
             Light::Passes => "run",
-            Light::ShadowLift | Light::Neutral | Light::Reflections => "off",
+            Light::ShadowLift | Light::Neutral | Light::Reflections | Light::Paths => "off",
             Light::Estimate => "0.8",
             Light::Air | Light::Mirror => "1",
         }
@@ -711,28 +720,35 @@ pub fn renamed_key(key: &str) -> Option<&'static str> {
 }
 
 /// Keys other programs that share the file keep there, which this one has nothing for: they stay as they are, and nobody is warned of them.
-/// (`language`: that of the menu, which ours keeps in a file of its own. `bind_` and `macro_`: buttons of the pad.)
+/// (`language`: that of the menu, which ours keeps in a file of its own. `mfg_unlocker`: a row F1 reads for itself. `bind_` and `macro_`: buttons of the pad.
+/// And two notes, which are no options: our own and the launcher's beside `frame_generator`, [`crate::generation::NOTE`], and the launcher's of who chose
+/// the size, `resolution_picked`.)
 pub fn anothers_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
-    ["language", "pipeline_cache_dir", "keep_graphics_pipelines"].contains(&key.as_str())
+    ["language", "pipeline_cache_dir", "keep_graphics_pipelines", "mfg_unlocker", "resolution_picked", crate::generation::NOTE].contains(&key.as_str())
         || key.starts_with("bind_")
         || key.starts_with("macro_")
 }
 
-/// Values of options that only such a program has something for: here it is as if the option were at its default. (`xess` was a choice of the
-/// version before this one. Who still had it saw frame generation switched on, and none was made.)
+/// Values of options that only such a program has something for: here it is as if the option were at its default.
 pub fn anothers_value(key: &str, value: &str) -> bool {
     let of: &[&str] = match key {
         "upscaler" => &["dittosr"],
         "frame_generator" => &["mvfg", "ditto"],
+        "dlss_preset" => &["e", "f"],
         _ => &[],
     };
     of.iter().any(|v| v.eq_ignore_ascii_case(value))
 }
 
 /// What a value of an earlier version is called today: Ray Reconstruction was a choice of the upscaler's, and is a row of its own beside DLSS now.
+/// And the model NVIDIA's library picks was `auto`.
 pub fn value_today<'a>(key: &str, value: &'a str) -> &'a str {
-    if key == "upscaler" && value.eq_ignore_ascii_case("dlss-rr") { "dlss" } else { value }
+    match key {
+        "upscaler" if value.eq_ignore_ascii_case("dlss-rr") => "dlss",
+        "dlss_preset" if value.eq_ignore_ascii_case("auto") => "default",
+        _ => value,
+    }
 }
 
 /// Every option, in the order of the file and the menu. Left out of the
@@ -767,6 +783,7 @@ pub const SETTINGS: &[Setting] = &[
             c("3840x2400", size(3840, 2400)),
             c("3840x2160", size(3840, 2160)),
             c("3840x1600", size(3840, 1600)),
+            c("3840x1200", size(3840, 1200)),
             c("3840x1080", size(3840, 1080)),
             c("3440x1440", size(3440, 1440)),
             c("2560x1600", size(2560, 1600)),
@@ -846,9 +863,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "upscaler",
         page: Page::Picture,
         label: "Upscaler",
-        about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS or FSR to change the render scale.",
+        about: "Game Default (TAAU) uses the game's upscaler. At 1920x1080 it renders at 1280x720. Select DLSS, FSR or XeSS to change the render scale.",
         target: Target::Upscaler,
-        choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("xess", 3.0)],
+        choices: &[c("off", 0.0), c("dlss", 1.0), c("fsr", 2.0), c("xess", 4.0)],
         when: When::Reset,
         env: Some("LEVIAK_UPSCALER"),
     },
@@ -985,7 +1002,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "hud_scale",
         page: Page::Picture,
         label: "HUD scale",
-        about: "Experimental: the size of the radar, which stays in the lower left corner. Not at 3840x2160, where the engine draws the interface into the picture itself.",
+        about: "Experimental: the size of the radar, which stays in the lower left corner. At 3840x2160, where the engine draws the interface into the picture itself, only if Frame Warp was on at the start.",
         target: Target::HudScale,
         choices: &[c("50%", 0.5), c("75%", 0.75), c("100%", 1.0), c("125%", 1.25), c("150%", 1.5)],
         when: When::Now,
@@ -1084,6 +1101,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("LEVIAK_REFLEX"),
     },
     Setting {
+        key: "low_latency",
+        page: Page::Picture,
+        label: "Low latency",
+        about: "Each step of the game waits until the card can take it, so what you do shows sooner. Anti-Lag 2: AMD's, in the driver (RX 5000 or newer); it rests with generated frames. LatencyFleX 2 (alpha of 2024): also with FSR and Leviak FG frames. No gain with VSync on; it uses about 95% of the card and may stutter slightly. Both rest with XeSS frames.",
+        target: Target::LowLatency,
+        choices: &[c("off", 0.0), c("antilag2", 1.0), c("latencyflex", 2.0)],
+        when: When::Now,
+        env: Some("LEVIAK_LOW_LATENCY"),
+    },
+    Setting {
         key: "frame_warp",
         page: Page::Picture,
         label: "NVIDIA Frame Warp",
@@ -1162,6 +1189,16 @@ pub const SETTINGS: &[Setting] = &[
         choices: SWITCH,
         when: When::Now,
         env: Some("LEVIAK_FIRST_PERSON"),
+    },
+    Setting {
+        key: "first_person_prompt",
+        page: Page::Picture,
+        label: "First-person button in the game",
+        about: "Puts the game's own button for first and third person among its on-screen prompts. It may take the place of another prompt on the same button, such as the one that calls the other character over. Off: F7 or a controller button bound to it still switches the view. Game build b99f876b only.",
+        target: Target::FirstPersonPrompt,
+        choices: SWITCH,
+        when: When::Now,
+        env: Some("LEVIAK_FIRST_PERSON_PROMPT"),
     },
     // (The first keeps its key from when it was the only one, so files that set it still do.)
     Setting {
@@ -1395,6 +1432,16 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("1", 1.0), c("off", 0.0), c("2", 2.0), c("4", 4.0)],
         when: When::Now,
         env: Some("LEVIAK_MIRROR_AMBIENT"),
+    },
+    Setting {
+        key: "path_tracing",
+        page: Page::Picture,
+        label: "Path tracing (experimental)",
+        about: "The light that surfaces get from others is traced from the points of the picture, in paths of up to four pieces. On: a path for each four points. Max: one for every point. Costs FPS and card memory (about 40 or 140 MB at 1440p). Only with ray tracing. Where it can't run the game's own light stays.",
+        target: Target::Light(Light::Paths),
+        choices: &[c("off", 0.0), c("on", 1.0), c("max", 2.0)],
+        when: When::Now,
+        env: Some("LEVIAK_PATH_TRACING"),
     },
     ours(
         "steady_light",
@@ -1635,7 +1682,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "panel_side",
         page: Page::Picture,
-        label: "F9 panel side",
+        label: "Performance panel side",
         about: "Put the F9 performance overlay in the top left (the default) or the top right corner of the screen.",
         target: Target::PanelSide,
         choices: PANEL_SIDES,
@@ -1650,13 +1697,13 @@ pub const SETTINGS: &[Setting] = &[
     untested("local_shadow_quality", "Local shadow quality", "Quality of the shadows of local lights.", 0x4b8, Kind::I32, QUALITY, When::Reset),
     untested("mirror_quality", "Mirror quality", "Quality of mirror reflections.", 0x4bc, Kind::I32, QUALITY, When::Reset),
     untested("particle_quality", "Particle quality", "Quality of particles.", 0x4c0, Kind::I32, QUALITY, When::Now),
-    untested("reflection_quality", "Reflection quality", "Quality of reflections.", 0x4c4, Kind::I32, QUALITY, When::Start("a crash was reported after changing reflections during play")),
+    untested("reflection_quality", "Reflection quality", "Quality of reflections.", 0x4c4, Kind::I32, QUALITY, When::Start("at once it can crash")),
     untested("subsurface_scatter_quality", "Subsurface scattering", "Quality of subsurface scattering (skin and the like).", 0x4c8, Kind::I32, QUALITY, When::Reset),
     untested("tessellation", "Tessellation", "Tessellation level.", 0x4d0, Kind::I32, QUALITY, When::Now),
-    untested("texture_quality", "Texture quality", "Texture quality; no reader of it was found.", 0x4d4, Kind::I32, QUALITY, When::Now),
+    untested("texture_quality", "Texture quality (no effect)", "Texture quality; no reader of it was found.", 0x4d4, Kind::I32, QUALITY, When::Now),
     untested("volumetrics_quality", "Volumetrics quality", "Fog and light shafts as a whole. The game leaves this one unused and goes by \"Volumetric lighting quality\" and \"Volumetric ray marching quality\": change those.", 0x4d8, Kind::I32, QUALITY, When::Now),
     untested("water_quality", "Water quality", "Water as a whole. The game leaves this one unused and goes by \"Water lighting quality\" and \"Water simulation quality\": change those.", 0x4dc, Kind::I32, QUALITY, When::Now),
-    untested("async_compute_enabled", "Asynchronous compute", "Lets the title run work on its asynchronous compute queue.", 0x4f0, Kind::Bool, SWITCH, When::Now),
+    untested("async_compute_enabled", "Asynchronous compute", "Lets the title run work on its asynchronous compute queue.", 0x4f0, Kind::Bool, SWITCH, When::Start("the title's switch for the queue is set once, before it runs")),
     untested("alpha_transmission", "Light through thin surfaces", "Quality of light through thin surfaces (leaves, cloth).", 0x4f4, Kind::I32, QUALITY, When::Now),
     untested("bvh_quality", "Ray-tracing structure quality", "Quality of the ray-tracing structures.", 0x4f8, Kind::I32, QUALITY, When::Now),
     untested("damage_models_enabled", "Damage models", "Damage models of vehicles and objects.", 0x4fc, Kind::Bool, SWITCH, When::Now),
@@ -1689,8 +1736,8 @@ pub const SETTINGS: &[Setting] = &[
     untested("people_texture_limit", "People texture limit", "Highest texture quality of people.", 0x57c, Kind::I32, QUALITY, When::Now),
     untested("people_props_texture_limit", "People props texture limit", "Highest texture quality of people's props.", 0x580, Kind::I32, QUALITY, When::Now),
     untested("pom_quality", "Parallax occlusion quality", "Quality of parallax occlusion mapping.", 0x584, Kind::I32, QUALITY, When::Now),
-    untested("rt_directional_shadows", "Ray-traced sun shadows", "Ray-traced shadows of the sun.", 0x588, Kind::I32, QUALITY, When::Now),
-    untested("rt_local_shadows", "Ray-traced local shadows", "Ray-traced shadows of local lights.", 0x58c, Kind::I32, QUALITY, When::Start("the title makes the scene they are traced in once, at start")),
+    untested("rt_directional_shadows", "Ray-traced sun shadows", "Ray-traced shadows of the sun. Above \"low\", a car's own shadow can go missing.", 0x588, Kind::I32, QUALITY, When::Now),
+    untested("rt_local_shadows", "Ray-traced local shadows", "Ray-traced shadows of local lights. Above \"low\", shadows of street lamps can go missing at night.", 0x58c, Kind::I32, QUALITY, When::Start("the title makes the scene they are traced in once, at start")),
     untested("rt_lod_light_shadows", "Ray-traced distant lights", "Ray-traced shadows of distant lights.", 0x590, Kind::Bool, SWITCH, When::Now),
     untested("rt_dynamic_shadows", "Ray-traced moving shadows", "Ray-traced shadows of moving objects.", 0x591, Kind::Bool, SWITCH, When::Now),
     untested("shadow_alpha_shadow_quality", "See-through shadow quality", "Quality of shadows of see-through surfaces.", 0x59c, Kind::I32, QUALITY, When::Now),
@@ -1745,9 +1792,9 @@ pub const SETTINGS: &[Setting] = &[
     ours(
         "pace",
         "Frame pacing",
-        "Each frame stays for the same number of screen refreshes. Auto: for as few as the PC keeps up with. Not with frame generation.",
+        "Each frame stays for the same number of screen refreshes. Auto: for as few as the PC keeps up with. Even: at even distances by the clock.",
         Ours::Pace,
-        &[c("off", 0.0), c("auto", -1.0), c("1", 1.0), c("2", 2.0), c("4", 4.0)],
+        &[c("off", 0.0), c("auto", -1.0), c("even", -2.0), c("1", 1.0), c("2", 2.0), c("4", 4.0)],
         When::Now,
         Some("LEVIAK_PACE"),
     ),
@@ -1845,7 +1892,7 @@ pub const SETTINGS: &[Setting] = &[
     ours(
         "discord_presence",
         "Discord Rich Presence",
-        "Your Discord profile shows that you play V3.4. It speaks only to the Discord app on this PC.",
+        "Your Discord profile shows that you play V3.5. It speaks only to the Discord app on this PC.",
         Ours::DiscordPresence,
         SWITCH,
         When::Now,
@@ -1980,7 +2027,7 @@ mod tests {
             assert_eq!(output_choice(&c.text.to_uppercase()), Some((w, h)));
             // Only offer unlisted sizes covered by the hosted patches.
             if !title_lists(w, h) {
-                assert!(w * 10 == h * 16 || w * 9 == h * 16 || w * 5 == h * 12 || w * 2 == h * 3 || w * 3 == h * 4 || [(2560, 1080), (3440, 1440), (3840, 1080), (3840, 1600), (5120, 1440), (5120, 2160)].contains(&(w, h)), "{w}x{h}");
+                assert!(w * 10 == h * 16 || w * 9 == h * 16 || w * 5 == h * 12 || w * 2 == h * 3 || w * 3 == h * 4 || [(2560, 1080), (3440, 1440), (3840, 1080), (3840, 1200), (3840, 1600), (5120, 1440), (5120, 2160)].contains(&(w, h)), "{w}x{h}");
                 assert!((640..=7680).contains(&w) && (360..=4320).contains(&h));
             }
         }
@@ -1990,6 +2037,10 @@ mod tests {
         assert_eq!(ui_plane(5120, 2160), (5171, 2182));
         assert_eq!(ui_plane(3840, 1600), (5184, 2160));
         assert_eq!(ui_plane(2560, 1080), (5120, 2160));
+        assert_eq!(ui_plane(3840, 1200), (6912, 2160));
+        assert_eq!(ui_plane(3840, 1080), (7680, 2160));
+        assert_eq!(output_choice("3840x1200"), Some((3840, 1200)));
+        assert_eq!(output_choice("3840x1080"), Some((3840, 1080)));
         assert_eq!(ui_plane(1920, 1080), (3840, 2160));
         assert_eq!(output_choice(" 2560x1600 "), Some((2560, 1600)));
         assert!(!title_lists(2560, 1600));

@@ -137,6 +137,119 @@ pub(super) fn set_folder(s: &mut State, cache: bool, value: &str) {
     }
 }
 
+/// Letters a typed folder may have: what goes into it has long names of its own, and Windows takes 260 in all.
+pub(super) const LONGEST_FOLDER: usize = 140;
+
+/// A folder typed in for a row: looked at, tried out and kept like a picked one. (Nothing: the default.)
+pub(super) fn type_folder(s: &mut State, cache: bool, text: &str) {
+    if folder_fixed(cache) || text.trim().is_empty() {
+        return set_folder(s, cache, "");
+    }
+    let (home, cache_now) = folders_in_use();
+    let now = if cache { cache_now.unwrap_or_default() } else { home.clone() };
+    // What it must not lie in, or hold: a folder cannot be copied into itself, and the saves and the cache are kept apart.
+    let apart = if cache { home.join("data") } else { home };
+    match typed_folder(text, cache, &now, &apart) {
+        Ok(folder) => {
+            let folder = folder.display().to_string();
+            set_folder(s, cache, &folder);
+            if folder_picked(cache).eq_ignore_ascii_case(&folder) {
+                say(s, crate::panels::f1::base::core::i18n::format("look.folder.goes", &[&folder]));
+            }
+        }
+        Err(why) => say(s, why),
+    }
+}
+
+/// The folder a typed text means, or what is wrong with it. One with files of others in it gets a folder of ours: when another is picked later, the
+/// whole folder goes along.
+fn typed_folder(text: &str, cache: bool, now: &Path, apart: &Path) -> Result<PathBuf, String> {
+    let format = crate::panels::f1::base::core::i18n::format;
+    let text = text.trim().trim_matches('"').trim().replace('/', "\\");
+    let b = text.as_bytes();
+    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && &b[1..3] == b":\\";
+    let names = || text[3..].split('\\').filter(|name| !name.is_empty());
+    let good = |name: &str| !name.ends_with(['.', ' ']) && !name.starts_with(' ') && !name.chars().any(|c| c.is_control() || r#":*?"<>|"#.contains(c));
+    if !drive || !names().all(good) {
+        return Err(t("look.folder.not_whole").to_owned());
+    }
+    let mut folder = PathBuf::from(format!("{}:\\", (b[0] as char).to_ascii_uppercase()));
+    folder.extend(names());
+    let small = |p: &Path| p.to_string_lossy().trim_end_matches('\\').to_ascii_lowercase();
+    if small(&folder) == small(now) {
+        return Ok(folder);
+    }
+    let ours = if cache { "leviak-cache" } else { "leviak" };
+    let ends_ours = folder.file_name().is_some_and(|name| name.eq_ignore_ascii_case(ours));
+    let has_ours = !cache && folder.join("data").is_dir();
+    let empty = std::fs::read_dir(&folder).map_or(true, |mut all| all.next().is_none());
+    if folder.parent().is_none() || !(empty || ends_ours || has_ours) {
+        folder.push(ours);
+    }
+    let within = |a: &Path, b: &Path| format!("{}\\", small(a)).starts_with(&format!("{}\\", small(b)));
+    if within(&folder, apart) || cache && within(apart, &folder) {
+        return Err(format("look.folder.overlaps", &[&apart.display()]));
+    }
+    tried(&folder).map_err(|e| format("look.folder.refused", &[&folder.display(), &e]))?;
+    Ok(folder)
+}
+
+/// Whether files can be made in `folder`; it is left as it was.
+fn tried(folder: &Path) -> std::io::Result<()> {
+    let made: Vec<&Path> = folder.ancestors().take_while(|p| !p.exists()).collect();
+    let file = folder.join(format!(".leviak-try-{}", std::process::id()));
+    let done = std::fs::create_dir_all(folder).and_then(|()| std::fs::File::create_new(&file)).and_then(|mut f| std::io::Write::write_all(&mut f, b"leviak"));
+    let _ = std::fs::remove_file(&file);
+    // (Only what is empty goes.)
+    made.iter().for_each(|p| drop(std::fs::remove_dir(p)));
+    done
+}
+
+#[cfg(test)]
+mod typed_folder_tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_folder_is_tried_and_kept_apart_from_what_others_have() {
+        let root = std::env::temp_dir().join(format!("hustler-typed-{}", std::process::id()));
+        let (home, full) = (root.join("home"), root.join("Games"));
+        for dir in [&home.join("data"), &full, &root.join("other").join("data")] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(full.join("of others.txt"), b"x").unwrap();
+        let of = |text: &Path, cache| typed_folder(&text.display().to_string(), cache, &home, if cache { Path::new("Q:\\data") } else { &home });
+        let low = |p: PathBuf| p.display().to_string().to_ascii_lowercase();
+        let new = root.join("a").join("b");
+        assert_eq!(low(of(&new, false).unwrap()), low(new.clone()));
+        assert!(!root.join("a").exists(), "nothing stays of the try");
+        assert_eq!(low(of(&full, false).unwrap()), low(full.join("leviak")));
+        assert_eq!(low(of(&full, true).unwrap()), low(full.join("leviak-cache")));
+        assert_eq!(low(of(&root.join("other"), false).unwrap()), low(root.join("other")), "one of ours from before");
+        assert_eq!(low(of(&home, false).unwrap()), low(home.clone()), "the one in use");
+        assert!(of(&home.join("deeper"), false).is_err(), "not into itself");
+        let data = home.join("data");
+        for overlaps in [&home, &data, &data.join("cache")] {
+            assert!(typed_folder(&overlaps.display().to_string(), true, &full, &data).is_err() || *overlaps == home, "{overlaps:?}");
+        }
+        // The home holds more than the cache: it gets a folder of its own there.
+        assert_eq!(low(typed_folder(&home.display().to_string(), true, &full, &data).unwrap()), low(home.join("leviak-cache")));
+        std::fs::write(root.join("file"), b"x").unwrap();
+        assert!(of(&root.join("file").join("in"), false).is_err(), "a file is in the way");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_typed_folder_is_a_whole_path_on_a_drive() {
+        for bad in ["leviak", "D:", "D:leviak", "\\\\server\\share\\leviak", "..\\x", "C:\\a\\..\\b", "C:\\a?", "C:\\a:b", "C:\\end. ", "%APPDATA%\\x"] {
+            let is = typed_folder(bad, false, Path::new("Q:\\x"), Path::new("Q:\\x"));
+            assert!(is.is_err(), "{bad}: {is:?}");
+        }
+        // (With the strokes a pad's keyboard has, and as copied from the Explorer.)
+        let now = Path::new("Z:\\Leviak\\Mine");
+        assert_eq!(typed_folder(" \"z:/leviak/mine/\" ", false, now, now).unwrap(), Path::new("Z:\\leviak\\mine"));
+    }
+}
+
 // ---------------------------------------------------------------- the lists
 
 /// A list shown in place of the tab's rows: IMPORT SAVE's saves, or what AUTO-DETECT changed.
@@ -352,8 +465,7 @@ pub(super) fn reset_all(s: &mut State) {
     for o in 0..s.opts.len() {
         if s.opts[o].env.is_none() {
             let def = s.opts[o].def;
-            let texts: Vec<&str> = def.choices.iter().map(|c| c.text).collect();
-            if let Some(to) = reset_pick(def.key, &texts) {
+            if let Some(to) = reset_pick(def.key) {
                 menu::change(s, o, to);
             }
         }
@@ -362,7 +474,7 @@ pub(super) fn reset_all(s: &mut State) {
         if start.key == "panel_shown" || super::extra::fixed(i) {
             continue;
         }
-        let default = if start.key == "panel_scale" { start.values.iter().position(|(v, _)| *v == "100").unwrap_or(0) } else { 0 };
+        let default = super::extra::default_of(start);
         if super::extra::current(s, i) != default {
             super::extra::set(s, i, default);
         }
@@ -370,34 +482,32 @@ pub(super) fn reset_all(s: &mut State) {
     if !menu::console_fixed() {
         menu::set_value(s, "console", None);
     }
+    crate::screenshot::set_names(None);
+    menu::set_value(s, super::look::SHOT_NAME, None);
     menu::set_value(s, rig::AUTO_KEY, None);
     menu::set_value(s, rig::OFFERED_KEY, None);
+    // (The size is the game's own again, 3840x2160 on any monitor: the next start puts in the monitor's, as the first one did.)
+    menu::set_value(s, "resolution_fitted", None);
     tracing::info!("settings       menu: every setting reset to its default");
     say(s, t("look.reset_all.done"));
 }
 
 /// What RESET ALL makes option `key` (its choices' texts `choices`): `None` keeps the
 /// player's value, `Some(None)` is the file's default. The frame-rate cap is kept, and so is
-/// `nvapi_cvv`: without it this version cannot start on some PCs. The
-/// upscaler goes off at native size, not to the default's DLSS at performance size and the
-/// title's 30 cap.
-fn reset_pick(key: &str, choices: &[&str]) -> Option<Option<usize>> {
-    let named = |text: &str| Some(choices.iter().position(|c| *c == text));
+/// `nvapi_cvv`: without it this version cannot start on some PCs. (Darner's reset
+/// turned the upscaler off at native size: here FSR is the default, and generated
+/// frames need one.)
+fn reset_pick(key: &str) -> Option<Option<usize>> {
     match key {
         "frame_rate" | "nvapi_cvv" => None,
-        "upscaler" => named("off"),
-        "upscaler_mode" => named("native"),
         _ => Some(None),
     }
 }
 
 #[test]
 fn reset_all_keeps_the_cap_and_what_the_next_start_needs() {
-    assert_eq!(reset_pick("frame_rate", &["30", "60"]), None);
-    assert_eq!(reset_pick("nvapi_cvv", &["off", "on"]), None);
-    assert_eq!(reset_pick("upscaler", &["off", "dlss", "fsr"]), Some(Some(0)));
-    assert_eq!(reset_pick("upscaler_mode", &["quality", "native"]), Some(Some(1)));
-    assert_eq!(reset_pick("resolution", &["1920x1080"]), Some(None));
+    assert_eq!(["frame_rate", "nvapi_cvv"].map(reset_pick), [None; 2]);
+    assert_eq!(["upscaler", "upscaler_mode", "frame_generation", "resolution"].map(reset_pick), [Some(None); 4]);
 }
 
 /// The local time as a file name can hold it: `2026-11-27 23-45-10`.
@@ -565,6 +675,49 @@ pub(super) fn zip_logs(s: &mut State) {
         }
     });
     say(s, t(if started.is_ok() { "look.zip_logs.zipping" } else { "look.zip_logs.failed" }));
+}
+
+pub(super) fn bug_bundle(s: &mut State) {
+    if crate::bug_bundle::take() {
+        say(s, t("look.bug_bundle.collecting"));
+    }
+}
+
+/// The photos taken with the game's phone as files, on a thread of its own; their folder is shown then.
+pub(super) fn phone_photos(s: &mut State) {
+    let work = || {
+        let note = match crate::screenshot::phone_photos() {
+            Ok((folder, done)) => {
+                tracing::info!("settings       menu: the phone's photos: {done:?}");
+                if done.new + done.there == 0 {
+                    t(if done.unread == 0 { "look.phone_photos.none" } else { "look.phone_photos.failed" }).to_owned()
+                } else {
+                    if let Err(e) = std::process::Command::new("explorer.exe").arg(&folder).spawn() {
+                        tracing::warn!("settings       menu: File Explorer did not start ({e})");
+                    }
+                    t("look.phone_photos.done").replace("{new}", &done.new.to_string()).replace("{all}", &(done.new + done.there).to_string())
+                }
+            }
+            Err(e) => {
+                tracing::warn!("settings       menu: the phone's photos were not written ({e})");
+                t("look.phone_photos.failed").to_owned()
+            }
+        };
+        crate::panels::notice(t("look.phone_photos.label"), note.clone());
+        menu_says(&note);
+    };
+    if std::thread::Builder::new().name("leviak-photos".to_owned()).spawn(work).is_err() {
+        say(s, t("look.phone_photos.failed"));
+    }
+}
+
+pub(crate) fn menu_says(note: &str) {
+    if let Some(s) = super::state().as_mut()
+        && super::menu_open()
+    {
+        say(s, note);
+        super::look::show(s);
+    }
 }
 
 /// A note the zip thread left, for the next showing.

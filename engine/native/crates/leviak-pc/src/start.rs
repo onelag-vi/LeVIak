@@ -14,7 +14,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::RtlCaptureStackBackTrace;
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 
 use crate::system::{self, Game};
-use crate::{achievements, advice, engine, impulse, mods, online, panels, player, quicksave, render, rows, scale, scene, scripthook, session, settings, title, trainer, update_check};
+use crate::{achievements, advice, engine, idle_camera, impulse, mods, online, panels, player, quicksave, render, rows, scale, scene, scripthook, session, settings, title, trainer, unread, update_check};
 
 /// Everything of ours is in place when this comes back: with where the thread goes on, at the engine's own entry point. If the game cannot start, the
 /// process ends here and says why.
@@ -138,7 +138,7 @@ fn game(at: &Folders) -> Result<Game, String> {
 /// `nv-profile --mb <MiB>`: the menu's row for the driver's store of programs starts the program so, as administrator.
 fn asks_for_room(mut arguments: impl Iterator<Item = String>) -> Option<u32> {
     let asked = arguments.next()? == "nv-profile" && arguments.next()? == "--mb";
-    arguments.next().filter(|_| asked)?.parse().ok().filter(|mib| [1024, 2048].contains(mib))
+    arguments.next().filter(|_| asked)?.parse().ok().filter(|mib| crate::panels::HEAP_SIZES.contains(mib))
 }
 
 /// Where the game begins; nothing: this process is not for playing.
@@ -158,6 +158,7 @@ fn set_up() -> Result<Option<usize>, String> {
     if !own.name.is_empty() {
         tracing::info!("this version: {}", own.name);
     }
+    unread::say();
     let mut at = Folders::find()?;
     tracing::info!("the game's files: {}; the player's: {}; what can be made again: {}", at.game.display(), at.data.display(), at.cache.cache_dir.display());
     let places = render::Places {
@@ -174,7 +175,10 @@ fn set_up() -> Result<Option<usize>, String> {
         tracing::warn!("the game runs already, with what is in {}: it is in front now", at.data.display());
         return Ok(None);
     }
-    tracing::info!("the PC: {}", panels::pc());
+    // SAFETY: a plain question.
+    let up = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() };
+    tracing::info!("the PC: {}; Windows started {} ago", panels::pc(), days(up));
+    system::faults::begins();
     at.own = player::begins(&at.data, &at.game);
     render::begins_again(&places);
     render::streamline::remembers_in(&places.pipelines);
@@ -197,11 +201,13 @@ fn set_up() -> Result<Option<usize>, String> {
     crashes(&at, base);
     let game = game(&at)?;
     session::begins(&game, &at.data);
-    let host = leviak_input::Host { image: image.clone(), game: at.game.clone(), frame: render::frames::now, world_drawn: render::frames::world_drawn, held_out: panels::open, first_look: achievements::pause::first_look, ask: panels::asked, tell: panels::brief, controls_ready: trainer::controls_ready, hold: trainer::hold_controls };
+    let host = leviak_input::Host { image: image.clone(), game: at.game.clone(), frame: render::frames::now, world_drawn: render::frames::world_drawn, held_out: panels::open, first_look: scene::menu::first_look, ask: panels::asked, tell: panels::brief, controls_ready: trainer::controls_ready, hold: trainer::hold_controls };
     // SAFETY: the program of this build, by the hash of the file it was made from; nothing of it has run, and this is its first thread.
     unsafe {
-        engine::threads::recording_threads(base);
+        render::wine::tells_vkd3d();
         render::card()?;
+        // (Before any hook, and behind the card: whether the engine's compute queues stay goes by that, too.)
+        engine::threads::recording_threads(base);
         scale::install(base)?;
         let hooks = leviak_game::hooks::hooks(title::BUILD).ok_or("the engine: there is no table for this build")?;
         render::upscaler::install(base, hooks, settings::upscaler_kept())?;
@@ -225,8 +231,11 @@ fn set_up() -> Result<Option<usize>, String> {
         achievements::tell_of_steps();
         scripthook::install(title::BUILD, base);
         trainer::install(base);
+        idle_camera::install();
         impulse::install();
         quicksave::install(base);
+        #[cfg(feature = "bench-remote")]
+        crate::bench_remote::scripts_hooked();
     }
     let libraries = system::libraries();
     let programs: Vec<_> = std::iter::once((title::PROGRAM, &image)).chain(libraries.iter().map(|(name, library)| (&**name, library))).collect();
@@ -253,9 +262,10 @@ fn crashes(at: &Folders, base: usize) {
     // (A mission's script that lets go of what it never had, and a search that finds no model.)
     let on = leviak_loader::guard_scripts(base);
     tracing::info!("a script's clean-up and a search without their data are {}", if on { "answered (LEVIAK_SCRIPT_NULL=0: not)" } else { "left to crash" });
-    // (A draw whose pass has no pipeline.)
-    let on = leviak_loader::leave_out_empty_draws(base);
-    tracing::info!("a draw without a pipeline is {}", if on { "left out (LEVIAK_PC_EMPTY_DRAWS=0: not)" } else { "left to crash" });
+    // (A draw whose pass has no pipeline, and a body's height without the object a number is taken from.)
+    let [draws, heights] = leviak_loader::leave_out_empty_draws(base);
+    tracing::info!("a draw without a pipeline is {}", if draws { "left out (LEVIAK_PC_EMPTY_DRAWS=0: not)" } else { "left to crash" });
+    tracing::info!("a body's height without its object is {}", if heights { "worked out (LEVIAK_PC_EMPTY_DRAWS=0: not)" } else { "left to crash" });
     // (An object that another thread took away between the question and the use, and stops of the title's own.)
     let on = leviak_loader::answer_title_faults(base);
     tracing::info!("the title's known faults are {}", if on { "answered (LEVIAK_PC_TITLE_FAULTS=0: not)" } else { "left to crash" });
@@ -283,9 +293,25 @@ fn crashes(at: &Folders, base: usize) {
     unsafe { signal(ABORT, aborted) };
 }
 
+/// So many milliseconds in days, hours and minutes. (Some lags end with a restart of Windows; "shut down" is none where Windows starts fast.)
+fn days(milliseconds: u64) -> String {
+    let minutes = milliseconds / 60_000;
+    match (minutes / 1440, minutes / 60 % 24, minutes % 60) {
+        (0, 0, m) => format!("{m} min"),
+        (0, h, m) => format!("{h} h {m} min"),
+        (d, h, _) => format!("{d} d {h} h"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn how_long_windows_runs_is_said_in_days() {
+        let of = |d: u64, h: u64, m: u64| days(((d * 24 + h) * 60 + m) * 60_000 + 59_999);
+        assert_eq!([of(0, 0, 0), of(0, 0, 59), of(0, 1, 0), of(0, 23, 5), of(1, 0, 7), of(49, 17, 3)], ["0 min", "59 min", "1 h 0 min", "23 h 5 min", "1 d 0 h", "49 d 17 h"]);
+    }
 
     #[test]
     fn an_error_is_said_with_its_causes() {

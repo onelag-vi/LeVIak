@@ -282,6 +282,8 @@ enum MdDef {
 
 #[derive(Default)]
 pub(crate) struct Module {
+    /// The one repeated question of `opt.rs`'s `fold_ped_search` is still to be found (only in that program, for an RX 7000).
+    pending_ped_search: bool,
     types: Vec<TypeDef>,
     type_ids: FxHashMap<TypeDef, u32>,
     /// Cached primitive type ids, populated on first insertion so `types` order

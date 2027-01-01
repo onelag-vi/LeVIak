@@ -7,8 +7,11 @@
 //! coordinates from the tick hung or crashed the title in about one call of
 //! twenty. `PAUSE_CLOCK` hangs the title and is never called.
 
+use std::time::Duration;
+
 use super::camera::{self, Pose};
 use super::natives::{Cells, Native, Natives};
+use crate::trainer::scripted::{self, Set};
 
 /// A ped as the natives name it: two cells.
 pub(super) type Ped = [u64; 2];
@@ -83,6 +86,24 @@ pub(super) trait World {
         Ok(())
     }
     fn title_cameras(&self) {}
+    /// An explosion there, so many times as strong.
+    fn explode(&self, _at: [f32; 3], _scale: f32, _kind: u64) {}
+    /// Where the bench kit's flight is (x, y) and in which part of its route, while one is under way.
+    fn flight(&self) -> Option<([f32; 2], u32)> {
+        None
+    }
+    /// The title's pause menu is opened for so long; how it went, once it is closed; and it is closed at once, for the scene is over.
+    fn open_menu(&self, _long: Duration) -> Result<(), String> {
+        Ok(())
+    }
+    fn menu_went(&self) -> Option<Result<String, String>> {
+        Some(Ok(String::new()))
+    }
+    fn close_menu(&self) {}
+    /// One of the trainer's options gets another value; gives the one it had.
+    fn trainer(&self, to: Set) -> Result<Set, String> {
+        Ok(to)
+    }
 }
 
 /// How far the picture's camera is from the player, in metres.
@@ -219,6 +240,30 @@ impl World for Natives<'_> {
     fn title_cameras(&self) {
         camera::end();
     }
+    /// The vector in two cells, the kind, the scale, heard, not unseen, and how much it shakes the camera.
+    fn explode(&self, at: [f32; 3], scale: f32, kind: u64) {
+        let v = vector(at);
+        self.call(Native::AddExplosion, &mut cells(&[v[0], v[1], kind, u64::from(scale.to_bits()), 1, 0, u64::from(1f32.to_bits())]), 7, 0);
+    }
+    #[cfg(feature = "bench-remote")]
+    fn flight(&self) -> Option<([f32; 2], u32)> {
+        crate::bench_remote::flight()
+    }
+    fn open_menu(&self, long: Duration) -> Result<(), String> {
+        super::menu::open(long)
+    }
+    fn menu_went(&self) -> Option<Result<String, String>> {
+        super::menu::went()
+    }
+    fn close_menu(&self) {
+        super::menu::ends();
+    }
+    fn trainer(&self, to: Set) -> Result<Set, String> {
+        scripted::works()?;
+        let was = to.now();
+        to.put();
+        Ok(was)
+    }
 }
 
 /// A world for tests: the player stands where the last teleport put it, the
@@ -226,6 +271,12 @@ impl World for Natives<'_> {
 #[cfg(test)]
 #[derive(Default)]
 pub(super) struct Fake {
+    /// What the trainer's options were last set to; it does nothing at all.
+    pub options: std::cell::RefCell<Vec<Set>>,
+    pub flight: std::cell::Cell<Option<([f32; 2], u32)>>,
+    /// How the title's menu went, once it did.
+    pub menu: std::cell::RefCell<Option<Result<String, String>>>,
+    pub no_trainer: std::cell::Cell<bool>,
     pub(super) at: std::cell::Cell<[f32; 3]>,
     pub(super) did: std::cell::RefCell<Vec<String>>,
     /// One per call that hid the player; a show takes one off.
@@ -284,6 +335,32 @@ impl World for Fake {
     }
     fn title_cameras(&self) {
         self.did.borrow_mut().push("title cameras".into());
+    }
+    fn explode(&self, at: [f32; 3], scale: f32, kind: u64) {
+        self.did.borrow_mut().push(format!("explode {} {} {} x{scale} kind {kind}", at[0].round(), at[1].round(), at[2].round()));
+    }
+    fn flight(&self) -> Option<([f32; 2], u32)> {
+        self.flight.get()
+    }
+    fn open_menu(&self, long: Duration) -> Result<(), String> {
+        self.did.borrow_mut().push(format!("menu {}", long.as_millis()));
+        Ok(())
+    }
+    fn menu_went(&self) -> Option<Result<String, String>> {
+        self.menu.take()
+    }
+    fn close_menu(&self) {
+        self.did.borrow_mut().push("menu ends".into());
+    }
+    fn trainer(&self, to: Set) -> Result<Set, String> {
+        if self.no_trainer.get() {
+            return Err("no trainer".into());
+        }
+        let mut options = self.options.borrow_mut();
+        let was = options.iter().find(|set| set.key() == to.key()).copied().unwrap_or_else(|| to.now());
+        options.retain(|set| set.key() != to.key());
+        options.push(to);
+        Ok(was)
     }
     fn press(&self, _control: u32, _value: f32) {
         self.presses.set(self.presses.get() + 1);

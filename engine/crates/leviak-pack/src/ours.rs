@@ -32,14 +32,23 @@ pub(crate) struct Ours {
     /// The form that takes its views from registers the root signature serves, and the list of those (`.tabled`).
     tabled: Option<&'static [u8]>,
     registers: Option<&'static str>,
-    /// The code of its raw form, if it has one, as it is and with its views at registers (`build.rs`).
-    raw: [Option<&'static [u8]>; 2],
     /// Of one that traces, the same with every ray a miss, for a card that refuses the other (`shaders/replace/no_rays.hlsli`).
     no_rays: Option<&'static [u8]>,
     /// Of the sun's traced shadows, the same with one view for all lanes at a time, for RX 7000 cards (`build.rs`, `in_turns`).
     turns: Option<&'static [u8]>,
+    /// Of one that asks whether a number is none or infinite, the same compiled without the `fast` flag, for AMD's cards ([`exact_ones`]).
+    exact: Option<&'static [u8]>,
+    /// `turns` likewise.
+    turns_exact: Option<&'static [u8]>,
     /// It does what the translation does, in less of an AMD card's time (`shaders/replace-amd`, most from recompdev/tequila, GPL-3.0-or-later; `NOTICE.md`).
     faster: bool,
+}
+
+/// Whether AMD's cards take the forms without the `fast` flag: not with `LEVIAK_EXACT_REPLACEMENTS=0` where the pack is made. (`leviak-pc`'s
+/// `render/renewed.rs` reads the same word.)
+fn exact_ones() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LEVIAK_EXACT_REPLACEMENTS").map_or(true, |v| v.trim() != "0"))
 }
 
 /// Programs of which the ready pack has the plain translation, its views in the root signature, where our replacement opens each view through
@@ -102,17 +111,6 @@ pub(crate) fn traces(code: &[u8]) -> bool {
     wants.is_some_and(|wants| wants & TIER_1_1 != 0)
 }
 
-/// Whether one of ours for program `hash` has a raw form.
-pub(crate) fn has_raw(hash: u64) -> bool {
-    OURS.iter().any(|o| o.hash == hash && o.raw[0].is_some())
-}
-
-/// Whether both raw forms of ours for `hash` are there and other code than the usual ones.
-#[cfg(test)]
-pub(crate) fn raw_differs(hash: u64) -> bool {
-    OURS.iter().filter(|o| o.hash == hash).any(|o| o.raw[0].is_some_and(|raw| raw != o.code) && o.raw[1].is_some() && o.raw[1] != o.tabled)
-}
-
 /// The lines of a file without what is said in them.
 fn lines(text: &str) -> impl Iterator<Item = Vec<&str>> {
     text.lines().map(|l| l.split('#').next().unwrap_or_default().split_whitespace().collect::<Vec<_>>()).filter(|w| !w.is_empty())
@@ -144,16 +142,17 @@ fn declared(code: &[u8]) -> Result<Vec<(u32, u8)>, String> {
 }
 
 impl Ours {
-    /// The same with the code of its raw form; `None` where it has none.
-    pub(crate) fn raw(&self) -> Option<Self> {
-        let [code, tabled] = self.raw;
-        Some(Self { code: code?, tabled: self.tabled.and(tabled), raw: [None; 2], ..*self })
-    }
-
     /// Its code for this card.
     fn code(&self) -> &'static [u8] {
-        let without = self.no_rays.filter(|_| !emit::host_ray_queries());
-        without.or(self.turns.filter(|_| emit::for_rdna3())).unwrap_or(self.code)
+        self.code_for(emit::host_ray_queries(), emit::for_rdna3(), emit::host_amd() && exact_ones())
+    }
+
+    fn code_for(&self, rays: bool, rdna3: bool, exact: bool) -> &'static [u8] {
+        match (self.no_rays, self.turns) {
+            (Some(without), _) if !rays => without,
+            (_, Some(turns)) if rdna3 => self.turns_exact.filter(|_| exact).unwrap_or(turns),
+            _ => self.exact.filter(|_| exact).unwrap_or(self.code),
+        }
     }
 
     /// The structures its code for this card traces: none where every ray is a miss.
@@ -339,6 +338,23 @@ impl Ours {
 #[cfg(test)]
 pub(crate) fn all() -> bool {
     !OURS.is_empty() && OURS.iter().all(|o| o.structures().is_ok() && declared(o.code).is_ok())
+}
+
+/// How many of ours have an exact form and how many trace without one (their code has no such flag as it is); whether every other card's code is what it was; and whether the exact forms bind and
+/// trace what the others do and are other code.
+#[cfg(test)]
+pub(crate) fn exact() -> (usize, usize, bool, bool) {
+    let was = |o: &Ours, rays: bool, rdna3: bool| o.no_rays.filter(|_| !rays).or(o.turns.filter(|_| rdna3)).unwrap_or(o.code);
+    let all = [(false, false), (false, true), (true, false), (true, true)];
+    let same = OURS.iter().all(|o| all.into_iter().all(|(rays, rdna3)| o.code_for(rays, rdna3, false) == was(o, rays, rdna3)));
+    let alike = |a: &[u8], b: &[u8]| a != b && traces(a) == traces(b) && declared(a).is_ok_and(|a| declared(b).is_ok_and(|b| a == b));
+    let fits = OURS.iter().all(|o| {
+        o.exact.is_none_or(|e| alike(e, o.code) && o.code_for(true, false, true) == e)
+            && (o.turns.is_some() || o.turns_exact.is_none())
+            && o.turns.zip(o.turns_exact).is_none_or(|(t, e)| alike(e, t) && o.code_for(true, true, true) == e)
+    });
+    OURS.iter().filter(|o| o.exact.is_some() || o.turns_exact.is_some()).for_each(|o| println!("{:016x}: {} bytes, exact {:?}, in turns {:?}", o.hash, o.code.len(), o.exact.map(<[u8]>::len), o.turns_exact.map(<[u8]>::len)));
+    (OURS.iter().filter(|o| o.exact.is_some()).count(), OURS.iter().filter(|o| o.exact.is_none() && traces(o.code)).count(), same, fits)
 }
 
 /// How many of ours trace, and whether each of them has a form that does not and binds nothing the other does not.

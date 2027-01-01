@@ -1509,6 +1509,19 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
     }
 
     #[test]
+    fn space_held_makes_the_parachutes_smoke() {
+        let (c, notes) = Config::parse(include_str!("../../../config/truekeys.ini"));
+        assert!(notes.is_empty(), "{notes:?}");
+        let (space, spare) = (key_code("Space").unwrap(), key_code("F24").unwrap());
+        // The game reads it from one key only, which nothing else is on.
+        let on = |code| c.keybind.iter().filter(|(_, k)| *k == code).map(|(n, _)| n.as_str()).collect::<Vec<_>>();
+        assert!(on(spare).contains(&"PARACHUTE_SMOKE") && on(spare).iter().all(|n| *n == "PARACHUTE_SMOKE" || n.starts_with("MELEE_GRAPPLE_ATTACK")));
+        assert!(on(space).contains(&"JUMP") && on(space).contains(&"PARACHUTE_DEPLOY") && !on(space).contains(&"PARACHUTE_SMOKE"));
+        let t = c.lookup(&c.chain("foot", false), space).expect("Space on foot");
+        assert!(t.len() == 1 && t[0].hold && matches!(t[0].what, What::Key(k) if k == spare), "{t:?}");
+    }
+
+    #[test]
     fn r_also_melees_on_foot() {
         // Doors and objects: R presses the punches' native key F23 too (on foot and aiming, which
         // falls through to [foot]); vehicles keep R as it was.
@@ -1522,7 +1535,14 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
         // Without a gun only a short press does: held, R belongs to the prompt that asks for it.
         for aim in [false, true] {
             let t = c.lookup(&c.with_layer(c.chain("foot", aim), "melee"), r).expect("[melee] R");
-            assert!(t.len() == 1 && matches!(t[0].what, What::Key(k) if k == key_code("F23").unwrap()) && t[0].short && !t[0].tap, "{t:?}");
+            let (kick, choke) = (key_code("F23").unwrap(), key_code("F24").unwrap());
+            let on = |key: u16| t.iter().filter(|t| matches!(t.what, What::Key(k) if k == key)).map(|t| (t.short, t.hold, t.tap)).collect::<Vec<_>>();
+            assert_eq!(on(kick), [(true, false, false)]);
+            // Whoever holds somebody chokes them with R held, and nothing kicks or punches along with it.
+            assert_eq!(on(choke), [(true, false, false), (false, true, false)]);
+            let does = |key: u16| c.keybind.iter().filter(|(_, k)| *k == key).map(|(n, _)| n.as_str()).collect::<Vec<_>>();
+            assert!(does(choke).contains(&"MELEE_GRAPPLE_ATTACK_HOLD_ON") && !does(choke).iter().any(|n| n.starts_with("MELEE_ATTACK")));
+            assert!(!does(kick).iter().any(|n| n.starts_with("MELEE_GRAPPLE")), "one key per action");
         }
     }
 
@@ -1541,8 +1561,8 @@ WheelUp = SNIPER_ZOOM_IN_SECONDARY
             assert!(t.iter().any(|t| matches!(t.what, What::Key(k) if k == key_code("F23").unwrap())));
         }
         let f23 = key_code("F23").unwrap();
-        for a in ["MELEE_ATTACK", "MELEE_ATTACK_HOLD_ON", "MELEE_GRAPPLE_ATTACK"] {
-            assert!(c.keybind.iter().any(|(n, kc)| *kc == f23 && n == a), "{a}");
+        for (a, key) in [("MELEE_ATTACK", f23), ("MELEE_ATTACK_HOLD_ON", f23), ("MELEE_GRAPPLE_ATTACK", key_code("F24").unwrap())] {
+            assert!(c.keybind.iter().any(|(n, kc)| *kc == key && n == a), "{a}");
         }
     }
 

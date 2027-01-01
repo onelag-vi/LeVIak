@@ -6,12 +6,14 @@
 //! neither. While nobody asks, no list has a clock. ([`super::clock`] tells the kinds of work apart, and is for looking into it.)
 //!
 //! The log asks too, with each of its regular lines, for the three seconds behind it ([`line`]): with a limit of the frame rate, a card that needs longer
-//! and longer for a frame shows in nothing else until it is over the limit.
+//! and longer for a frame shows in nothing else until it is over the limit. And it says how long the queue stood between two lists, and what for: a card
+//! that is not busy while the game waits for it was given its work late, or waits for something itself.
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::*};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D12::*;
+use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
 use super::recorder::Open;
 use crate::d3d::err;
@@ -28,12 +30,22 @@ const NONE: u8 = 0;
 const BEGUN: u8 = 1;
 const ENDED: u8 = 2;
 
+/// What a queue has to wait for before a list: a word of the engine's, memory (or what the processor wrote there), rows of an older list.
+pub(super) const WORD: u8 = 1;
+pub(super) const MEMORY: u8 = 2;
+pub(super) const ROWS: u8 = 4;
+/// The list was not there yet.
+const LATE: usize = 8;
+
 struct Work {
+    queue: ID3D12CommandQueue,
     heap: ID3D12QueryHeap,
     answers: ID3D12Resource,
     /// The answers, for the processor.
     seen: usize,
     lists: [AtomicU8; LISTS],
+    /// When a list was handed to its queue, by the processor's clock, and behind what.
+    given: [(AtomicU64, AtomicU8); LISTS],
     sums: Mutex<Sums>,
 }
 
@@ -54,6 +66,11 @@ struct Sums {
     answer: Option<f32>,
     /// For the log: frames, and the ticks of work in them, since its last line.
     told: (u32, u64),
+    /// For the log too: how long the queue stood, by what for ([`WORD`] and so on together, or [`LATE`]), in all and the longest at once.
+    stood: [(u64, u64); LATE + 1],
+    /// The processor's ticks of a millisecond, and a moment by the card's clock and by that one.
+    own_rate: f64,
+    both: [u64; 2],
 }
 
 impl Sums {
@@ -63,6 +80,44 @@ impl Sums {
         self.busy += more;
         self.told.1 += more;
         self.last = self.last.max(to);
+    }
+
+    /// The queue began a list at `from`, which it had been given at `given` (by the processor's clock) behind `behind`: how long it stood before that.
+    /// (Asked before [`Self::worked`] is told of the list.)
+    fn stood(&mut self, from: u64, given: u64, behind: u8) {
+        if self.last == 0 || from <= self.last || self.own_rate <= 0.0 {
+            return;
+        }
+        // (Only differences become fractions: the clocks' own numbers have more digits than those keep.)
+        let since = |a: u64, b: u64| a.wrapping_sub(b) as i64 as f64;
+        let pause = from - self.last;
+        let late = (since(self.both[0], self.last) + since(given, self.both[1]) / self.own_rate * self.rate).clamp(0.0, pause as f64) as u64;
+        for (what, long) in [(LATE, late.min(pause)), (usize::from(behind & 7), pause - late.min(pause))] {
+            let (all, longest) = &mut self.stood[what];
+            *all += long;
+            *longest = (*longest).max(long);
+        }
+    }
+
+    /// How long the queue stood for a frame since the last time this was asked, with the longest at once behind it, in milliseconds.
+    fn why(&mut self, frames: u32) -> String {
+        let ms = |ticks: u64| ticks as f64 / self.rate;
+        let stood = std::mem::take(&mut self.stood);
+        let kind = |what: usize| match what {
+            0 => "with a list there and nothing of ours to wait for".to_owned(),
+            LATE => "with no list there".to_owned(),
+            _ => {
+                let names = [(WORD, "a word of the engine's"), (MEMORY, "memory"), (ROWS, "older rows")];
+                format!("behind {}", names.iter().filter(|(bit, _)| what & usize::from(*bit) != 0).map(|n| n.1).collect::<Vec<_>>().join(" and "))
+            }
+        };
+        let each: Vec<String> = stood
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, longest))| ms(*longest) >= 0.05)
+            .map(|(what, (all, longest))| format!("{:.1} ms ({:.1} at once) {}", ms(*all) / f64::from(frames), ms(*longest), kind(what)))
+            .collect();
+        if each.is_empty() { String::new() } else { format!("; between lists it stood {}", each.join(", ")) }
     }
 
     /// A frame is over.
@@ -88,7 +143,7 @@ impl Sums {
     }
 
     fn forget(&mut self) {
-        *self = Sums { rate: self.rate, told: self.told, ..Sums::default() };
+        *self = Sums { rate: self.rate, told: self.told, stood: self.stood, own_rate: self.own_rate, both: self.both, ..Sums::default() };
     }
 }
 
@@ -110,12 +165,41 @@ impl Work {
             let (heap, answers) = (heap.ok_or("no timestamps")?, answers.ok_or("no room for timestamps")?);
             let mut seen = std::ptr::null_mut();
             answers.Map(0, None, Some(&mut seen)).map_err(err("timestamps for the processor"))?;
-            Ok(Work { heap, answers, seen: seen as usize, lists: [const { AtomicU8::new(NONE) }; LISTS], sums: Mutex::new(Sums { rate, ..Sums::default() }) })
+            // (This never fails on any Windows there is.)
+            let mut own = 0;
+            QueryPerformanceFrequency(&mut own);
+            let sums = Sums { rate, own_rate: own as f64 / 1000.0, ..Sums::default() };
+            let work = Work { queue, heap, answers, seen: seen as usize, lists: [const { AtomicU8::new(NONE) }; LISTS],
+                given: [const { (AtomicU64::new(0), AtomicU8::new(0)) }; LISTS],
+                sums: Mutex::new(sums),
+            };
+            work.compares();
+            Ok(work)
         }
     }
 
     fn sums(&self) -> MutexGuard<'_, Sums> {
         self.sums.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Both clocks' moment, looked at again now and then: they do not run quite alike.
+    fn compares(&self) {
+        let [mut card, mut own] = [0; 2];
+        // SAFETY: a plain question.
+        if unsafe { self.queue.GetClockCalibration(&mut card, &mut own) }.is_ok() {
+            self.sums().both = [card, own];
+        }
+    }
+
+    /// These go to the queue now, the first of them behind `behind`.
+    fn given(&self, numbers: impl Iterator<Item = usize>, behind: u8) {
+        let mut now = 0;
+        // SAFETY: a plain question.
+        unsafe { QueryPerformanceCounter(&mut now) };
+        for (n, (when, what)) in numbers.filter_map(|number| self.given.get(number)).enumerate() {
+            when.store(now as u64, Relaxed);
+            what.store(if n == 0 { behind } else { 0 }, Relaxed);
+        }
     }
 
     fn begins(&self, open: &Open, asked: bool) {
@@ -142,7 +226,10 @@ impl Work {
         if self.lists.get(number).is_some_and(|list| list.swap(NONE, AcqRel) == ENDED) {
             // SAFETY: the answers of this list, which the card has written: the list is through, and is not used again before this call is.
             let [from, to] = unsafe { ((self.seen + 16 * number) as *const [u64; 2]).read_volatile() };
-            self.sums().worked(from, to);
+            let (when, what) = &self.given[number];
+            let mut sums = self.sums();
+            sums.stood(from, when.load(Relaxed), what.load(Relaxed));
+            sums.worked(from, to);
         }
     }
 }
@@ -181,6 +268,14 @@ pub(super) fn ends(open: &Open) {
     }
 }
 
+/// The graphics queue is given these lists now, behind `behind` ([`WORD`] and so on).
+#[inline]
+pub(super) fn given(numbers: impl Iterator<Item = usize>, behind: u8) {
+    if let Some(work) = there().filter(|_| asked()) {
+        work.given(numbers, behind);
+    }
+}
+
 /// The card is through with list `number` of the graphics queue (0) or another.
 #[inline]
 pub(super) fn landed(queue: usize, number: usize) {
@@ -209,8 +304,13 @@ pub(super) fn share() -> Option<f32> {
 
 /// For the log's regular lines.
 pub(super) fn line() -> Option<String> {
-    let (each, frames) = ask()?.sums().told()?;
-    Some(format!("the card worked {each:.1} ms for a frame on the graphics queue ({frames} frames looked at)"))
+    let work = ask()?;
+    let said = {
+        let mut sums = work.sums();
+        sums.told().map(|(each, frames)| format!("the card worked {each:.1} ms for a frame on the graphics queue ({frames} frames looked at){}", sums.why(frames)))
+    };
+    work.compares();
+    said
 }
 
 /// How busy the card is, by the driver's word and by our own: a pause makes the driver's too little, and what is not in our lists (generated pictures,
@@ -257,6 +357,91 @@ mod tests {
         let told = sums.told().unwrap();
         assert_eq!((told.0.round(), told.1), (15.0, 2 * FRAMES));
         assert_eq!(sums.told(), None);
+    }
+
+    /// On the card: a pause because nobody gave the queue anything, and one behind a wait.
+    #[test]
+    fn a_pause_of_the_card_has_its_reason() {
+        let Some(gpu) = Gpu::get() else { return };
+        let work = Work::new(&gpu.device).expect("timestamps");
+        let pause = Duration::from_millis(40);
+        // SAFETY: plain creations and calls; everything lives until the card is through, which is waited for.
+        unsafe {
+            let queue: ID3D12CommandQueue = gpu.device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC::default()).unwrap();
+            let [gate, done]: [ID3D12Fence; 2] = [(); 2].map(|()| gpu.device.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap());
+            let mut kept = Vec::new();
+            let mut lists = Vec::new();
+            for number in 0..3 {
+                let allocator: ID3D12CommandAllocator = gpu.device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
+                let list: ID3D12GraphicsCommandList7 = gpu.device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).unwrap();
+                let open = Open { list, number, name: 0, marks: Vec::new(), crumbs: Vec::new() };
+                work.begins(&open, true);
+                work.ends(&open);
+                open.list.Close().unwrap();
+                lists.push(Some(open.list.cast::<ID3D12CommandList>().unwrap()));
+                kept.push((allocator, open));
+            }
+            let through = |n: u64| {
+                queue.Signal(&done, n).unwrap();
+                let since = Instant::now();
+                while done.GetCompletedValue() < n && since.elapsed() < Duration::from_secs(5) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                assert!(done.GetCompletedValue() >= n);
+            };
+            let goes = |number: usize, behind| {
+                work.given([number].into_iter(), behind);
+                queue.ExecuteCommandLists(&lists[number..=number]);
+            };
+            goes(0, 0);
+            through(1);
+            std::thread::sleep(pause);
+            goes(1, 0);
+            queue.Wait(&gate, 1).unwrap();
+            goes(2, MEMORY);
+            std::thread::sleep(pause);
+            gate.Signal(1).unwrap();
+            through(2);
+            (0..3).for_each(|number| work.landed(number));
+        }
+        let sums = work.sums();
+        let longest = |what: usize| sums.stood[what].1 as f64 / sums.rate;
+        let least = pause.as_secs_f64() * 1000.0 * 0.9;
+        assert!(longest(LATE) >= least && longest(usize::from(MEMORY)) >= least, "{} {}", longest(LATE), longest(usize::from(MEMORY)));
+        assert!(longest(0) < least / 2.0, "{}", longest(0));
+        drop(sums);
+        let said = gpu.complaints();
+        assert!(said.is_empty(), "{}", said.join(" | "));
+    }
+
+    #[test]
+    fn why_the_queue_stood_is_told() {
+        // (As far as such a clock may be: too many digits for a fraction.)
+        const FAR: u64 = (1 << 60) + 1;
+        // The card's clock has 1000 ticks of a millisecond, the processor's 10000; it was 500 past `FAR` there when it was 70000 here.
+        let mut sums = Sums { rate: 1000.0, own_rate: 10_000.0, both: [FAR + 500, 70_000], ..Sums::default() };
+        let own = |card: u64| 70_000 + (card - 500) * 10;
+        // (Before the first list nothing is known.)
+        sums.stood(FAR + 1_000, own(900), 0);
+        sums.worked(FAR + 1_000, FAR + 5_000);
+        assert_eq!(sums.why(1), "");
+        // Given while the queue worked on another, and begun 3 ms after that: it waited for memory.
+        sums.stood(FAR + 8_000, own(4_000), MEMORY);
+        sums.worked(FAR + 8_000, FAR + 9_000);
+        // Given 2 ms after the queue had nothing left, and begun 1 ms later.
+        sums.stood(FAR + 12_000, own(11_000), 0);
+        sums.worked(FAR + 12_000, FAR + 13_000);
+        // One begins before the last is over: no pause.
+        sums.stood(FAR + 12_500, own(11_000), WORD);
+        sums.worked(FAR + 12_500, FAR + 14_000);
+        sums.stood(FAR + 24_000, own(13_000), WORD | MEMORY);
+        let said = sums.why(2);
+        assert_eq!(
+            said,
+            "; between lists it stood 0.5 ms (1.0 at once) with a list there and nothing of ours to wait for, 1.5 ms (3.0 at once) behind memory, \
+             5.0 ms (10.0 at once) behind a word of the engine's and memory, 1.0 ms (2.0 at once) with no list there"
+        );
+        assert_eq!(sums.why(2), "");
     }
 
     #[test]

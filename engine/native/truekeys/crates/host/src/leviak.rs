@@ -65,6 +65,11 @@ pub fn held_out() -> bool {
     f != 0 && unsafe { core::mem::transmute::<usize, fn() -> bool>(f)() }
 }
 
+/// The program gives the game its pads whichever window is in front, but for a panel of its own.
+pub fn pads_behind_windows() -> bool {
+    HELD_OUT.load(Ordering::Acquire) != 0 && !held_out()
+}
+
 pub fn says(line: &str) {
     let f = SAYS.load(Ordering::Acquire);
     if f != 0 {
