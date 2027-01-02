@@ -75,7 +75,7 @@ fn the_menu_stands_whole_beside_the_page_in_every_window() {
     ui.show().expect("show");
     for (engine, labels) in [
         (false, vec!["Home", "Settings", "Mods", "Benchmarks", "Photos", "Experiments"]),
-        (true, vec!["Home", "Settings", "Mods", "Performance", "Photos"]),
+        (true, vec!["Home", "Settings", "Mods", "Performance", "Map", "Photos"]),
     ] {
         ui.global::<App>().set_engine(engine);
         // The window's usual size, and its smallest without and with a notice at its foot.

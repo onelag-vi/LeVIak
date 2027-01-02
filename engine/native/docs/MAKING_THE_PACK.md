@@ -229,6 +229,12 @@ from before 8 (`rdna2_anew` of `making.rs` in the app, which knows the old pack'
 has changed is made, as elsewhere. Later Radeons keep the programs they had: nobody has seen the shorter ones there yet. `LEVIAK_AMD_CLEAN_UP=1` makes them, in a pack of its
 own word, `amd-64-later-cleaned`.
 
+**The safe parts of the clean-up on RX 7000 and newer (version 12 there).** A wave has 64 lanes on these cards, and some steps of the whole stage were written
+for 32: one takes a single word of a vote, another moves the look-up of a texture above the branch that keeps two textures apart. `LEVIAK_AMD_CLEAN_UP=1` still
+makes the whole stage, which is not to be trusted there. What the stage does to values, bounds, guards, reads and waves without either is on by itself now
+(`emit::set_lean_parts(lean_part::RADEON)`, `opt/lean/parts.rs`); `opt/lean/waves_tests.rs` runs programs made at random on waves of both lengths before and
+after. Every program of these cards is made again for this version (`amd_anew` of `making.rs`).
+
 **Loops that end by their own end (version 8 for NVIDIA, 7 for the others).** The converter ends a loop that goes on for too long. In a compute program a
 lane left the whole program for it, from the middle of the loop, and AMD's compiler kept the values of the whole program through the loop for that way
 out: 3 KB a lane in the two programs that put the light of lamps into the air, 2 ms a frame on an RX 6600 in a room. A lane leaves by the loop's own end

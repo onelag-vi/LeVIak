@@ -492,6 +492,9 @@ pub struct Last {
     #[serde(default)]
     pub cause: Option<Cause>,
     pub log: PathBuf,
+    /// The name and version of the engine of its own the title ran on.
+    #[serde(default)]
+    pub engine: String,
 }
 
 pub fn last(logs: &Path) -> Option<Last> {

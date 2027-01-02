@@ -173,6 +173,15 @@ pub fn replace(command: &mut Command) -> io::Error {
     }
 }
 
+/// Whether this Windows is Wine's, as on Linux: its ntdll then has one function more.
+pub fn on_wine() -> bool {
+    // SAFETY: names that end in a zero, looked up in a library every process has.
+    unsafe {
+        let ntdll = GetModuleHandleW(wide("ntdll.dll").as_ptr());
+        !ntdll.is_null() && !GetProcAddress(ntdll, c"wine_get_version".as_ptr()).is_null()
+    }
+}
+
 /// The terminal a program gets that was not started from one: it is put out of sight, not closed,
 /// as the programs the launcher starts share it and are asked to end through it.
 pub fn hide_own_console() {

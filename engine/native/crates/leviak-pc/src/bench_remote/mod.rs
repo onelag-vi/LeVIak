@@ -94,6 +94,10 @@ pub(crate) fn shown(n: u64, took: Duration, drawn: u64, memory: fn() -> Option<[
         if let Some(path) = block.shot() {
             tracing::info!("bench: a picture for {}", path.display());
             crate::render::pictures::want(&path);
+            // `LEVIAK_REMOTE_SHEET=1`: with the list of what was drawn, as the scene runner's shots have it.
+            if std::env::var("LEVIAK_REMOTE_SHEET").is_ok_and(|v| v.trim() == "1") {
+                crate::render::contact_sheet(&path.with_extension(""));
+            }
         }
         block.presented_at(n, record::unix_us(), drawn);
         tags = block.tags(n);

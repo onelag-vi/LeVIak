@@ -1,0 +1,524 @@
+import { Ink, Motion, Glyph, Action, ActionKind, Pressable, IconButton, Toggle, TextField, ScrollView, PageTitle, Caption, BodyText, Locale } from "kit.slint";
+
+// A sign on the map: one of the player's own marks, or a place the launcher knows of. `id` is its number among its like.
+export struct MapPin { id: int, own: bool, x: float, y: float, icon: string, colour: color, name: string, found: bool }
+// The photos taken around one spot, by the first of them in App.photos.
+export struct MapPhoto { first: int, count: int, x: float, y: float, thumb: image }
+export struct MapName { name: string, x: float, y: float, large: bool }
+// A row of the panel's list. `id` is its place in the list as the launcher keeps it.
+export struct MapRow { id: int, icon: string, colour: color, title: string, detail: string, value: string, chosen: bool }
+// A kind of place, or the heading of a group of them.
+export struct MapKind { id: int, heading: bool, icon: string, colour: color, name: string, count: string, on: bool }
+// What was picked on the map: a place, one of the player's marks, or a mark in the making.
+export struct MapCard { shown: bool, own: bool, x: float, y: float, title: string, detail: string, note: string, found: bool, sign: int, icon: string }
+
+// Places are in the title's own metres: x to the east, y to the north.
+export global Map {
+    // The middle of what is shown, and how many pixels a metre takes.
+    in-out property <float> x: -3900;
+    in-out property <float> y: 900;
+    in-out property <float> scale: 0.05;
+    // Whether the next move glides there, as after a button, or is at once, as under the hand.
+    in-out property <bool> glides;
+    in-out property <bool> follows;
+    // The size of the map's frame, which the page tells.
+    in-out property <length> width;
+    in-out property <length> height;
+    out property <float> least: 0.03;
+    out property <float> most: 4;
+    // Seen from the south and from above, with the buildings standing up, or from right above.
+    in-out property <bool> solid: true;
+    // How much of a metre to the north is seen, of one to the east.
+    out property <float> depth: root.solid ? 0.7431448 : 1;
+    callback moved();
+
+    // The map as drawn, its middle and its scale, and the whole of it in small, which shows where the other does not reach yet.
+    in property <image> picture;
+    in property <float> picture-x;
+    in property <float> picture-y;
+    in property <float> picture-scale: 1;
+    in property <length> picture-width;
+    in property <length> picture-height;
+    in property <image> world;
+    in property <float> world-x;
+    in property <float> world-y;
+    in property <float> world-width;
+    in property <float> world-height;
+    // The sea around what is drawn, and the words that lie on the map, which is light in every theme.
+    in property <color> sea: #58aac8;
+    out property <color> words: #26303c;
+
+    // What could not be read, where that is so; empty while it is being read.
+    in property <string> problem;
+    in property <bool> reading;
+    // Whether the title runs and tells where the player is.
+    in property <bool> live;
+    // The player, or where they stopped.
+    in property <bool> has-player;
+    in property <float> player-x;
+    in property <float> player-y;
+    in property <float> heading;
+    // Shown above the player while the title is closed.
+    in property <string> stopped;
+    // The title's own mark.
+    in property <bool> has-waypoint;
+    in property <float> waypoint-x;
+    in property <float> waypoint-y;
+    // The line at the foot: the district, the clock, the weather and what the player does.
+    in property <string> district;
+    in property <[string]> told;
+
+    in property <[MapPin]> pins;
+    in property <[MapPhoto]> photos;
+    in property <[MapName]> names;
+    in property <[MapRow]> rows;
+    in property <string> rows-title;
+    in property <string> rows-empty;
+    in property <[MapKind]> kinds;
+    in property <bool> has-places;
+    in property <string> credit;
+    in property <string> marks-count;
+    in property <string> photos-count;
+    in property <string> trail-length;
+    in property <string> places-count;
+    in-out property <bool> show-marks: true;
+    in-out property <bool> show-photos: true;
+    in-out property <bool> show-trail: true;
+    in-out property <bool> show-places: true;
+    callback shown();
+    in-out property <string> query;
+    callback searched();
+    in-out property <bool> kinds-open;
+    callback kind-set(int, bool);
+
+    in property <MapCard> card;
+    in-out property <bool> editing;
+    in-out property <string> edit-name;
+    in-out property <string> edit-note;
+    in-out property <int> edit-sign;
+    in property <[string]> signs;
+    // A click on the map itself, and a click with the right button, where a mark begins.
+    callback picked(float, float);
+    callback begin(float, float);
+    callback new-mark();
+    callback pick-pin(int, bool);
+    callback pick-row(int);
+    callback pick-photo(int);
+    callback close-card();
+    callback edit();
+    callback save-mark();
+    callback delete-mark();
+    callback go-there();
+    callback mark-there();
+    callback set-found(bool);
+    callback follow();
+
+    public function zoom(times: float) {
+        root.glides = true;
+        root.scale = clamp(root.scale * times, root.least, root.most);
+    }
+}
+
+component Panel inherits Rectangle {
+    background: Ink.page.transparentize(8%);
+    border-radius: Ink.card-radius; border-width: 1px; border-color: Ink.line;
+    drop-shadow-blur: 30px; drop-shadow-offset-y: 10px; drop-shadow-color: #00000080;
+    // What lies under it takes none of its clicks, nor the wheel.
+    TouchArea { scroll-event(event) => { accept } }
+    @children
+}
+
+// One of the layers that can be turned off.
+component Layer inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> count;
+    in-out property <bool> on;
+    // Opens what it is made of.
+    in property <bool> opens;
+    callback toggled();
+    callback open();
+    height: 40px;
+    HorizontalLayout {
+        spacing: Ink.space-3;
+        VerticalLayout { alignment: center; Glyph { name: root.icon; colour: Ink.muted; width: 18px; height: 18px; } }
+        if !root.opens: Text { text: root.title; color: Ink.text; font-size: Ink.label-size; font-weight: Ink.medium; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        if root.opens: link := Pressable {
+            horizontal-stretch: 1; feedback: false;
+            accessible-role: button; accessible-label: Locale.t("Choose places");
+            activate => { root.open(); }
+            HorizontalLayout { spacing: Ink.space-2;
+                Text { text: root.title; color: link.hovered ? Ink.link : Ink.text; font-size: Ink.label-size; font-weight: Ink.medium; vertical-alignment: center; overflow: elide; }
+                VerticalLayout { alignment: center; Glyph { name: "chevron-right"; colour: link.hovered ? Ink.link : Ink.muted; width: 14px; height: 14px; } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        Text { text: root.count; color: Ink.muted; font-size: Ink.caption-size; vertical-alignment: center; }
+        VerticalLayout { alignment: center; Toggle { checked: root.on; label: root.title; toggled(on) => { root.on = on; root.toggled(); } } }
+    }
+}
+
+component Heading inherits Text { color: Ink.muted; font-size: Ink.caption-size; font-weight: Ink.semibold; height: 30px; vertical-alignment: center; }
+
+component ListRow inherits Pressable {
+    in property <MapRow> entry;
+    height: 50px;
+    accessible-role: button; accessible-label: root.entry.title;
+    Rectangle { border-radius: Ink.control-radius; background: root.entry.chosen ? Ink.selected : transparent; }
+    HorizontalLayout {
+        padding-left: Ink.space-2; padding-right: Ink.space-2; spacing: Ink.space-3;
+        VerticalLayout { alignment: center; Glyph { name: root.entry.icon; colour: root.entry.chosen ? Ink.accent : root.entry.colour; width: 18px; height: 18px; } }
+        VerticalLayout { alignment: center; spacing: 1px; horizontal-stretch: 1;
+            Text { text: root.entry.title; color: Ink.text; font-size: Ink.label-size; font-weight: Ink.medium; overflow: elide; }
+            if root.entry.detail != "": Text { text: root.entry.detail; color: Ink.muted; font-size: Ink.caption-size; overflow: elide; }
+        }
+        Text { text: root.entry.value; color: Ink.text; font-size: Ink.caption-size; font-weight: Ink.semibold; vertical-alignment: center; }
+    }
+}
+
+component KindRow inherits Rectangle {
+    in property <MapKind> kind;
+    height: root.kind.heading ? 44px : 38px;
+    HorizontalLayout {
+        padding-left: Ink.space-1; padding-right: Ink.space-4; spacing: Ink.space-3;
+        if !root.kind.heading: VerticalLayout { alignment: center; Glyph { name: root.kind.icon; colour: root.kind.colour; width: 16px; height: 16px; } }
+        Text {
+            text: root.kind.name; color: root.kind.heading ? Ink.muted : Ink.text; font-size: root.kind.heading ? Ink.caption-size : Ink.label-size;
+            font-weight: root.kind.heading ? Ink.semibold : Ink.medium; vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+        }
+        Text { text: root.kind.count; color: Ink.muted; font-size: Ink.caption-size; vertical-alignment: center; }
+        VerticalLayout { alignment: center; Toggle { checked: root.kind.on; label: root.kind.name; toggled(on) => { Map.kind-set(root.kind.id, on); } } }
+    }
+}
+
+component PanelContent inherits VerticalLayout {
+    in property <length> room;
+    padding: Ink.space-4;
+    if Map.kinds-open: VerticalLayout {
+        height: root.room - 2 * Ink.space-4;
+        spacing: Ink.space-2;
+        HorizontalLayout { spacing: Ink.space-2;
+            IconButton { icon: "arrow-left"; quiet: true; size: 34px; accessible-label: Locale.t("Back"); activate => { Map.kinds-open = false; } }
+            Text { text: Locale.t("Places"); color: Ink.text; font-size: Ink.section-size; font-weight: Ink.semibold; vertical-alignment: center; horizontal-stretch: 1; }
+        }
+        kinds-list := ScrollView {
+            content-width: self.visible-width; content-height: all-kinds.preferred-height;
+            all-kinds := VerticalLayout {
+                width: kinds-list.visible-width; alignment: start;
+                for kind in Map.kinds: KindRow { kind: kind; }
+            }
+        }
+        if Map.credit != "": Text { text: Map.credit; color: Ink.muted; font-size: 11px; wrap: word-wrap; }
+    }
+    if !Map.kinds-open: VerticalLayout {
+        alignment: start;
+        TextField { search: true; placeholder: "Search the map"; label: "Search the map"; text <=> Map.query; edited => { Map.searched(); } }
+        if Map.query == "": VerticalLayout {
+            padding-top: Ink.space-2;
+            Heading { text: Locale.t("Show"); }
+            Layer { icon: "pin"; title: Locale.t("My marks"); count: Map.marks-count; on <=> Map.show-marks; toggled => { Map.shown(); } }
+            if Map.has-places: Layer { icon: "star"; title: Locale.t("Places"); count: Map.places-count; opens: true; on <=> Map.show-places; toggled => { Map.shown(); } open => { Map.kinds-open = true; } }
+            Layer { icon: "layers"; title: Locale.t("Buildings in 3D"); on <=> Map.solid; toggled => { Map.shown(); } }
+            Layer { icon: "image"; title: Locale.t("Photos"); count: Map.photos-count; on <=> Map.show-photos; toggled => { Map.shown(); } }
+            Layer { icon: "route"; title: Locale.t("Where I went"); count: Map.trail-length; on <=> Map.show-trail; toggled => { Map.shown(); } }
+        }
+        Heading { text: Map.rows-title; }
+        if Map.rows.length == 0: Text { text: Map.rows-empty; color: Ink.muted; font-size: Ink.caption-size; wrap: word-wrap; }
+        if Map.rows.length > 0: list := ScrollView {
+            // As many rows as there is room for under what stands above them.
+            property <length> left: root.room - 2 * Ink.space-4 - Ink.control-height - 30px - (Map.query == "" ? 38px + (Map.has-places ? 200px : 160px) : 0px);
+            vertical-stretch: 0;
+            height: max(50px, min(self.left, Map.rows.length * 50px));
+            content-width: self.visible-width; content-height: Map.rows.length * 50px;
+            for row[i] in Map.rows: ListRow {
+                x: 0px; y: i * 50px; width: list.visible-width - (list.content-height > list.visible-height ? 14px : 0px);
+                entry: row; activate => { Map.pick-row(row.id); }
+            }
+        }
+    }
+}
+
+// What was picked, over its sign on the map.
+component PickedCard inherits Panel {
+    width: 340px; height: self.preferred-height;
+    preferred-height: inside.preferred-height;
+    background: Ink.page;
+    inside := VerticalLayout {
+        padding: Ink.space-4 + 2px; spacing: Ink.space-3;
+        HorizontalLayout { spacing: Ink.space-2;
+            VerticalLayout { horizontal-stretch: 1; spacing: 3px; alignment: start;
+                Text { text: Map.editing ? Locale.t("Mark") : Map.card.title; color: Ink.text; font-size: Ink.section-size; font-weight: Ink.semibold; wrap: word-wrap; }
+                if Map.editing || Map.card.detail != "": Text { text: Map.editing ? Locale.t("Click the map to move it.") : Map.card.detail; color: Ink.muted; font-size: Ink.caption-size; wrap: word-wrap; }
+            }
+            VerticalLayout { alignment: start; IconButton { icon: "x"; quiet: true; size: 28px; accessible-label: Locale.t("Close"); activate => { Map.close-card(); } } }
+        }
+        if !Map.editing && Map.card.note != "": BodyText { text: Map.card.note; }
+        if Map.editing: name := TextField {
+            placeholder: "Name"; label: "Name"; text <=> Map.edit-name; accepted => { Map.save-mark(); }
+            init => { self.focus-all(); }
+        }
+        if Map.editing: HorizontalLayout { spacing: 4px;
+            for sign[i] in Map.signs: Pressable {
+                height: 36px; horizontal-stretch: 1;
+                accessible-role: button; accessible-label: sign;
+                activate => { Map.edit-sign = i; }
+                Rectangle {
+                    border-radius: Ink.control-radius; background: i == Map.edit-sign ? Ink.accent : Ink.control;
+                    Glyph { name: sign; colour: i == Map.edit-sign ? Ink.on-accent : Ink.muted; width: 18px; height: 18px; }
+                }
+            }
+        }
+        if Map.editing: TextField { placeholder: "Note"; label: "Note"; text <=> Map.edit-note; accepted => { Map.save-mark(); } }
+        HorizontalLayout { spacing: Ink.space-2;
+            if Map.editing: Action { label: "Save"; icon: "check"; kind: ActionKind.primary; horizontal-stretch: 1; activate => { Map.save-mark(); } }
+            if Map.editing: IconButton { icon: "trash"; colour: Ink.muted; accessible-label: Locale.t("Delete"); activate => { Map.delete-mark(); } }
+            if !Map.editing: Action { label: "Go there"; icon: "send"; kind: ActionKind.primary; horizontal-padding: Ink.space-3; horizontal-stretch: 1; enabled: Map.live; accessible-enabled: Map.live; activate => { Map.go-there(); } }
+            if !Map.editing: Action { label: "Mark in game"; horizontal-padding: Ink.space-3; enabled: Map.live; accessible-enabled: Map.live; activate => { Map.mark-there(); } }
+            if !Map.editing && Map.card.own: IconButton { icon: "pencil"; colour: Ink.muted; accessible-label: Locale.t("Edit"); activate => { Map.edit(); } }
+            if !Map.editing && !Map.card.own: IconButton {
+                icon: "check"; colour: Map.card.found ? Ink.ok : Ink.muted;
+                accessible-label: Map.card.found ? Locale.t("Not been there") : Locale.t("Been there"); activate => { Map.set-found(!Map.card.found); }
+            }
+        }
+    }
+}
+
+// A pin whose point is at the place.
+component Sign inherits Pressable {
+    in property <MapPin> pin;
+    in property <bool> chosen;
+    property <float> size: root.chosen ? 40 : root.pin.own ? 32 : 27;
+    property <color> colour: root.chosen ? Ink.accent : root.pin.own ? #26303c : root.pin.colour;
+    width: self.size * 1px; height: self.size * 1.24px;
+    accessible-role: button; accessible-label: root.pin.name;
+    feedback: false;
+    opacity: root.pin.found && !root.chosen ? 0.5 : 1;
+    activate => { Map.pick-pin(root.pin.id, root.pin.own); }
+    Path {
+        y: 2px; width: 100%; height: 100%; viewbox-width: 30; viewbox-height: 37.2; opacity: 0.3;
+        commands: "M 15 36 L 5.5 24.5 A 13.5 13.5 0 1 1 24.5 24.5 Z"; fill: black; stroke: black; stroke-width: 2px;
+    }
+    Path {
+        width: 100%; height: 100%; viewbox-width: 30; viewbox-height: 37.2;
+        commands: "M 15 36 L 5.5 24.5 A 13.5 13.5 0 1 1 24.5 24.5 Z"; fill: root.hovered ? root.colour.brighter(20%) : root.colour; stroke: white; stroke-width: 1.5px;
+    }
+    Glyph {
+        name: root.pin.icon; colour: root.chosen ? Ink.on-accent : white;
+        x: (root.width - self.width) / 2; y: (root.width - self.height) / 2;
+        width: root.size * 0.54px; height: self.width;
+    }
+}
+
+component ZoomButton inherits Pressable {
+    in property <string> icon;
+    in property <bool> lit;
+    width: 44px; height: 44px; accessible-role: button;
+    Glyph { name: root.icon; colour: !root.enabled ? Ink.disabled : root.lit ? Ink.accent : Ink.text; width: 18px; height: 18px; }
+}
+
+export component MapPage inherits Rectangle {
+    pure function bar(scale: float) -> int {
+        return scale * 10000 <= 130 ? 10000 : scale * 5000 <= 130 ? 5000 : scale * 2000 <= 130 ? 2000 : scale * 1000 <= 130 ? 1000 : scale * 500 <= 130 ? 500
+            : scale * 200 <= 130 ? 200 : scale * 100 <= 130 ? 100 : scale * 50 <= 130 ? 50 : 20;
+    }
+    VerticalLayout {
+        padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: Ink.space-4; padding-bottom: Ink.page-padding;
+        spacing: Ink.space-4;
+        HorizontalLayout {
+            height: Ink.control-height; spacing: Ink.space-4;
+            PageTitle { text: Locale.t("Map"); vertical-alignment: center; }
+            VerticalLayout { alignment: center;
+                Rectangle {
+                    property <color> tone: Map.live ? Ink.ok : Ink.muted;
+                    width: pill.preferred-width; height: 28px; border-radius: 14px; background: Map.live ? Ink.ok.transparentize(86%) : Ink.control;
+                    pill := HorizontalLayout {
+                        padding-left: Ink.space-3; padding-right: Ink.space-3; spacing: Ink.space-2;
+                        if Map.live: VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Ink.ok; } }
+                        Text { text: Map.live ? Locale.t("Live") : Locale.t("Game closed"); color: Map.live ? Ink.ok : Ink.muted; font-size: Ink.caption-size; font-weight: Ink.semibold; vertical-alignment: center; }
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Action { label: "New mark"; icon: "plus"; activate => { Map.new-mark(); } }
+        }
+        frame := Rectangle {
+            vertical-stretch: 1;
+            border-radius: Ink.card-radius; clip: true; background: Map.sea;
+            init => { Map.width = self.width; Map.height = self.height; }
+            changed width => { Map.width = self.width; Map.moved(); }
+            changed height => { Map.height = self.height; Map.moved(); }
+            // What is on the screen now, which runs after what was asked for.
+            property <float> x-now: Map.x;
+            property <float> y-now: Map.y;
+            property <float> scale-now: Map.scale;
+            property <float> x-asked: Map.x;
+            property <float> y-asked: Map.y;
+            property <float> scale-asked: Map.scale;
+            property <float> depth-asked: Map.depth;
+            changed x-asked => { Map.moved(); }
+            changed y-asked => { Map.moved(); }
+            changed scale-asked => { Map.moved(); }
+            changed depth-asked => { Map.moved(); }
+            animate x-now, y-now, scale-now { duration: Map.glides ? 160ms : 0ms; easing: linear; enabled: Ink.motion; }
+            pure function across(x: float) -> length { return frame.width / 2 + (x - frame.x-now) * frame.scale-now * 1px; }
+            pure function down(y: float) -> length { return frame.height / 2 - (y - frame.y-now) * frame.scale-now * Map.depth * 1px; }
+
+            if Map.world.width > 0: Image {
+                source: Map.world; image-fit: fill;
+                width: Map.world-width * frame.scale-now * 1px; height: Map.world-height * frame.scale-now * Map.depth * 1px;
+                x: frame.across(Map.world-x) - self.width / 2; y: frame.down(Map.world-y) - self.height / 2;
+            }
+            if Map.picture.width > 0: Image {
+                source: Map.picture; image-fit: fill;
+                property <float> times: frame.scale-now / Map.picture-scale;
+                width: Map.picture-width * self.times; height: Map.picture-height * self.times;
+                x: frame.across(Map.picture-x) - self.width / 2; y: frame.down(Map.picture-y) - self.height / 2;
+            }
+            hand := TouchArea {
+                property <float> from-x;
+                property <float> from-y;
+                property <bool> dragged;
+                mouse-cursor: self.pressed && self.dragged ? MouseCursor.grabbing : MouseCursor.default;
+                pure function east() -> float { return Map.x + (self.mouse-x - self.width / 2) / 1px / Map.scale; }
+                pure function north() -> float { return Map.y - (self.mouse-y - self.height / 2) / 1px / Map.scale / Map.depth; }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down {
+                        self.from-x = Map.x; self.from-y = Map.y; self.dragged = false;
+                    }
+                    if event.kind == PointerEventKind.up && event.button == PointerEventButton.right { Map.begin(self.east(), self.north()); }
+                }
+                moved => {
+                    if !self.dragged && abs((self.mouse-x - self.pressed-x) / 1px) + abs((self.mouse-y - self.pressed-y) / 1px) > 5 {
+                        self.dragged = true; Map.follows = false; Map.glides = false;
+                    }
+                    if self.dragged {
+                        Map.x = self.from-x - (self.mouse-x - self.pressed-x) / 1px / Map.scale;
+                        Map.y = self.from-y + (self.mouse-y - self.pressed-y) / 1px / Map.scale / Map.depth;
+                    }
+                }
+                clicked => { if !self.dragged { Map.picked(self.east(), self.north()); } }
+                scroll-event(event) => {
+                    if event.delta-y == 0px { return reject; }
+                    let scale = clamp(Map.scale * pow(1.0025, clamp(event.delta-y / 1px, -180, 180)), Map.least, Map.most);
+                    Map.glides = false;
+                    // What lies under the pointer stays there, or the player does while the map follows them.
+                    if !Map.follows {
+                        Map.x = self.east() - (self.mouse-x - self.width / 2) / 1px / scale;
+                        Map.y = self.north() + (self.mouse-y - self.height / 2) / 1px / scale / Map.depth;
+                    }
+                    Map.scale = scale;
+                    accept
+                }
+            }
+
+            for name in Map.names: Text {
+                x: round((frame.across(name.x) - self.width / 2) / 1px) * 1px; y: round((frame.down(name.y) - self.height / 2) / 1px) * 1px;
+                text: name.large ? name.name.to-uppercase() : name.name; color: Map.words;
+                font-size: name.large ? 17px : 13px; font-weight: name.large ? Ink.bold : Ink.semibold; letter-spacing: name.large ? 3px : 0.6px;
+                stroke: #ffffffd0; stroke-width: 2.5px; stroke-style: outside;
+            }
+            for photo in Map.photos: shot := Pressable {
+                x: round((frame.across(photo.x) - 22px) / 1px) * 1px; y: round((frame.down(photo.y) - 22px) / 1px) * 1px; width: 44px; height: 44px;
+                feedback-radius: 10px; accessible-role: button; accessible-label: Locale.t("Photos");
+                activate => { Map.pick-photo(photo.first); }
+                Rectangle {
+                    border-radius: 10px; background: Ink.control; clip: true;
+                    Image { width: 100%; height: 100%; source: photo.thumb; image-fit: cover; }
+                }
+                Rectangle { border-radius: 10px; border-width: 2px; border-color: Ink.text; }
+                if photo.count > 1: Rectangle {
+                    x: parent.width - self.width + 9px; y: -9px; width: max(20px, much.preferred-width + 10px); height: 20px; border-radius: 10px; background: Ink.text;
+                    much := Text { text: photo.count; color: Ink.page; font-size: 12px; font-weight: Ink.bold; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            for pin in Map.pins: Sign {
+                x: round((frame.across(pin.x) - self.width / 2) / 1px) * 1px; y: round((frame.down(pin.y) - self.height) / 1px) * 1px;
+                pin: pin;
+            }
+            if Map.has-waypoint: Rectangle {
+                x: frame.across(Map.waypoint-x) - 13px; y: frame.down(Map.waypoint-y) - 24px; width: 26px; height: 26px;
+                Glyph { name: "flag"; colour: Ink.accent; width: 24px; height: 24px; }
+            }
+
+            if Map.has-player: player := Rectangle {
+                property <float> east: Map.player-x;
+                property <float> north: Map.player-y;
+                animate east, north { duration: Map.live ? 160ms : 0ms; easing: linear; enabled: Ink.motion; }
+                width: 0px; height: 0px;
+                x: frame.across(self.east); y: frame.down(self.north);
+                Rectangle {
+                    x: -70px; y: -70px; width: 140px; height: 140px;
+                    transform-rotation: Map.heading * 1deg;
+                    if Map.live: Path {
+                        width: 140px; height: 140px; viewbox-width: 140; viewbox-height: 140;
+                        commands: "M 70 70 L 38 4 Q 70 -8 102 4 Z"; stroke-width: 0px;
+                        fill: @linear-gradient(0deg, Ink.accent.transparentize(45%) 50%, Ink.accent.transparentize(100%) 100%);
+                    }
+                    Rectangle {
+                        width: 38px; height: 38px; border-radius: 19px; background: Ink.page; border-width: 2.5px; border-color: Ink.accent;
+                        Path { width: 38px; height: 38px; viewbox-width: 38; viewbox-height: 38; commands: "M 19 7.5 L 27.5 28 L 19 23.6 L 10.5 28 Z"; fill: Ink.text; stroke-width: 0px; }
+                    }
+                }
+                if !Map.live && Map.stopped != "" && !Map.card.shown: Panel {
+                    x: -self.width / 2; y: -28px - self.height; width: note.preferred-width; height: note.preferred-height; background: Ink.page;
+                    note := VerticalLayout {
+                        padding: Ink.space-3; padding-left: Ink.space-4; padding-right: Ink.space-4; spacing: 2px;
+                        Text { text: Locale.t("You stopped here"); color: Ink.text; font-size: Ink.body-size; font-weight: Ink.semibold; }
+                        Text { text: Map.stopped; color: Ink.muted; font-size: Ink.caption-size; }
+                    }
+                }
+            }
+            if Map.card.shown: Sign {
+                chosen: true;
+                x: frame.across(Map.card.x) - self.width / 2; y: frame.down(Map.card.y) - self.height;
+                pin: { own: Map.card.own, name: Map.card.title, icon: Map.editing ? Map.signs[Map.edit-sign] : Map.signs.length > Map.card.sign && Map.card.sign >= 0 ? Map.signs[Map.card.sign] : Map.card.icon };
+                activate => { Map.close-card(); }
+            }
+            if Map.card.shown: PickedCard {
+                property <length> above: frame.down(Map.card.y) - 32px - self.height;
+                // Clear of the panel, of the buttons to the right and of the line at the foot.
+                x: clamp(frame.across(Map.card.x) - self.width / 2, side.x + side.width + 12px, frame.width - self.width - 72px);
+                y: clamp(self.above >= 12px ? self.above : frame.down(Map.card.y) + 32px, 12px, max(12px, frame.height - self.height - 72px));
+            }
+
+            side := Panel {
+                x: 16px; y: 16px; width: Map.kinds-open ? 360px : 300px; height: content.preferred-height;
+                content := PanelContent { width: side.width; room: frame.height - 32px; }
+            }
+            if Map.live && Map.told.length > 0: Panel {
+                x: side.x + side.width + 24px; y: frame.height - self.height - 16px; width: min(line.preferred-width, frame.width - self.x - 240px); height: 44px; clip: true;
+                line := HorizontalLayout {
+                    padding-left: Ink.space-4; padding-right: Ink.space-4; spacing: Ink.space-4;
+                    if Map.district != "": Text { text: Map.district; color: Ink.text; font-size: Ink.body-size; font-weight: Ink.semibold; vertical-alignment: center; }
+                    for word in Map.told: Text { text: word; color: Ink.muted; font-size: Ink.label-size; vertical-alignment: center; }
+                }
+            }
+            Panel {
+                x: frame.width - self.width - 16px; y: frame.height - self.height - 16px; width: 44px; height: 134px;
+                VerticalLayout {
+                    ZoomButton { icon: "plus"; accessible-label: Locale.t("Closer"); enabled: Map.scale < Map.most; activate => { Map.zoom(1.6); } }
+                    Rectangle { height: 1px; background: Ink.line; }
+                    ZoomButton { icon: "minus"; accessible-label: Locale.t("Farther"); enabled: Map.scale > Map.least; activate => { Map.zoom(1 / 1.6); } }
+                    Rectangle { height: 1px; background: Ink.line; }
+                    ZoomButton { icon: "aim"; accessible-label: Locale.t("Follow me"); lit: Map.follows; enabled: Map.has-player; activate => { Map.follow(); } }
+                }
+            }
+            bar := Rectangle {
+                property <int> metres: root.bar(Map.scale);
+                x: frame.width - 76px - self.width; y: frame.height - 42px; width: max(40px, self.metres * Map.scale * 1px); height: 24px;
+                Text { y: 0px; text: bar.metres >= 1000 ? (bar.metres / 1000) + " km" : bar.metres + " m"; color: Map.words; font-size: 12px; font-weight: Ink.semibold; horizontal-alignment: center; width: 100%; stroke: #ffffffd0; stroke-width: 3px; stroke-style: outside; }
+                Rectangle { y: parent.height - 1.5px; height: 1.5px; background: Map.words; }
+                Rectangle { x: 0px; y: parent.height - 6px; width: 1.5px; height: 6px; background: Map.words; }
+                Rectangle { x: parent.width - 1.5px; y: parent.height - 6px; width: 1.5px; height: 6px; background: Map.words; }
+            }
+            if Map.reading || Map.problem != "": Panel {
+                x: side.x + side.width + 24px; y: 16px; width: min(460px, frame.width - self.x - 16px); height: said.preferred-height;
+                said := HorizontalLayout { padding: Ink.space-4; spacing: Ink.space-3;
+                    VerticalLayout { alignment: center; Glyph { name: Map.problem != "" ? "alert" : "map"; colour: Map.problem != "" ? Ink.warn : Ink.muted; width: 18px; height: 18px; } }
+                    BodyText { text: Map.problem != "" ? Map.problem : Locale.t("Reading the map from your game files…"); vertical-alignment: center; horizontal-stretch: 1; }
+                }
+            }
+            Rectangle { border-radius: Ink.card-radius; border-width: 1px; border-color: Ink.line; }
+        }
+    }
+}

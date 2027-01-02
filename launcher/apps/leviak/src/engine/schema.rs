@@ -95,6 +95,12 @@ impl Schema {
         self.shown().map(|row| row.entry(ini::value(text, &row.key).filter(|value| !value.is_empty()).unwrap_or(DEFAULT), own)).collect()
     }
 
+    /// What the row `key`, without the launcher's prefix, calls `value`; the engine's own default where it was left alone.
+    pub fn word(&self, key: &str, value: &str) -> Option<String> {
+        let row = self.settings.iter().find(|row| row.key == key)?;
+        Some(row.label_of(if value == DEFAULT { row.default()? } else { value }))
+    }
+
     /// A row's section, and the places of that section in its group and of the row in the section.
     pub fn place(&self, key: &str) -> Option<((usize, usize), &'static str)> {
         let row = self.row(key)?;

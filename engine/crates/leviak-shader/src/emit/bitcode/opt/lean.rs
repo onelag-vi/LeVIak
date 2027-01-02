@@ -69,14 +69,23 @@ mod forms;
 mod guarded;
 mod mesh;
 mod pack;
+mod parts;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod waves_tests;
 
 const PROMOTED_SRV_BASE: u8 = 128;
 
 /// Lanes of the host's largest wave.
 fn host_lanes() -> u32 {
     if crate::emit::lower::host_uses_wave64() { 64 } else if crate::emit::lower::host_uses_wave32() { 32 } else { 0 }
+}
+
+/// On an AMD card a handle that says its place differs between the lanes keeps saying so: some say it for that card's compiler alone
+/// (`emit::set_radeon`, `emit::nonuniform_helper_on`), whatever is known of the place.
+fn keeps_places_apart() -> bool {
+    crate::emit::radeon().is_some()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3858,7 +3867,8 @@ impl Module {
             };
             let ok_mask = |v: V| {
                 self.lean_int_k(v).is_some_and(|(bits, k)| {
-                    bits == 32 && (k == 0xFFFF_FFFC || k == 60 || k == 28)
+                    // (28 is a lane's quad among 32 lanes alone.)
+                    bits == 32 && (k == 0xFFFF_FFFC || k == 60 || k == 28 && host_lanes() <= 32)
                 })
             };
             (is_lane_idx(a) && ok_mask(b)) || (is_lane_idx(b) && ok_mask(a))
@@ -4104,6 +4114,11 @@ impl Module {
                 // (The shift left was this one's alone, or stays for its other readers.)
                 let Op::Bin(_, V::Inst(first), _) = self.insts[i as usize].op else { return None };
                 if !self.lean_only_reader(first) {
+                    return None;
+                }
+                // (Nor is a reader seen of what was found to be the same as that shift and is still to be put on it. The other cards' programs
+                // stay as they are, byte for byte.)
+                if crate::emit::radeon().is_some() || crate::emit::lean_parts() != 0 {
                     return None;
                 }
                 self.insts[first as usize].op = Op::Bin(Bin::LShr, value, by);
@@ -5635,6 +5650,7 @@ impl Module {
                     return Some(self.lean_k(ty, 32, u64::from((kx as u32).reverse_bits())));
                 }
                 if name == "dx.op.createHandleFromHeap"
+                    && !keeps_places_apart()
                     && let Some(&idx) = args.get(1)
                     && let Some(&nu) = args.get(3)
                     && self.lean_int_k(nu) == Some((1, 1))
@@ -11681,6 +11697,7 @@ impl Module {
                 any_repl = true;
             } else if short == "createHandleFromHeap"
                 && !keep_nu[id]
+                && !keeps_places_apart()
                 && let Some(&idx) = args.get(1)
                 && let Some(&nu) = args.get(3)
                 && self.lean_int_k(nu) == Some((1, 1))
@@ -11690,6 +11707,7 @@ impl Module {
             } else if strict
                 && short == "createHandleFromBinding"
                 && !keep_nu[id]
+                && !keeps_places_apart()
                 && let Some(&idx) = args.get(2)
                 && let Some(&nu) = args.get(3)
                 && self.lean_int_k(nu) == Some((1, 1))
@@ -12258,7 +12276,8 @@ impl Module {
     /// Rewrites linear 176-byte interval scan loops (`[start, start + len)`
     /// covering `tid`) into a 32-lane wave-cooperative scan.
     fn lean_rewrite_interval_scan_loops(&mut self) -> bool {
-        if self.blocks.len() < 5
+        // (It takes one word of its vote: the other half of a wave of 64 would find nothing.)
+        if host_lanes() > 32 || self.blocks.len() < 5
             || !self
                 .funcs
                 .iter()

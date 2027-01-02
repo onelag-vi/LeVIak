@@ -200,11 +200,12 @@ enum Row {
     Deed(usize),
 }
 
-/// What the page of tools does, and the last two at the end of the game's own: the prefix of its texts.
-const DEEDS: [&str; 10] = ["look.benchmark", "look.share.export", "look.share.import", "look.zip_logs", "look.home_folder", "look.cache_folder", "look.save_now", "look.reset_all", "look.awards", "look.quit"];
+/// What the page of tools does, and the last three on the game's own, the map first: the prefix of its texts.
+const DEEDS: [&str; 11] = ["look.benchmark", "look.share.export", "look.share.import", "look.zip_logs", "look.home_folder", "look.cache_folder", "look.save_now", "look.reset_all", "look.awards", "look.quit", "look.map"];
 const RESET_ALL: usize = 7;
 const AWARDS: usize = 8;
 const QUIT: usize = 9;
+const MAP: usize = 10;
 
 fn do_it(s: &mut State, i: usize) {
     use super::look::{Item, run_action};
@@ -221,6 +222,10 @@ fn do_it(s: &mut State, i: usize) {
         "look.awards" => {
             menu::close(s);
             crate::achievements::page::open();
+        }
+        "look.map" => {
+            menu::close(s);
+            crate::panels::map::open();
         }
         "look.quit" => crate::system::ending::end("the player leaves by the menu"),
         folder => {
@@ -489,6 +494,7 @@ fn on_page(s: &State, page: usize) -> Vec<Row> {
         rows.splice(0..0, (0..=RESET_ALL).map(Row::Deed));
     }
     if page == GAME {
+        rows.insert(0, Row::Deed(MAP));
         rows.extend([AWARDS, QUIT].map(Row::Deed));
     }
     if !rows.is_empty() {

@@ -9,7 +9,7 @@
 //! code as it stands, the register that holds nothing and the address read, and changes registers alone. Anything else stays a crash and is reported as one,
 //! and so is a place that comes back without the title getting on.
 //!
-//! From MANDY 2.2.6 (`crates/leonida-loader/src/title_faults.rs`, GPL-3.0-or-later), which has them from other ports. Left out: the frame's jobs without a
+//! From MANDY 2.2.6 (the part and the junctions that are gone: 2.2.7) (`crates/leonida-loader/src/title_faults.rs`, GPL-3.0-or-later), which has them from other ports. Left out: the frame's jobs without a
 //! free context, which [`crate::frame_contexts`] waits for.
 
 use std::cell::Cell;
@@ -181,7 +181,12 @@ const fn no_slot(at: usize, field: u64, code: &'static [(usize, Code)]) -> Place
 const PAIR: &[(usize, Code)] =
     &[(0x51c_350a, Code::new(38, 0xa2fe_3893_e16e_58ca)), (0x51c_3534, Code::new(17, 0x0c72_a106_9512_953b))];
 
-static PLACES: [Place; 33] = [
+/// A read of the way into a road junction, where the title has not looked whether the lookup found one.
+const fn junction(at: usize, then: usize, code: &'static [(usize, Code)], what: &'static str) -> Place {
+    Place { name: "junction", at, fault: reads(rax, 0x8c), answer: Answer::At(then, None), code, what }
+}
+
+static PLACES: [Place; 38] = [
     // The kind of a streamed object: three tables are asked for its number, and only the first two answers are tested.
     // Met at the end of the loading, on some PCs at every start. The caller asks a table with the kind; 255 is the one
     // number that table answers "none" for, and the caller then leaves by its own way out. (But for one caller.)
@@ -467,6 +472,47 @@ static PLACES: [Place; 33] = [
         0x10,
         &[(0x96_7c49, Code::new(12, 0x42f9_3310_7095_5756))],
         "a vehicle had not the part with its items as dirt was put on it: it gets none",
+    ),
+    // A walk over the parts of an object. The title looks whether a part is there for its first question and then reads what the part belongs to all the same.
+    // Met right after a teleport out of a fight. It goes on to the next part, as where the part belongs to nothing.
+    Place {
+        name: "gone",
+        at: 0xf4_e711,
+        fault: reads(rax, 0x58),
+        answer: Answer::At(0xf4_e887, None),
+        code: &[
+            (0xf4_e6ed, Code::new(39, 0x8082_ea3b_1b2b_cc2f)),
+            (0xf4_e887, Code::new(11, 0x807d_ae4b_6e30_63a6)),
+        ],
+        what: "a part of an object was gone as the title went through them: the next one",
+    },
+    // How far a vehicle is from the junction it drives to, and when it will be there. The way into the junction is looked up, and is none once the junction
+    // is no longer loaded, as after the player was put somewhere else. Others who ask look at the answer; this function reads it at once, at four places. The
+    // first is about the time alone, which stays as the title set it at the start, and the distance is right. The next two leave by its "not known". The last
+    // goes where the function itself goes for a vehicle that has no way in.
+    junction(
+        0x4f4_a401,
+        0x4f4_a419,
+        &[(0x4f4_a3e3, Code::new(54, 0xaf6f_dd43_f9a4_feec)), (0x4f4_a419, Code::new(5, 0xa239_e021_3023_331d))],
+        "a vehicle's junction was gone as the time to it was worked out: no time",
+    ),
+    junction(
+        0x4f4_a598,
+        0x4f4_a4a3,
+        &[(0x4f4_a593, Code::new(56, 0x2d84_589a_31a3_2e09)), (0x4f4_a4a3, Code::new(4, 0x2b8f_63ee_33d5_a5df))],
+        "a vehicle's junction was gone as the way to it was worked out: not known",
+    ),
+    junction(
+        0x4f4_a5bb,
+        0x4f4_a4a3,
+        &[(0x4f4_a593, Code::new(56, 0x2d84_589a_31a3_2e09)), (0x4f4_a4a3, Code::new(4, 0x2b8f_63ee_33d5_a5df))],
+        "a vehicle's junction was gone as the time to it was worked out: not known",
+    ),
+    junction(
+        0x4f4_a603,
+        0x4f4_a742,
+        &[(0x4f4_a5ee, Code::new(55, 0xacb3_67ff_494c_009a)), (0x4f4_a742, Code::new(7, 0x5236_6b1c_4c91_b3f1))],
+        "a vehicle's junction was gone as the vehicle set out for it: as one without a way in",
     ),
 ];
 
@@ -1144,5 +1190,28 @@ mod tests {
             assert!(said.contains(&format!("(dirt, +{at}, 1 times)")), "{said}");
         }
         println!("went on");
+    }
+
+    /// A part that is gone, and the way into a junction that is: each goes on where the title does without one, and nowhere else.
+    #[test]
+    fn a_part_and_a_junction_that_are_gone_are_gone_without() {
+        for (at, field, on) in [
+            (0xf4_e711, 0x58, 0xf4_e887),
+            (0x4f4_a401, 0x8c, 0x4f4_a419),
+            (0x4f4_a598, 0x8c, 0x4f4_a4a3),
+            (0x4f4_a5bb, 0x8c, 0x4f4_a4a3),
+            (0x4f4_a603, 0x8c, 0x4f4_a742),
+        ] {
+            assert_eq!(goes_on(at), (on, 0));
+            let place = place(at);
+            for (holds, address) in [(0u64, field + 8), (0x7777, 0x7777 + field)] {
+                let (mut fault, mut ctx) = faulting(place);
+                (ctx.Rax, fault.ExceptionInformation[1]) = (holds, address as usize);
+                assert!(!answer(place, BASE_AT, &fault, &mut ctx, there), "{at:#x}: {holds:#x} {address:#x}");
+                assert_eq!(ctx.Rip, (BASE_AT + at) as u64);
+            }
+            let (fault, mut ctx) = faulting(place);
+            assert!(!answer(place, BASE_AT, &fault, &mut ctx, |_, _| false), "{at:#x}: other code");
+        }
     }
 }

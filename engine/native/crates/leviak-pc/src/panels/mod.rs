@@ -15,6 +15,7 @@ pub(crate) use f1::base::rig::{on_wine, windows_build};
 mod figures;
 mod limits;
 mod load;
+pub(crate) mod map;
 pub(crate) mod notice;
 mod overlay;
 /// Has the log say what the card itself does (`overlay/temps.rs`).
@@ -63,6 +64,8 @@ pub(crate) struct Pane {
     pub(crate) texels: Vec<u32>,
     /// It is of glass: the picture is seen behind it, soft. How many pixels its upper right and lower left corners are cut by.
     pub(crate) glass: Option<f32>,
+    /// It has no texels of its own but shows a part of this one's, from that texel on: what moves is not painted, nor given to the card, again.
+    pub(crate) part_of: Option<(Arc<Pane>, [u32; 2])>,
 }
 
 /// The menu is open, or what closed it is still held.
@@ -208,9 +211,9 @@ pub(crate) fn pc() -> String {
     format!("{}; {all:.1} GiB of memory, {free:.1} free, {kept:.1} with the page file; Windows build {windows}", overlay::pc())
 }
 
-/// The menu or the achievements' page is open: pads, keys and the mouse are its own.
+/// The menu, the achievements' page or the map is open: pads, keys and the mouse are its own.
 pub fn open() -> bool {
-    OPEN.load(Relaxed) || awards_page::is_open()
+    OPEN.load(Relaxed) || awards_page::is_open() || map::is_open()
 }
 
 /// Whether there is anybody to paint panels and to close them again.
@@ -536,6 +539,8 @@ struct Panels {
     held: u32,
     /// When a direction that is held on a pad counts again on that page.
     again: Option<Instant>,
+    /// The map, while it is open.
+    map: Option<map::Page>,
     /// The figures: how much of them is painted, and when they are painted anew.
     figures: u8,
     load: Option<Load>,
@@ -610,8 +615,11 @@ impl Panels {
         let oled = render::oled::on();
         let another_kind = figures != self.figures || limits != self.limits || rate != self.rate.is_some() || std::mem::replace(&mut self.oled, oled) != oled;
         let figures_due = (figures > 0 || limits || rate) && (another || another_kind || self.next.is_none_or(|next| now >= next));
+        let mut map_changed = false;
         if awards_page::is_open() && !OPEN.load(Relaxed) {
             self.ask_awards(event_key, now);
+        } else if map::is_open() && !OPEN.load(Relaxed) {
+            map_changed = self.ask_map(event_key, picture, now);
         } else {
             self.ask_menu(asked);
         }
@@ -629,7 +637,7 @@ impl Panels {
         }
         // (Without a picture nobody would see it: it waits.)
         let notice_changed = picture[0] != 0 && (self.notices.turn(now) || another);
-        if !menu_changed && !awards_changed && !figures_due && !notice_changed && !another_kind {
+        if !menu_changed && !awards_changed && !map_changed && !figures_due && !notice_changed && !another_kind {
             return;
         }
         (self.figures, self.limits) = (figures, limits);
@@ -693,7 +701,7 @@ impl Panels {
         }
         // (A notice lies over everything else, the menus too.)
         const ORDER: [usize; 6] = [5, 4, 3, 1, 0, 2];
-        let panes: Vec<_> = if render::oled::on() {
+        let mut panes: Vec<_> = if render::oled::on() {
             for (i, (of, black)) in self.painted.iter().zip(&mut self.black).enumerate() {
                 // (The menu and the achievements' page stay in their place, where the mouse finds them.)
                 *black = of.as_ref().map(|of| for_oled(of, black.take(), !matches!(i, 0 | 4), picture));
@@ -703,6 +711,10 @@ impl Panels {
             self.black = Default::default();
             ORDER.iter().filter_map(|&i| self.painted[i].clone()).collect()
         };
+        // (The map is as large as the picture, and under all of them.)
+        if let Some(map) = &self.map {
+            panes.splice(0..0, map.panes.iter().cloned());
+        }
         let any = !panes.is_empty();
         *lock(&PANES) = panes;
         ANY.store(any, Release);
@@ -763,6 +775,47 @@ impl Panels {
         }
     }
 
+    /// The map gets what the player does; whether something on it has changed.
+    fn ask_map(&mut self, key: Option<(u8, bool)>, picture: [u32; 2], now: Instant) -> bool {
+        use f1::base::mouse;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        let pad = leviak_input::pads_now();
+        self.pad = pad.buttons;
+        let page = match &mut self.map {
+            Some(page) => page,
+            none => {
+                // (What was clicked and turned before was the menu's.)
+                mouse::clear_menu_clicks();
+                mouse::take_menu_wheel();
+                match map::Page::new(&pad, now) {
+                    Ok(page) => none.insert(page),
+                    Err(why) => {
+                        tracing::warn!("map: it cannot be opened: {why}");
+                        map::shut();
+                        return false;
+                    }
+                }
+            }
+        };
+        let input = map::Input {
+            key: key.filter(|&(_, again)| !again).map(|(vk, _)| vk),
+            keys: &self.keys,
+            pad,
+            clicks: mouse::take_menu_clicks(),
+            wheel: mouse::take_menu_wheel(),
+            cursor: f1::cursor_part(),
+            // SAFETY: a plain question.
+            pressed: unsafe { GetAsyncKeyState(VK_LBUTTON.into()) } < 0,
+        };
+        let changed = page.turn(input, picture, now);
+        if !map::is_open() {
+            self.map = None;
+            // (What closed it is up again: the menu does not hear of it.)
+            self.toggles = false;
+        }
+        changed
+    }
+
     /// The keys and pads on the achievements' page. `key`: one that went down, and whether it was down already.
     fn ask_awards(&mut self, key: Option<(u8, bool)>, now: Instant) {
         const AROUND: u32 = f1::UP | f1::DOWN | f1::LEFT | f1::RIGHT;
@@ -802,7 +855,7 @@ impl Panels {
             Ok((size, texels)) => {
                 let figures: Vec<_> = [1, 5].into_iter().filter_map(|n| self.painted[n].as_ref()).map(|pane| (pane.at, pane.size)).collect();
                 let at = beside(places, self.picture, size, em.round() as u32, &figures);
-                Some(Arc::new(Pane { at, size, texels, glass: None }))
+                Some(Arc::new(Pane { at, size, texels, glass: None, part_of: None }))
             }
             Err(why) => {
                 if !std::mem::replace(&mut self.failed, true) {
@@ -822,7 +875,7 @@ fn for_oled(of: &Arc<Pane>, before: Option<(Arc<Pane>, Arc<Pane>)>, moves: bool,
         // (Glass lets light through: here it is none, and closed.)
         let closed = |t: u32| if of.glass.is_some() && t >> 24 > 127 { t | 0xff00_0000 } else { t };
         let texels = of.texels.iter().map(|&t| render::oled::black(closed(t))).collect();
-        (of.clone(), Arc::new(Pane { at, size: of.size, texels, glass: None }))
+        (of.clone(), Arc::new(Pane { at, size: of.size, texels, glass: None, part_of: None }))
     })
 }
 

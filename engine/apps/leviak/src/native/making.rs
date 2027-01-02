@@ -45,6 +45,8 @@ pub(super) struct Step {
     rdna2: u32,
     /// The first number of these cards' with which every program of theirs came out otherwise: nothing is taken from a file with a lower one.
     rdna2_anew: u32,
+    /// The same for every one of AMD's cards, where it is higher.
+    amd_anew: u32,
     /// What the window calls it (`preload_ui`'s `LABELS`).
     label: &'static str,
     /// The bytes it takes on the disk at the most, `work` included.
@@ -73,12 +75,17 @@ pub(super) const STEPS: [Step; 1] = [
     // 9 (LeVIak 3.5): the packs of 3.4 had numbers 6 and 7 with other programs in them, so every program is made once more on every card (`Step::anew`).
     // 11 is LeVIak's: 3.5's programs with ours, which had the numbers 7 to 10 (the far trees, what water mirrors at night, the cables, the faster programs for
     // Radeons). An update from the engine's makers needs a number above it.
-    Step { file: "render.pack", tag: b"HUSTLER2", version: 11, nvidia: 11, rdna2: 11, rdna2_anew: 11, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make) },
+    // 12: the overhead cables' shadows in the sun, and the reflections without a grain that stands and without dark lines where every pixel is traced. And
+    // on AMD's cards every program, which goes through the parts of the clean-up that hold there
+    // (`emit::set_lean_parts`).
+    // 13: on AMD's cards the programs that light the hair leave a loop at its limit from its middle again: an RX 9070 XT hung in one of them the other
+    // way (`emit::set_hair_loops_before`). NVIDIA's keep theirs.
+    Step { file: "render.pack", tag: b"HUSTLER2", version: 13, nvidia: 12, rdna2: 13, rdna2_anew: 11, amd_anew: 12, label: "native.step.programs", room: 2 << 30, make: Some(super::programs::make) },
 ];
 
 /// The raw forms of the programs behind the reflections, for players who want those (`rr_raw`): the program does without. The other pack stays as it
 /// is, so nobody waits for that again. (3: without the material masks, which stay in their usual form.)
-const RAW: [Step; 1] = [Step { file: "render.raw.pack", tag: b"HUSTLER2", version: 3, nvidia: 3, rdna2: 3, rdna2_anew: 0, label: "native.step.programs", room: 64 << 20, make: Some(super::programs::make_raw) }];
+const RAW: [Step; 1] = [Step { file: "render.raw.pack", tag: b"HUSTLER2", version: 3, nvidia: 3, rdna2: 3, rdna2_anew: 0, amd_anew: 0, label: "native.step.programs", room: 64 << 20, make: Some(super::programs::make_raw) }];
 
 /// Whether the raw forms are still to be made.
 pub(super) fn wants_raw(folder: &Path, build: &str) -> bool {
@@ -97,7 +104,7 @@ pub(super) fn raw(game: &Path, folder: &Path, build: &str) -> Result<()> {
 
 /// The programs mods bring, which the game's own files do not have ([`super::programs::gather`]): a small pack beside the big one, of the same converter.
 const MORE: [Step; 1] =
-    [Step { file: "render.more.pack", tag: b"HUSTLER2", version: STEPS[0].version, nvidia: STEPS[0].nvidia, rdna2: STEPS[0].rdna2, rdna2_anew: STEPS[0].rdna2_anew, label: "native.step.programs", room: 64 << 20, make: Some(super::programs::make_more) }];
+    [Step { file: "render.more.pack", tag: b"HUSTLER2", version: STEPS[0].version, nvidia: STEPS[0].nvidia, rdna2: STEPS[0].rdna2, rdna2_anew: STEPS[0].rdna2_anew, amd_anew: STEPS[0].amd_anew, label: "native.step.programs", room: 64 << 20, make: Some(super::programs::make_more) }];
 
 /// Whether it is still to be made. `new`: there are programs since that are not in it.
 pub(super) fn wants_more(folder: &Path, build: &str, new: bool) -> bool {
@@ -160,7 +167,7 @@ impl Step {
     /// The first number whose files are of use to the next one, for that kind of card.
     fn anew(&self, build: &str) -> u32 {
         // (All kinds of cards: see the note at [`STEPS`].)
-        if Self::card(build).is_some() { self.rdna2_anew } else { 0 }
+        Self::card(build).map_or(0, |card| if card.amd { self.rdna2_anew.max(self.amd_anew) } else { self.rdna2_anew })
     }
 
     /// This step's number for the kind of card `build` names.
@@ -321,7 +328,7 @@ mod tests {
     }
 
     fn step(make: fn(&Task) -> Result<()>) -> Step {
-        Step { file: "render.pack", tag: b"HUSTLER2", version: 1, nvidia: 1, rdna2: 1, rdna2_anew: 0, label: "native.step.programs", room: 1 << 10, make: Some(make) }
+        Step { file: "render.pack", tag: b"HUSTLER2", version: 1, nvidia: 1, rdna2: 1, rdna2_anew: 0, amd_anew: 0, label: "native.step.programs", room: 1 << 10, make: Some(make) }
     }
 
     #[test]
@@ -457,6 +464,13 @@ mod tests {
             };
             assert_eq!([6, 7, 8, 9].map(from), takes, "{card}");
         }
+    }
+
+    /// What came out otherwise for AMD's cards alone costs the others nothing.
+    #[test]
+    fn every_program_of_amds_cards_is_made_anew_where_the_others_keep_theirs() {
+        let of = |card: &str| Step { rdna2_anew: 11, amd_anew: 12, ..step(stand_in) }.anew(&format!("{GAME} {card}"));
+        assert_eq!(["amd-64-rdna2", "amd-64-rdna3", "amd-64-later", "amd-64-later-cleaned", "nvidia-32", "other-32"].map(of), [12, 12, 12, 12, 11, 11]);
     }
 
     /// The same for AMD's RX 6000 kind, in each of its forms: the later ones keep their files.

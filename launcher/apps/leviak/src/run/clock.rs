@@ -27,15 +27,20 @@ pub fn date(at: i64) -> String {
     if year == local(now()).year { format!("{month} {day}") } else { format!("{month} {day}, {year}") }
 }
 
-/// "28/12/2026 14:31" where the launcher speaks Portuguese, "Dec 28, 2026 14:31" elsewhere.
-pub fn moment(at: i64) -> String {
-    let Local { year, month, day, hour, minute, .. } = local(at);
-    let date = if leviak_gui::lang::current() == "pt-BR" {
+/// "28/12/2026" where the launcher speaks Portuguese, "Dec 28, 2026" elsewhere.
+pub fn day(at: i64) -> String {
+    let Local { year, month, day, .. } = local(at);
+    if leviak_gui::lang::current() == "pt-BR" {
         format!("{day:02}/{month:02}/{year}")
     } else {
         format!("{} {day}, {year}", MONTHS[month - 1])
-    };
-    format!("{date} {hour:02}:{minute:02}")
+    }
+}
+
+/// [`day`] with the hour: "28/12/2026 14:31".
+pub fn moment(at: i64) -> String {
+    let Local { hour, minute, .. } = local(at);
+    format!("{} {hour:02}:{minute:02}", day(at))
 }
 
 pub fn journal(at: i64) -> String {

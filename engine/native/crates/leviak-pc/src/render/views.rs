@@ -39,6 +39,7 @@ use super::resources::{self, Hears, Name, What};
 use super::samplers::{self, Samplers};
 use super::slow::{self, On};
 use super::space::{Space, Wants};
+use super::submit::QUEUES;
 use super::textures::{Shape, Tex, Textures, as_desc};
 use crate::d3d::err;
 use crate::system::pieces;
@@ -341,17 +342,26 @@ struct Unborn {
 
 /// A view the card's heap does not have yet ([`Views::later`]).
 struct Late {
-    /// The graphics queue's batch that was under way.
-    since: u64,
+    /// The batch of each queue that was under way.
+    since: [u64; QUEUES],
     /// What the card's heap still shows in its place.
     was: Option<Keep>,
+}
+
+/// So many batches of the graphics queue later a view is shown whatever the other queues say: one that got lists and no end of its batch would keep it
+/// back for ever.
+const ENOUGH: u64 = 32;
+
+/// Whether the batches that were under way `since` then are through, when each queue is `done` with so many.
+fn is_through(since: [u64; QUEUES], done: [u64; QUEUES]) -> bool {
+    since[0] <= done[0] && (since[0] + ENOUGH <= done[0] || since.iter().zip(&done).all(|(since, done)| since <= done))
 }
 
 /// Those views, as they came, and the ones somebody needs with the next lists that go out.
 #[derive(Default)]
 struct Lates {
     of: Map<u32, Late>,
-    order: VecDeque<(u64, u32)>,
+    order: VecDeque<([u64; QUEUES], u32)>,
     needed: Vec<u32>,
 }
 
@@ -458,8 +468,8 @@ pub(crate) struct Views {
     late: Mutex<Lates>,
     /// Which slots are among them.
     is_late: Box<[AtomicBool]>,
-    /// The graphics queue's last batch that lists went out with.
-    given: AtomicU64,
+    /// Each queue's last batch that lists went out with.
+    given: [AtomicU64; QUEUES],
     /// What was written over, until no list reads it.
     old: Mutex<VecDeque<(u64, Keep)>>,
     frame: AtomicU64,
@@ -520,7 +530,7 @@ impl Views {
             later: AtomicBool::new(false),
             late: Mutex::default(),
             is_late: (0..TITLE).map(|_| AtomicBool::new(false)).collect(),
-            given: AtomicU64::new(0),
+            given: Default::default(),
             old: Mutex::new(VecDeque::new()),
             frame: AtomicU64::new(0),
             went: AtomicU64::new(0),
@@ -638,6 +648,15 @@ impl Views {
         }
         // SAFETY: a view of nothing in our own heap.
         unsafe { self.device.CreateShaderResourceView(None, Some(&as_desc::<D3D12_SHADER_RESOURCE_VIEW_DESC, 10>(&w)), h.at(slot)) };
+        self.wrote(h, slot);
+    }
+
+    /// For the record of a card that stops ([`super::crash::written`]).
+    #[inline]
+    fn wrote(&self, h: &Heap, slot: u32) {
+        if std::ptr::eq(h, &self.seen) {
+            super::crash::written(slot);
+        }
     }
 
     fn raw(&self, slot: u32, buffer: &ID3D12Resource, first: u64, dwords: u32) {
@@ -652,6 +671,7 @@ impl Views {
         for h in [&self.plain, &self.seen] {
             // SAFETY: a view of a live buffer in our own heap.
             unsafe { self.device.CreateShaderResourceView(buffer, Some(&desc), h.at(slot)) };
+            self.wrote(h, slot);
         }
     }
 
@@ -798,6 +818,7 @@ impl Views {
                     self.device.CreateShaderResourceView(window, Some(&desc), h.at(slot));
                 }
             }
+            self.wrote(h, slot);
         }
         self.says(slot, self.space.va(v.address) + u64::from(v.shift), 0, v.shift, v.stride);
         true
@@ -834,6 +855,7 @@ impl Views {
         for h in [&self.plain, &self.seen] {
             // SAFETY: a view inside a live window (or of nothing), in our own heap.
             unsafe { self.device.CreateConstantBufferView(Some(&desc), h.at(slot)) };
+            self.wrote(h, slot);
         }
         self.says(slot, va, short, 0, 0);
     }
@@ -916,6 +938,7 @@ impl Views {
                 self.device.CreateShaderResourceView(resource, d.as_ref().map(std::ptr::from_ref), h.at(slot));
             }
         }
+        self.wrote(h, slot);
     }
 
     /// Writes the title's sampler into its slot.
@@ -1634,7 +1657,7 @@ impl Views {
                 // and again would never be seen.)
                 before
             } else {
-                let since = self.given.load(Acquire);
+                let since = std::array::from_fn(|which| self.given[which].load(Acquire));
                 late.of.insert(slot, Late { since, was: before });
                 late.order.push_back((since, slot));
                 None
@@ -1652,6 +1675,7 @@ impl Views {
         let _making = self.places.making(slot);
         let Some(l) = self.late.lock().unwrap_or_else(|e| e.into_inner()).of.remove(&slot) else { return };
         self.copy(slot, slot, 1);
+        self.wrote(&self.seen, slot);
         self.is_late[slot as usize].store(false, Release);
         if let Some(k) = l.was {
             self.past(k);
@@ -1665,13 +1689,13 @@ impl Views {
     }
 
     /// The slots that are to show their textures with the lists that go out next. (The copies of all of them are done: whoever waits for them on the
-    /// queue has to look how far they are after this, and not before.) `done`: the graphics queue's batches that are through; `None`: only what
+    /// queue has to look how far they are after this, and not before.) `done`: the batches of each queue that are through; `None`: only what
     /// somebody needs.
-    pub(crate) fn due(&self, done: Option<u64>) -> Vec<u32> {
+    pub(crate) fn due(&self, done: Option<[u64; QUEUES]>) -> Vec<u32> {
         let mut late = self.late.lock().unwrap_or_else(|e| e.into_inner());
         let mut due = std::mem::take(&mut late.needed);
         while let Some(&(since, slot)) = late.order.front()
-            && done.is_some_and(|done| since <= done)
+            && done.is_some_and(|done| is_through(since, done))
         {
             late.order.pop_front();
             // (It may have been needed meanwhile, and have come again.)
@@ -1686,9 +1710,9 @@ impl Views {
         due.into_iter().for_each(|slot| self.show_now(slot));
     }
 
-    /// Lists went out that belong to this batch of the graphics queue.
-    pub(crate) fn went_with(&self, batch: u64) {
-        self.given.fetch_max(batch, Release);
+    /// Lists are about to go out that belong to this batch of the queue. (Before [`Self::due`]: what comes from then on may be read by them.)
+    pub(crate) fn went_with(&self, which: usize, batch: u64) {
+        self.given[which].fetch_max(batch, Release);
     }
 
     /// The slot is read by lists that are being made: it shows what it has when they go out.
@@ -2522,11 +2546,13 @@ mod tests {
         files.settle();
         assert_eq!((often(), reads(54)), (false, row(1)));
 
-        // Under Wine: whoever may read a texture only once has it with the lists that go out next, on any queue.
+        // Whoever may read a texture only once has it with the lists that go out next, on any queue.
         v.shown_with_lists();
-        v.went_with(10);
+        v.went_with(0, 10);
+        // (The other queues are through with whatever they got.)
+        let all = |done: u64| [done, u64::MAX, u64::MAX, u64::MAX, u64::MAX];
         let sent = |done: Option<u64>| {
-            let due = v.due(done);
+            let due = v.due(done.map(all));
             let n = due.len();
             v.show_due(due);
             n
@@ -2541,8 +2567,8 @@ mod tests {
         assert_eq!((v.is_coming(60), reads(60)), (true, vec![0; 16]));
         assert_eq!((sent(None), v.is_coming(60), reads(60)), (1, false, row(3)));
         // A finer one: a draw's own copy shows it, the slot what it did until the lists under way are through, also if that one is given up meanwhile.
-        v.went_with(12);
-        v.went_with(11);
+        v.went_with(0, 12);
+        v.went_with(0, 11);
         let fine = brought(0);
         v.describe(60, &record(fine, 0));
         files.settle();
@@ -2554,7 +2580,7 @@ mod tests {
         assert_eq!((sent(Some(12)), v.is_coming(60), reads(60)), (1, false, row(0)));
         // Another texture that is there already is no different, and one that comes between is never seen.
         v.describe(60, &record(fine, 2));
-        v.went_with(13);
+        v.went_with(0, 13);
         v.describe(60, &record(fine, 1));
         assert_eq!(reads(60), row(0));
         assert_eq!((sent(Some(12)), reads(60)), (1, row(1)));
@@ -2577,9 +2603,21 @@ mod tests {
         for _ in 0..COUNTED {
             files.memory_written(at);
             files.settle();
-            v.went_with(v.given.load(Relaxed) + 1);
+            v.went_with(0, v.given[0].load(Relaxed) + 1);
         }
         assert_eq!((often(), sent(Some(13)), v.is_coming(54), reads(54)), (true, 1, false, row(0)));
+        // What a queue of dispatches reads keeps its place until that one is through as well, if it ever is.
+        let now = v.given[0].load(Relaxed);
+        v.went_with(2, 7);
+        let others = |which: u64, done: u64| v.due(Some([which, 0, done, 0, 0]));
+        v.describe(60, &record(at, 0));
+        files.settle();
+        assert_eq!((others(now, 6), others(now - 1, 7)), (vec![], vec![]));
+        assert_eq!(others(now, 7), [60]);
+        v.show_due(vec![60]);
+        v.describe(60, &record(at, 1));
+        assert_eq!((others(now + ENOUGH - 1, 6), others(now + ENOUGH, 6)), (vec![], vec![60]));
+        v.show_due(vec![60]);
         let late = v.late.lock().unwrap();
         assert_eq!((late.of.len(), late.order.len(), late.needed.len()), (0, 0, 0));
         drop(late);

@@ -6,7 +6,7 @@
 //!
 //! The names on the list are those of [`super::compiled`]: another description or another code of a program is another pipeline. And the list is for one
 //! card, driver and build of Direct3D, as what is kept is; with another one it begins anew.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
@@ -31,6 +31,8 @@ pub(crate) struct Broken {
     title: String,
     /// By name, with the programs, for people.
     all: Mutex<HashMap<Name, String>>,
+    /// Those the PC had no memory for ([`Self::stands_back`]). Not on the disk.
+    for_now: Mutex<HashSet<Name>>,
     /// What the driver compiles now, the one it began with first in front.
     now: Mutex<Vec<(Name, String, Instant)>>,
 }
@@ -60,7 +62,7 @@ impl Broken {
             let _ = std::fs::remove_file(&path);
             HashMap::new()
         };
-        Broken { path, title, all: Mutex::new(all), now: Mutex::default() }
+        Broken { path, title, all: Mutex::new(all), for_now: Mutex::default(), now: Mutex::default() }
     }
 
     fn all(&self) -> MutexGuard<'_, HashMap<Name, String>> {
@@ -82,7 +84,21 @@ impl Broken {
     }
 
     pub(super) fn has(&self, name: Name) -> bool {
-        self.all().contains_key(&name)
+        self.all().contains_key(&name) || self.for_now().contains(&name)
+    }
+
+    fn for_now(&self) -> MutexGuard<'_, HashSet<Name>> {
+        self.for_now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The PC had no memory for this one, which has another form. It counts as on the list as long as this process lives, and the next start tries it again.
+    pub(super) fn stands_back(&self, name: Name) {
+        self.for_now().insert(name);
+    }
+
+    /// Whether any did.
+    pub(super) fn has_stood_back(&self) -> bool {
+        !self.for_now().is_empty()
     }
 
     /// The pipeline is on the list from now on. (Written whole, beside the old one: there are few.) Whether the next start knows that, too.
@@ -255,6 +271,11 @@ pub(super) mod tests {
         assert!(list.longest().is_some_and(|(name, _, since)| name == 6 && since < Duration::from_secs(5)));
         drop(second);
         assert!(list.longest().is_none());
+        // What the PC had no memory for is left out here, and not at the next start.
+        list.stands_back(7);
+        assert!(list.has(7) && list.has_stood_back() && !list.has(8));
+        let next = Broken::open(&at, &[1; HEAD]);
+        assert!(!next.has(7) && !next.has_stood_back());
         // Where nothing can be written, the next start would not know.
         assert!(!list.add(5, "compute 5"));
         let _ = std::fs::remove_dir_all(&at);

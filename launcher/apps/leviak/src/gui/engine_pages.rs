@@ -15,14 +15,13 @@ use crate::engine::saves::{Measure, Places};
 use crate::engine::schema::PREFIX;
 use crate::engine::sessions::{self, Session, Verdict};
 use crate::engine::{self, levels};
+use crate::engine::levels::RESOLUTION;
 use crate::run::failure::Failure;
 
 /// The engine's settings Quick settings offers, each with the values it has room for.
 const QUICK: [(&str, &[&str]); 2] = [("engine.frame_generation", &["off", "2x"]), ("engine.rt_preset", &["off", "lite", "full"])];
 /// Quick settings' first choice, which is several settings at once.
 const LEVEL: &str = "level";
-/// The output's size, which a level goes by.
-const RESOLUTION: &str = "engine.resolution";
 
 /// What waits for the player's word.
 pub(super) enum Ask {
@@ -71,7 +70,7 @@ fn size_name(resolution: &str) -> String {
 }
 
 /// `Yesterday · 21:40`: [`day`] with the hour.
-fn moment(at: i64) -> String {
+pub(super) fn moment(at: i64) -> String {
     let local = crate::host::local(at);
     format!("{} · {:02}:{:02}", day(at), local.hour, local.minute)
 }
@@ -79,6 +78,12 @@ fn moment(at: i64) -> String {
 fn size(bytes: u64) -> String {
     let (value, unit) = if bytes >= 1 << 30 { (bytes as f64 / f64::from(1 << 30), "GB") } else { (bytes as f64 / f64::from(1 << 20), "MB") };
     spoken(&format!("{value:.1} {unit}"))
+}
+
+/// `text` with its first letter large.
+pub(super) fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
 fn whole(fps: f64) -> String {
@@ -126,14 +131,15 @@ fn rows(sessions: &[Session], label: impl Fn(&str, &str) -> Option<String>) -> V
             Some(Verdict::Worse) => (tr("Slower than before"), -1),
             Some(Verdict::Same) | None => (String::new(), 0),
         };
-        let setup: Vec<String> = session.setup.iter().filter_map(|(key, value)| label(key, value)).collect();
+        let level = (!session.level.is_empty()).then(|| tr(&session.level));
+        let setup: Vec<String> = level.into_iter().chain(session.setup.iter().filter_map(|(key, value)| label(key, value))).collect();
         leviak_gui::PlaySession {
             when: s(moment(session.started)),
             length: s(spoken(&crate::playtime::total((session.minutes * 60.0) as u64))),
             fps: s(whole(session.fps)),
             low: s(session.low.map_or_else(|| "–".to_owned(), whole)),
             stutters: s(session.long.to_string()),
-            setup: s(setup.join(" · ")),
+            setup: s(capital(&setup.join(" · "))),
             note: s(note),
             change,
         }
@@ -175,9 +181,7 @@ fn older(folder: &std::path::Path) -> Vec<PathBuf> {
 
 /// The level the settings of `snapshot` stand at.
 fn level_now(snapshot: &view::Snapshot, schema: &engine::schema::Schema) -> Option<usize> {
-    let now = |key: &str| snapshot.entry(key)?.value.as_ref();
-    let stands = |key: &str, wanted: &str| now(key).is_some_and(|now| levels::stands(now, wanted, schema.row(key).and_then(|row| row.default())));
-    levels::current(now(RESOLUTION).and_then(|size| size.as_str()), stands)
+    levels::now(schema, |key| snapshot.entry(key)?.value.as_ref())
 }
 
 impl App {
@@ -261,11 +265,8 @@ impl App {
             times if times.ends_with('x') => Some(leviak_gui::lang::tr_fill("frame generation at {0}", &[times])),
             _ => None,
         }));
-        let setup = setup.join(", ");
-        let mut letters = setup.chars();
-        let setup = letters.next().map(|first| first.to_uppercase().chain(letters).collect::<String>()).unwrap_or_default();
         self.engine().set_quick(view::model(items));
-        self.engine().set_setup(s(setup));
+        self.engine().set_setup(s(capital(&setup.join(", "))));
     }
 
     fn quick_picked(&self, key: &str, index: usize) {
@@ -324,7 +325,10 @@ impl App {
         let state = self.state.borrow();
         let label = |key: &str, value: &str| -> Option<String> {
             if key == "console" {
-                return Some(tr(if value == "series-s" { "Series S" } else { "Series X" }));
+                return (value == "series-s").then(|| tr("Series S"));
+            }
+            if key == "fps_mode" && value == "off" {
+                return None;
             }
             let entry = state.snapshot.as_ref()?.entry(&format!("{PREFIX}{key}"))?;
             let Shape::Choice { options, .. } = &entry.shape else { return None };
@@ -362,7 +366,7 @@ impl App {
         let shown = move |shaders: Option<u64>, old: Option<u64>, copies: Option<u64>| {
             let text = |bytes: Option<u64>| bytes.map(size).unwrap_or_default();
             vec![
-                row("shaders", "Prepared shaders", "Without them the next start prepares every one again, which takes about 25 minutes.", text(shaders), shaders != Some(0)),
+                row("shaders", "Prepared shaders", "Without them the next start prepares every one again, which takes about 30 minutes.", text(shaders), shaders != Some(0)),
                 row("logs", "Old run logs", "The newest run’s logs stay.", text(old), old != Some(0)),
                 row("copies", "Copies of the saves", "Deleted one by one on the Saves page.", text(copies), false),
             ]
@@ -531,6 +535,10 @@ impl App {
             Page::Saves => self.fill_engine_saves(),
             Page::Storage => self.fill_engine_storage(),
             Page::Performance => self.fill_engine_sessions(),
+            Page::Map => {
+                self.fill_photos(false);
+                self.fill_map(false);
+            }
             _ => return false,
         }
         true
@@ -549,6 +557,10 @@ impl App {
         shown.set_version(s(version));
         shown.set_version_page(s(page));
         shown.set_community(s(leviak_gui::brand::COMMUNITY));
+        let me = self.clone();
+        shown.on_share(move |index| me.share_result(usize::try_from(index).unwrap_or(usize::MAX)));
+        let me = self.clone();
+        shown.on_save_shared(move |left, top, width, height| me.save_result((left, top, width, height)));
         shown.set_updates(engine::current().is_some() && engine::updates::enabled());
         let me = self.clone();
         shown.on_look(move || me.check_engine(true));
@@ -597,7 +609,7 @@ impl App {
         shown.on_clear(move |key| {
             let Some(kept) = Kept::ALL.into_iter().find(|kept| kept.key() == key.as_str()) else { return };
             let question = match kept {
-                Kept::Shaders => "Remove the prepared shaders? The next start prepares them again, which takes about 25 minutes.",
+                Kept::Shaders => "Remove the prepared shaders? The next start prepares them again, which takes about 30 minutes.",
                 Kept::Logs => "Remove the logs of every run but the newest?",
             };
             me.ask_engine(Ask::Clear(kept), "Remove", tr(question));
@@ -614,7 +626,7 @@ mod tests {
         let session = |fps: f64, mode: &str| Session { fps, minutes: 10.0, setup: vec![("mode".into(), mode.into())], ..Session::default() };
         let rows = rows(&[session(50.0, "a"), session(80.0, "b"), session(40.0, "a")], |_, value| Some(value.to_owned()));
         assert_eq!(rows.iter().map(|row| row.change).collect::<Vec<_>>(), [1, 0, 0]);
-        assert_eq!((rows[0].fps.as_str(), rows[0].low.as_str(), rows[0].setup.as_str()), ("50", "–", "a"));
+        assert_eq!((rows[0].fps.as_str(), rows[0].low.as_str(), rows[0].setup.as_str()), ("50", "–", "A"));
     }
 
     #[test]

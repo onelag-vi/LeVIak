@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// Every translation's number. Raised, all are made again.
-pub const CONVERTER: u32 = 1;
+pub const CONVERTER: u32 = 2;
 
 /// The lowest [`CONVERTER`] whose finished translations a start may still run with while the new
 /// ones are made (`leviak-gpu` `shader_cache::settled`). Raise it to [`CONVERTER`] when what a

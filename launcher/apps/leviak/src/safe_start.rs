@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn a_crash_is_told_from_an_exit_or_a_stop() {
-        let last = |outcome, exit_code| Last { started: String::new(), profile: None, exit_code, outcome, cause: None, log: Default::default() };
+        let last = |outcome, exit_code| Last { started: String::new(), profile: None, exit_code, outcome, cause: None, log: Default::default(), engine: String::new() };
         assert!(!crashed(&last(Outcome::Exited, 0)));
         assert!(!crashed(&last(Outcome::Interrupted, 143)));
         assert!(!crashed(&last(Outcome::Killed, 137)), "stopped from the launcher");

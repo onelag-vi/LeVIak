@@ -28,6 +28,8 @@ mod inspect;
 mod install;
 mod light;
 mod logging;
+#[cfg(feature = "launcher")]
+mod map;
 use leviak_game::mips;
 #[cfg(feature = "launcher")]
 mod mod_browser;

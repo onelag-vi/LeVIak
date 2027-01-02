@@ -94,17 +94,36 @@ fn panels(size: [u32; 2]) -> Vec<Arc<Pane>> {
     }
     let (n, now) = &mut *lock(&ASKED);
     if n.is_multiple_of(4) {
-        *now = vec![Arc::new(panel([3, 1], [5, 3], *n)), Arc::new(panel([12, 6], [8, 8], *n))];
+        *now = vec![Arc::new(panel([3, 1], [5, 3], *n)), Arc::new(part(panel([12, 6], [8, 8], *n)))];
     }
     *n += 1;
     // (The first two pictures have none.)
     if *n > 2 { now.clone() } else { Vec::new() }
 }
 
+/// A page that is open for ten pictures, a new one with each, and closed for twenty.
+fn opens_and_closes(_: [u32; 2]) -> Vec<Arc<Pane>> {
+    static ASKED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if n % 30 < 10 { vec![Arc::new(part(panel([40, 30], [64, 48], n))), Arc::new(panel([300, 30], [64, 48], n))] } else { Vec::new() }
+}
+
+/// The same panel as a part of a larger one, which is green elsewhere.
+fn part(of: Pane) -> Pane {
+    let ([w, h], [left, top]) = (of.size, [2, 3]);
+    let size = [w + 5, h + 4];
+    let mut texels = vec![0xff00_ff00; (size[0] * size[1]) as usize];
+    for y in 0..h {
+        texels[((y + top) * size[0] + left) as usize..][..w as usize].copy_from_slice(&of.texels[(y * w) as usize..][..w as usize]);
+    }
+    let whole = Arc::new(Pane { at: [0, 0], size, texels, glass: None, part_of: None });
+    Pane { texels: Vec::new(), part_of: Some((whole, [left, top])), ..of }
+}
+
 /// A panel whose texels cover nothing, half, all.
 fn panel(at: [u32; 2], size: [u32; 2], n: u32) -> Pane {
     let texels = (0..size[0] * size[1]).map(|i| [0, 0x8020_4060, 0xff00_0000 | (n & 63) << 18 | i][i as usize % 3]).collect();
-    Pane { at, size, texels, glass: None }
+    Pane { at, size, texels, glass: None, part_of: None }
 }
 
 fn plane(object: &usize, colours: u32) -> Plane {
@@ -186,7 +205,7 @@ fn a_bundle_s_picture_has_no_panels_of_ours_and_the_window_still_does() {
     let Some(gpu) = Gpu::get() else { return };
     let textures = Arc::new(Textures::new(&gpu.device).unwrap());
     let every = Every::default();
-    let whole = |size: [u32; 2]| vec![Arc::new(Pane { at: [0, 0], size, texels: vec![0xffff_ffff; (size[0] * size[1]) as usize], glass: None })];
+    let whole = |size: [u32; 2]| vec![Arc::new(Pane { at: [0, 0], size, texels: vec![0xffff_ffff; (size[0] * size[1]) as usize], glass: None, part_of: None })];
     let screen = Screen::new(&gpu.device, gpu.queue.clone(), textures.clone(), Box::new(every.clone()), hidden, whole).unwrap();
     let bundle: &'static Bundle = Box::leak(Box::new(Bundle::new()));
     lock(&screen.0).bundle = bundle;
@@ -352,6 +371,40 @@ fn presents_go_round_with_few_lists_and_let_go_of_what_they_showed() {
 }
 
 /// An overlay, say, that keeps the window's buffers when they go: other ones are to be seen all the same.
+/// A page as large as the picture opens, moves, and closes again, several times: its memory goes once the card is long through with it, and never before.
+/// (`HUSTLER_WARP=1 HUSTLER_D3D_DEBUG=1`: on Windows' own device, whose debug layer says so if it did; nothing goes to the card.)
+#[test]
+fn what_a_closed_page_had_goes_after_a_while_and_not_before() {
+    static SHOWN: Mutex<Vec<Arc<Pane>>> = Mutex::new(Vec::new());
+    let Some(gpu) = Gpu::get() else { return };
+    let textures = Arc::new(Textures::new(&gpu.device).unwrap());
+    let screen = Screen::new(&gpu.device, gpu.queue.clone(), textures.clone(), Box::new(Never), hidden, |_| lock(&SHOWN).clone()).unwrap();
+    let scene = 0x100usize;
+    let _held = texture(&gpu, &textures, scene, [64, 32], 28, |x, y| x * y);
+    let planes = [plane(&scene, 0)];
+    // SAFETY: a picture of the test's, there for the calls.
+    let show = |n: u64| (0..n).for_each(|_| unsafe { screen.show(1, planes.as_ptr()) });
+    let sheets = || lock(&screen.0).sheets.len();
+    for _ in 0..3 {
+        *lock(&SHOWN) = vec![Arc::new(panel([0, 0], [20, 30], 1))];
+        show(5);
+        // (Another ground with every second picture, as while it moves; a small one over it.)
+        for n in 0..40 {
+            *lock(&SHOWN) = vec![Arc::new(part(panel([0, 0], [64, 32], n))), Arc::new(panel([7, 5], [9, 9], n))];
+            show(2);
+        }
+        assert!((2..=2 * IN_THE_AIR).contains(&sheets()), "{} sheets", sheets());
+        lock(&SHOWN).clear();
+        show(SHEETS_WAIT / 2);
+        assert!(sheets() > 0, "another page soon may have them");
+        show(SHEETS_WAIT / 2 + 20);
+        assert_eq!(sheets(), 0);
+    }
+    assert!(lock(&screen.0).whys.is_empty(), "{:?}", lock(&screen.0).whys);
+    let said = gpu.complaints();
+    assert!(said.is_empty(), "{}", said.join(" | "));
+}
+
 #[test]
 fn a_window_whose_old_buffers_somebody_holds_shows_new_ones() {
     // (The same one each time it is asked for, as the game's is.)
@@ -843,7 +896,7 @@ fn a_library_makes_pictures_between_those_of_a_window() {
     let each = generate::wanted().unwrap();
     assert!(each > 0);
     let textures = Arc::new(Textures::new(&gpu.device).unwrap());
-    let screen = Screen::new(&gpu.device, gpu.queue.clone(), textures.clone(), Box::new(Never), hidden, |_| Vec::new()).unwrap();
+    let screen = Screen::new(&gpu.device, gpu.queue.clone(), textures.clone(), Box::new(Never), hidden, opens_and_closes).unwrap();
     let make = |object: usize, format, flags| textures.of(object, &[3, 0, 0, 0, SIZE[0], 0, SIZE[1], 1 | 1 << 16, format, 1, 0, 0, flags, 0]).unwrap();
     let (scene, over) = (0x100usize, 0x200usize);
     let _held = [make(scene, 24, 5), make(over, 28, 5)];
@@ -1484,7 +1537,7 @@ fn glass_is_soft_behind_and_nothing_beside_it_changes() {
     show(&[plane(&scene, 0)]);
     let ground = 158 << 24;
     for n in 0..5u32 {
-        *lock(&PANE) = vec![Arc::new(Pane { at: [16, 16], size: [128, 160 - n], texels: vec![ground; 128 * (160 - n) as usize], glass: Some(8.0) })];
+        *lock(&PANE) = vec![Arc::new(Pane { at: [16, 16], size: [128, 160 - n], texels: vec![ground; 128 * (160 - n) as usize], glass: Some(8.0), part_of: None })];
         show(&[plane(&scene, 0)]);
     }
     {
@@ -1507,7 +1560,7 @@ fn glass_is_soft_behind_and_nothing_beside_it_changes() {
             let n: Vec<u32> = name.rsplit('_').take(4).map(|n| n.parse().unwrap()).collect();
             let texels = std::fs::read(&file).unwrap().chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
             let menu = name.starts_with("f1");
-            *lock(&PANE) = vec![Arc::new(Pane { at: [n[3], n[2]], size: [n[1], n[0]], texels, glass: menu.then_some(26.0 / 720.0 * n[1] as f32) })];
+            *lock(&PANE) = vec![Arc::new(Pane { at: [n[3], n[2]], size: [n[1], n[0]], texels, glass: menu.then_some(26.0 / 720.0 * n[1] as f32), part_of: None })];
             show(&[plane(&big, 0)]);
             let shots = lock(&every.0);
             let shot = shots.last().unwrap();

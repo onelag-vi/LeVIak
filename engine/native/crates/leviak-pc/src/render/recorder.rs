@@ -544,6 +544,15 @@ fn waits_for_windows(pixel: Option<u64>, work: Work) -> bool {
     pixel == Some(FAR_WINDOWS) && matches!(work, Work::Indirect { .. })
 }
 
+/// Lights hair (`LEVIAK_D3D12_DRED`: cards stopped at it).
+const HAIR_LIGHTS: u64 = 0xf7fe_cc64_e2b9_8ed5;
+/// Where it finds the numbers of its textures: the register of a buffer, the bytes of one record there, and where in it they are. Those of a kind of hair,
+/// and those of a lamp's shadows (the lamp's own depths, the hair's, and two more).
+const HAIR_NUMBERS: [(usize, usize, &[usize]); 2] = [(1, 336, &[288, 304, 308]), (2, 32, &[0, 8, 16, 20])];
+/// Of each buffer no more than so much is looked at, and no more places are told.
+const HAIR_BYTES: u64 = 64 << 10;
+const HAIR_MOST: usize = 96;
+
 /// The programs that make a picture on the card and pack it into blocks: the one that paints a tile of the ground, the one that puts a skin together, and
 /// the packers (BC1 fast and slow, BC3, BC5, BC7), and the two that spread what clothes leave on the skin over the gaps of its map and copy it.
 const PAINTS_A_TILE: u64 = 0x7684_dd77_8f02_c82f;
@@ -1510,6 +1519,13 @@ impl Recorder {
             }
             let began = slow::begins();
             if crash::on()
+                && self.hashes()[0] == Some(HAIR_LIGHTS)
+                && let Some(slots) = self.textures_of_hair(pipe, made)
+                && let Some(open) = &mut self.open
+            {
+                crash::reads(open, slots);
+            }
+            if crash::on()
                 && indirect.is_none()
                 && let Some(open) = &mut self.open
             {
@@ -1558,6 +1574,32 @@ impl Recorder {
                 self.own_rays(pipe);
             }
             self.smooth(pipe);
+        }
+    }
+
+    /// The places of the heap the lights of hair look up in their buffers, each once. `None`: the processor does not see one of the buffers.
+    ///
+    /// # Safety
+    /// As [`Self::dispatch`].
+    unsafe fn textures_of_hair(&mut self, pipe: Pipe, made: &Made) -> Option<Vec<u32>> {
+        // SAFETY: the caller's.
+        unsafe {
+            let roots = pipe.roots(self.ctx)?;
+            let plan = made.plan.clone();
+            let mut slots = std::collections::BTreeSet::new();
+            for (register, record, numbers) in HAIR_NUMBERS {
+                let (_, view) = plan.stages.first()?.srvs.get(register)?.views.first()?;
+                let of = self.cell(1, roots.table_at(view.slot)?, view.entry).record;
+                let r = self.shared();
+                let (address, bytes) = r.views.bytes_shown(of)?;
+                let mut words = vec![0u32; (bytes.min(HAIR_BYTES) / 4) as usize];
+                if !r.space.read(address, words.as_mut_ptr().cast(), 4 * words.len() as u64) {
+                    return None;
+                }
+                let taken = words.chunks_exact(record / 4).flat_map(|row| numbers.iter().map(|at| row[at / 4] & 0x7ff_ffff));
+                slots.extend(taken.filter(|&slot| slot != 0 && slot < TITLE));
+            }
+            Some(slots.into_iter().take(HAIR_MOST).collect())
         }
     }
 

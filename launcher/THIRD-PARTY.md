@@ -608,3 +608,22 @@ daniel's Radicle patch `93c508efe121` ("Refuse 2 MiB pages to textures smaller t
 commit `d4e4040e2c9a9aeb26aa9022571a32876c5b9371`, GPL-3.0-or-later, on
 `rad:z2K8fticzSEZb5PF9YDFk2GHY3V3b`), cherry-picked onto PengVIn main with the one conflict
 against the host-window rework resolved by keeping both guards.
+
+## The world's map in the title's files (SixNG)
+
+Where the title's height map and road graph lie in its files and how they are laid out, which `apps/pengvin/src/map/files.rs`
+reads, was learnt from SixNG (<https://github.com/holdmysocks/SixNG>, GPL-3.0). The reading and the drawing are the launcher's own.
+Nothing of the title's map comes with the launcher: it is read from the player's own copy, on the player's PC.
+
+## The places on the map
+
+`apps/pengvin/data/places.z`, packed by `scripts/preparar-locais.py`, holds the names and positions of places in the title's world. They
+were gathered by GTA6Help (<https://gta6help.com/map/data/>, 30 December 2026) from four sources, which the page names too:
+
+- GTAVIMap by jeanropke (<https://jeanropke.github.io/GTAVIMap/>): free to reuse, subject to the rights of the game's owners.
+- GTA VI Landmarks Data (<https://map.gtadb.org>): CC BY 4.0 (<https://creativecommons.org/licenses/by/4.0/>).
+- Open GTA 6 Map by fbritoferreira (<https://github.com/fbritoferreira/gta6>): CC BY 4.0.
+- GTA6Help: CC BY 4.0.
+
+Changed from them: buildings without a name, pictures and the addresses of real places are left out, some names and notes are shortened, and
+the launcher shows many of them in Portuguese. None of these projects has to do with this one or stands behind it.

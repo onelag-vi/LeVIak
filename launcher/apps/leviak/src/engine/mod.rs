@@ -6,6 +6,8 @@ mod achievements;
 pub mod first;
 pub mod ini;
 pub mod levels;
+pub mod machine;
+pub mod map_link;
 pub mod mods;
 pub mod pc;
 pub mod play;

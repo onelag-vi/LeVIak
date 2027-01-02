@@ -10,7 +10,7 @@ pub(crate) struct Mask {
 
 /// `text` in the launcher's type, `px` pixels high, `spacing` pixels more
 /// between characters. `None` without a font.
-pub(super) fn rasterize_line(text: &str, px: f32, weight: super::scene::Weight, spacing: f32) -> Option<Mask> {
+pub(crate) fn rasterize_line(text: &str, px: f32, weight: super::scene::Weight, spacing: f32) -> Option<Mask> {
     #[cfg(windows)]
     {
         windows_gdi::line(text, px, weight, spacing)

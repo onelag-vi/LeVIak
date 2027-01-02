@@ -231,6 +231,7 @@ name = "leviak-pc"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "iced-x86",
  "leviak-coop",
  "leviak-core",
  "leviak-deflate",

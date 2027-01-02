@@ -1,4 +1,5 @@
 # LeVIak launcher: English<TAB>Português (Brasil). One text per line; \n is a line break.
+# 0.3.1
 , a source you added. LeVIak has not reviewed it.	, uma fonte que você adicionou. O LeVIak não a revisou.
 . Older builds may not support channel switching.	. Versões mais antigas podem não permitir trocar de canal.
 . The newest run’s logs stay.	. Os logs da execução mais recente ficam.
@@ -64,6 +65,7 @@ Background controller input	Controle com a janela em segundo plano
 Backs the title's second GPU pool only where it is used, saving about 600 MiB. Auto: on with 17 GiB of video memory or less.	Reserva a segunda área de memória de GPU do jogo só onde ela é usada, economizando cerca de 600 MiB. Auto: ligado com 17 GiB de memória de vídeo ou menos.
 Balanced (59%)	Equilibrado (59%)
 Bare every	Limpar todas
+Been there	Já fui
 Before launch	Antes de iniciar
 Before your first run	Antes da primeira execução
 Benchmark allow fg	Benchmark com geração de quadros
@@ -128,13 +130,17 @@ Choose FSR, DLSS or XeSS upscaling.	Escolha o upscaling FSR, DLSS ou XeSS.
 Choose a mods folder first to install community mods.	Escolha antes uma pasta de mods para instalar mods da comunidade.
 Choose folder	Escolher pasta
 Choose folder…	Escolher pasta…
+Choose places	Escolher os locais
 Choose whether extra geometric detail is added to trees.	Define se as árvores recebem detalhes geométricos extras.
 Choose whether fog, haze and clouds are rendered without a resolution limit.	Define se névoa, neblina e nuvens são renderizadas sem limite de resolução.
 Choose whether particle effects such as smoke cast shadows.	Define se efeitos de partículas, como fumaça, projetam sombras.
 Choose whether transparent surfaces such as colored glass tint the shadows they cast.	Define se superfícies transparentes, como vidro colorido, tingem as sombras que projetam.
+Choose your game folder in Requirements to see its map.	Escolha a pasta do jogo em Requisitos para ver o mapa.
+Clear	Céu limpo
 Clear cache	Limpar cache
 Clear filters	Limpar filtros
 Clear search	Limpar busca
+Click the map to move it.	Clique no mapa para mudar o lugar.
 Clock	Relógio
 Close	Fechar
 Close #	Fechar #
@@ -142,6 +148,7 @@ Close cache settings	Fechar configurações de cache
 Close experiment	Fechar experimento
 Close the title to change mods.	Feche o jogo para mudar os mods.
 Closed	Fechado
+Closer	Aproximar
 Closes the title when the route ends, finished or lost.	Fecha o jogo quando o percurso termina, concluído ou perdido.
 Colour filter	Filtro de cor
 Compare setups	Comparar configurações
@@ -210,6 +217,7 @@ Dismiss automatic run settings	Dispensar configurações de execução automáti
 Dismiss controls	Dispensar controles
 Display	Tela
 Display name, e.g. DP-1.	Nome da tela, por exemplo DP-1.
+District	Bairro
 Done	Pronto
 Don’t send	Não enviar
 Download	Baixar
@@ -218,6 +226,7 @@ Downloading optional assets...	Baixando recursos opcionais...
 Draft	Rascunho
 Draws	Desenhos
 Driver, upscalers, and runtime components	Driver, upscalers e componentes de execução
+Driving	Dirigindo
 Drop #	Remover #
 DualSense speaker	Alto-falante do DualSense
 Duration	Duração
@@ -250,6 +259,7 @@ Export settings	Exportar configurações
 Extends distant sun and moon shadows and keeps smaller objects visible in them.	Estende as sombras distantes do sol e da lua e mantém objetos menores visíveis nelas.
 Failed	Falhou
 Failures	Falhas
+Farther	Afastar
 Fast shaders	Shaders rápidos
 Fetching changes…	Buscando mudanças…
 Fetching community mods from	Buscando mods da comunidade em
@@ -269,9 +279,12 @@ First person	Primeira pessoa
 First person as the fourth step of the View button's camera, and an entry of the camera menu.	Primeira pessoa como quarta posição da câmera do botão Visão e como item do menu de câmera.
 Fix the config file to manage mods.	Corrija o arquivo de configuração para gerenciar mods.
 Fly where	Onde voar
+Fog	Neblina
 Folders	Pastas
+Follow me	Seguir minha posição
 Follow the title or choose a fixed light bar color.	Seguir o jogo ou escolher uma cor fixa para a barra de luz.
 Force quit	Forçar saída
+Found	Encontrados
 Frame	Quadro
 Frame generation	Geração de quadros
 Frame latency	Latência de quadro
@@ -286,10 +299,12 @@ Fullscreen	Tela cheia
 Fur Quality	Qualidade dos pelos
 GPU Wait can reduce input lag at the cost of frame rate.	GPU Wait pode reduzir o atraso de comando à custa da taxa de quadros.
 Game	Jogo
+Game closed	Jogo fechado
 Gamma	Gama
 General	Geral
 Geometry probe	Sonda de geometria
 Global Illumination Quality	Qualidade da iluminação global
+Go there	Ir até lá
 Graphics	Gráficos
 Graphics preset	Predefinição gráfica
 Grass Detail Distance	Distância de detalhe da grama
@@ -302,7 +317,9 @@ Hair Quality	Qualidade dos cabelos
 Hair Simulation Quality	Qualidade da simulação de cabelos
 Hardware	Hardware
 Have you read the title’s privacy policy and accepted its terms of service?	Você leu a política de privacidade do jogo e aceitou os termos de serviço?
+Haze	Névoa seca
 Heat haze	Distorção de calor
+Heavy rain	Chuva forte
 Hidden	Oculto
 Hide details	Ocultar detalhes
 Hide log	Ocultar log
@@ -319,6 +336,7 @@ How long this session has run.	Há quanto tempo esta sessão está rodando.
 How much of the world is included in the scene that ray traced effects are traced against.	Quanto do mundo entra na cena usada pelos efeitos de ray tracing.
 How strong motion blur is.	Intensidade do desfoque de movimento.
 How strongly a wired DualSense's haptics play.	Intensidade da vibração háptica de um DualSense com fio.
+Hurricane	Furacão
 Icon	Ícone
 Idle	Ocioso
 Image and performance	Imagem e desempenho
@@ -383,6 +401,7 @@ Limit streaming workers during simulation to reduce stutter at the cost of slowe
 Link a repository, or a folder in one, that holds a catalog.json or a mod.toml.	Indique um repositório, ou uma pasta dentro de um, que tenha um catalog.json ou um mod.toml.
 Linux's own performance overlay. Needs MangoHud installed.	O painel de desempenho do próprio Linux. Requer o MangoHud instalado.
 Listen	Ouvir
+Live	Ao vivo
 Load cached shader objects at startup	Carregar objetos de shader em cache ao iniciar
 Load ray tracing	Carregar ray tracing
 Loading catalog…	Carregando catálogo…
@@ -407,6 +426,11 @@ Makes real collision calls for the probe's volumes. Needs geometry_probe and the
 Manage	Gerenciar
 Manage profiles	Gerenciar perfis
 MangoHud file	Arquivo do MangoHud
+Map	Mapa
+Mark	Marcação
+Mark in game	Marcar no jogo
+Mark places on the map to see here how far they are.	Marque lugares no mapa para ver aqui a distância até eles.
+Marked on the game’s map.	Marcado no mapa do jogo.
 Marks	Marcadores
 Match monitor	Igual ao monitor
 Maximum swap usage, e.g. 2G.	Uso máximo de swap, por exemplo 2G.
@@ -433,6 +457,7 @@ Milliseconds the camera looks at the ground at each tour stop, before the spin. 
 Milliseconds the camera turns at each tour stop; 11300 is one full turn at the default spin_stick. 0 for none.	Milissegundos que a câmera gira a cada parada do percurso; 11300 é uma volta completa com o spin_stick padrão. 0 para nenhum.
 Minimap zoom	Zoom do minimapa
 Mirror Quality	Qualidade dos espelhos
+Misty	Névoa
 Mods view	Visão de mods
 Monitor	Monitor
 More detail at each step. F3 cycles.	Mais detalhe a cada nível. F3 alterna.
@@ -445,12 +470,17 @@ Mouse tuning file	Arquivo de ajuste do mouse
 Move down	Mover para baixo
 Move up	Mover para cima
 Mute audio	Silenciar áudio
+My mark	Minha marcação
+My marks	Minhas marcações
 My runs	Minhas execuções
+Name	Nome
 Native AA (100%)	AA nativo (100%)
+Nearest to you	Mais perto de você
 Needed	Necessário
 Needs an HDR display. Restart required.	Requer uma tela HDR. Requer reiniciar.
 Negative sharpens textures but can shimmer.	Negativo deixa as texturas mais nítidas, mas pode cintilar.
 New build	Nova versão
+New mark	Nova marcação
 New profile	Novo perfil
 New profile name	Nome do novo perfil
 Next frame	Próximo quadro
@@ -487,9 +517,12 @@ None	Nenhum
 Normal	Normal
 Not among the open pull requests: closed, merged or not there	Fora dos pull requests abertos: fechado, mesclado ou inexistente
 Not applied with frame generation.	Não se aplica com geração de quadros.
+Not been there	Ainda não fui
 Not created yet	Ainda não criado
+Note	Observação
 Notes	Notas
 Nothing installed yet.	Nada instalado ainda.
+Nothing on the map has that name.	Nada no mapa tem esse nome.
 Nothing to remove	Nada para remover
 Number of frames to record into dev.upscaler_capture.	Quantidade de quadros a gravar em dev.upscaler_capture.
 Number of frames to skip before dev.upscaler_capture starts recording.	Quantidade de quadros a pular antes de dev.upscaler_capture começar a gravar.
@@ -523,6 +556,8 @@ Other styles installed	Outros estilos instalados
 Output	Saída
 Output display	Tela de saída
 Output resolution	Resolução de saída
+Cloudy	Muitas nuvens
+Overcast	Nublado
 Overlays	Sobreposições
 Overrides	Substituições
 Own saves	Jogos salvos próprios
@@ -531,12 +566,14 @@ Parallax Occlusion Quality	Qualidade da oclusão por paralaxe
 Particle Lighting Quality	Qualidade da iluminação de partículas
 Particle Quality	Qualidade das partículas
 Particle Shadows	Sombras de partículas
+Partly cloudy	Parcialmente nublado
 Pass	Passagem
 Passes	Passagens
 Patched RADV and AMD FSR files.	RADV modificado e arquivos do AMD FSR.
 Paths	Caminhos
 Pause	Pausar
 Pause menu verbose logging	Log detalhado do menu de pausa
+Paused	Pausado
 Peak	Pico
 Peak RAM	Pico de RAM
 Peak brightness	Brilho máximo
@@ -559,6 +596,8 @@ Picked	Escolhido
 Picture	Imagem
 Pink	Rosa
 Pixel difference from first setup	Diferença de pixels para a primeira configuração
+Places	Locais
+Places by {0}.	Locais de {0}.
 Platinum	Platina
 Play	Jogar
 Play all videos	Mostrar todos os vídeos
@@ -596,6 +635,8 @@ Quality of ray-traced sun shadows.	Qualidade das sombras do sol com ray tracing.
 Queue (ms)	Fila (ms)
 Queue empty	Fila vazia
 Quick settings	Ajustes rápidos
+Drizzle	Garoa
+Rain	Chuva
 RAM (GiB)	RAM (GiB)
 Radiance cache	Cache de radiância
 Random	Aleatório
@@ -613,6 +654,8 @@ Ray-traced shadows from distant lights.	Sombras com ray tracing de luzes distant
 Ray-traced shadows from lamps, headlights and other local lights. Low turns them off, and local lights cast ordinary shadow-map shadows.	Sombras com ray tracing de lâmpadas, faróis e outras luzes locais. Baixo as desliga, e as luzes locais projetam sombras comuns de shadow map.
 Reading mods…	Lendo mods…
 Reading run data…	Lendo dados da execução…
+Reading the map from your game files…	Lendo o mapa dos arquivos do seu jogo…
+Roughly here: it may be up to a block away.	Lugar aproximado: pode estar a até um quarteirão daqui.
 Recent runs	Execuções recentes
 Recheck	Verificar de novo
 Recording threads	Threads de gravação
@@ -684,6 +727,8 @@ Run logs	Logs de execução
 Run settings	Configurações de execução
 Running	Executando
 Rush hour	Hora do rush
+Showers	Pancadas de chuva
+Sandstorm	Tempestade de areia
 SSRO Samples	Amostras de SSRO
 Save the last 60 seconds on exit and include them in manual captures.	Salva os últimos 60 segundos ao sair e os inclui nas capturas manuais.
 Save the last 60 seconds on exit. Shift+F3 captures another 30 seconds during play.	Salva os últimos 60 segundos ao sair. Shift+F3 captura mais 30 segundos durante o jogo.
@@ -706,9 +751,11 @@ Search pull requests	Buscar pull requests
 Search results	Resultados da busca
 Search runs	Buscar execuções
 Search settings	Buscar nos ajustes
+Search the map	Buscar no mapa
 Selected	Selecionado
 Send result	Enviar resultado
 Separate from other profiles	Separado dos outros perfis
+Sessions	Sessões
 Set by leviak benchmark: starts the benchmark flight at launch. Needs benchmark_session.	Definido pelo leviak benchmark: começa o voo de benchmark ao iniciar. Requer benchmark_session.
 Set to 0 to release the DualSense triggers.	Use 0 para liberar os gatilhos do DualSense.
 Set to 0 to turn off rumble.	Use 0 para desligar a vibração.
@@ -722,6 +769,7 @@ Shadows	Sombras
 Shares the default saves	Compartilha os jogos salvos padrão
 Sharpens fine edges independently of upscaler sharpening.	Deixa as bordas finas mais nítidas, independente da nitidez do upscaler.
 Shots	Capturas
+Show	Mostrar
 Show advanced	Mostrar avançado
 Show details	Mostrar detalhes
 Show frame times for	Mostrar tempos de quadro de
@@ -743,6 +791,7 @@ Skipped	Pulados
 Sky Scattering Quality	Qualidade da dispersão do céu
 Small objects	Objetos pequenos
 Soft Shadows	Sombras suaves
+Some clouds	Algumas nuvens
 Some runs share scene screenshots or memory use by category.	Algumas execuções compartilham capturas de tela da cena ou o uso de memória por categoria.
 Source link	Link da fonte
 Sources	Fontes
@@ -1074,7 +1123,6 @@ Problem report saved:	Relatório de problema salvo:
 Couldn’t write the problem report:	Não foi possível gravar o relatório de problema:
 Not used on Windows: AMD's driver runs the title	Não usado no Windows: o jogo roda no driver da AMD
 The title's watchdog waits while the driver builds shaders, which can take minutes on AMD's Windows driver with ray tracing on; a stall with no shader building still ends the run after 30 s.	O vigia do jogo espera enquanto o driver compila shaders, o que pode levar minutos no driver da AMD para Windows com ray tracing ligado; uma parada sem compilação ainda encerra a execução após 30 s.
-# 0.3.1
 Restart to finish updating	Reinicie para concluir a atualização
 Details	Detalhes
 Open Graphics Components	Abrir Componentes gráficos
@@ -1429,22 +1477,28 @@ Copy deleted.	Cópia apagada.
 Saves copied.	Jogos salvos copiados.
 Go back to the saves of {0}? The ones you have now are copied first.	Voltar para os jogos salvos de {0}? Os atuais são copiados antes.
 Delete the copy of {0}? It cannot be undone.	Apagar a cópia de {0}? Não dá para desfazer.
-Read from the engine's log when the title closes, without the frames that frame generation adds. Everything stays on this PC.	Lido do log do motor quando o jogo fecha, sem contar os quadros gerados. Tudo fica neste PC.
+Read from the engine's log when the title closes, without the frames that frame generation adds. Everything stays on this PC until you choose to share it.	Lido do log do motor quando o jogo fecha, sem contar os quadros gerados. Tudo fica neste PC até você decidir compartilhar.
 No sessions yet	Nenhuma partida ainda
 Each time you play, how it ran shows here.	Cada vez que você jogar, o desempenho aparece aqui.
 Slow moments	Momentos lentos
 Stutters	Engasgos
 Faster than before	Mais rápido que antes
 Slower than before	Mais lento que antes
+Sunny	Sol
+The game can’t do that right now. Try again while you are free to move.	O jogo não pode fazer isso agora. Tente de novo quando puder andar livremente.
+The game is paused: you go there as soon as you play on.	O jogo está pausado: você vai para lá assim que voltar a jogar.
+The game didn’t answer. Is it paused?	O jogo não respondeu. Ele está pausado?
+The game’s map can’t be read: {0}	Não foi possível ler o mapa do jogo: {0}
+The map’s marks can’t be saved: {0}	Não foi possível salvar as marcações do mapa: {0}
 {0} FPS, {1} in slow moments	{0} FPS, {1} nos momentos lentos
 Storage	Armazenamento
 Prepared shaders	Shaders prontos
-Without them the next start prepares every one again, which takes about 25 minutes.	Sem eles, o próximo início prepara todos de novo, o que leva cerca de 25 minutos.
+Without them the next start prepares every one again, which takes about 30 minutes.	Sem eles, o próximo início prepara todos de novo, o que leva cerca de 30 minutos.
 The newest run’s logs stay.	Os logs da última execução ficam.
 Copies of the saves	Cópias dos jogos salvos
 Deleted one by one on the Saves page.	Apagadas uma a uma na página Jogos salvos.
 Removed.	Removido.
-Remove the prepared shaders? The next start prepares them again, which takes about 25 minutes.	Remover os shaders prontos? O próximo início prepara todos de novo, o que leva cerca de 25 minutos.
+Remove the prepared shaders? The next start prepares them again, which takes about 30 minutes.	Remover os shaders prontos? O próximo início prepara todos de novo, o que leva cerca de 30 minutos.
 Remove the logs of every run but the newest?	Remover os logs de todas as execuções, menos a última?
 Close other programs before playing.	Feche outros programas antes de jogar.
 {0} is using {1}: close it before playing.	{0} está usando {1}: feche antes de jogar.
@@ -1452,6 +1506,8 @@ Memory: {0} left	Memória: restam {0}
 Memory: {0} free	Memória: {0} livres
 The title takes 14 GB at 1080p and up to 24 GB in 4K, RAM and virtual memory together. It can still start; if it closes by itself, raise Windows' virtual memory to 32 GB.	O jogo usa 14 GB em 1080p e até 24 GB em 4K, somando a RAM e a memória virtual. Mesmo assim ele pode abrir; se fechar sozinho, aumente a memória virtual do Windows para 32 GB.
 The title ran out of memory. Close other programs, or raise Windows' virtual memory (Requirements shows how), then start it again.	Faltou memória para o jogo. Feche outros programas ou aumente a memória virtual do Windows (veja em Requisitos) e abra o jogo de novo.
+Tropical storm	Tempestade tropical
+Thunderstorm	Tempestade
 Virtual memory…	Memória virtual…
 Found the title.	Jogo encontrado.
 This folder has no {0}.	Falta nesta pasta: {0}.
@@ -1489,6 +1545,7 @@ Secret achievement	Conquista secreta
 The names are already here. With your own OpenXBL API key, the launcher also downloads the pictures the console shows.	Os nomes já estão aqui. Com a sua própria chave da OpenXBL, o launcher também baixa as imagens que o console mostra.
 {0} of {1} unlocked	{0} de {1} desbloqueadas
 Make room while playing	Liberar a placa durante o jogo
+The trainer is locked. Unlock it in the game’s F10 menu to go there.	O treinador está bloqueado. Desbloqueie no menu F10 do jogo para ir até lá.
 With the game in front, the launcher closes its window and gives the card some 400 MB back. The icon beside the clock brings it back.	Com o jogo na frente, o launcher fecha a janela e devolve cerca de 400 MB à placa. O ícone ao lado do relógio traz a janela de volta.
 LeVIak: the game is open. Click to show the launcher.	LeVIak: o jogo está aberto. Clique para mostrar o launcher.
 Brazil	Brasil
@@ -1525,4 +1582,609 @@ Updating…	Atualizando…
 Checking…	Verificando…
 Up to date	Atualizado
 Not checked	Não verificado
+This version of the game keeps its map elsewhere, so only the roads and places are shown.	Esta versão do jogo guarda o mapa em outro lugar, então só as ruas e os locais aparecem.
 Version	Versão
+Share my result	Compartilhar meu resultado
+Share this result	Compartilhar este resultado
+Only what shows here is copied. Nothing is sent by itself.	Só o que aparece aqui é copiado. Nada é enviado sozinho.
+Your name, your folders and your saves are left out.	Seu nome, suas pastas e seus jogos salvos não entram.
+Save picture	Salvar imagem
+Picture saved.	Imagem salva.
+The picture could not be taken.	Não deu para gerar a imagem.
+Copy and open Discord	Copiar e abrir o Discord
+Copied. Paste it in the #desempenho channel with Ctrl+V.	Copiado. Cole no canal #desempenho com Ctrl+V.
+Processor	Processador
+Not used	Não usada
+Where I went	Por onde passei
+Buildings in 3D	Prédios em 3D
+You stopped here	Você parou aqui
+Your next sessions appear here, each with the way you went.	Suas próximas sessões aparecem aqui, cada uma com o caminho que você fez.
+{0} from you	a {0} de você
+{0} in the game	{0} no jogo
+{0}, not counted in the FPS	{0}, fora da conta do FPS
+{0} ray tracing	ray tracing {0}
+FPS mode: {0}	modo FPS: {0}
+{0} of play	{0} de jogo
+my result	meu resultado
+{0} in slow moments	{0} nos momentos lentos
+no stutters in {0}	nenhum engasgo em {0}
+1 stutter in {0}	1 engasgo em {0}
+{0} stutters in {1}	{0} engasgos em {1}
+{0} of memory	{0} de memória
+no generated frames	sem quadros gerados
+{0} generated frames	quadros gerados {0}
+driver {0}	driver {0}
+Clothing and shoe stores	Lojas de roupas e calçados
+Collectibles	Colecionáveis
+Collectible cards	Cartas colecionáveis
+Stunts and races	Manobras e corridas
+Activities	Atividades
+Crime	Crime
+Food and drink	Comida e bebida
+Shops and services	Lojas e serviços
+Cars and travel	Carros e transporte
+Landmarks	Pontos de referência
+Casual & Street stores	Lojas casuais e street
+Sportswear stores	Lojas esportivas
+Formal stores	Lojas sociais
+Souvenir & Swimwear stores	Lembranças e moda praia
+Thrift stores	Brechós
+Footwear stores	Lojas de calçados
+Meteorites	Meteoritos
+Cocaine flamingos	Flamingos de cocaína
+SCOOP containers	Caixas da SCOOP
+Doubloons	Dobrões
+Ahol street art	Arte de rua do Ahol
+1010 murals	Murais 1010
+Underwater discoveries	Descobertas submarinas
+WAiNK scans	Leituras do WAiNK
+Magazines, books and comics	Revistas, livros e quadrinhos
+Style magazines	Revistas de estilo
+Tattoo magazines	Revistas de tatuagem
+Luxury watches	Relógios de luxo
+Book swaps	Trocas de livros
+Unique playlists	Playlists únicas
+Kenton dive sites	Mergulhos do Kenton
+Meditation spots	Pontos de meditação
+Kitty Litter labs	Laboratórios Kitty Litter
+Kirk's effigies	Efígies do Kirk
+Kenton's relics	Relíquias do Kenton
+Messages in bottles	Mensagens em garrafas
+Clothing pickups	Roupas para pegar
+Yellow loot boxes	Caixas amarelas
+Hidden packages	Pacotes escondidos
+Jack of Hearts dancers	Dançarinas do Jack of Hearts
+NINE1NINE dancers	Dançarinas do NINE1NINE
+Delights dancers	Dançarinas do Delights
+America's Next Top Hooker	America’s Next Top Hooker
+The Legends of Ratface	As Lendas de Ratface
+Ed Comics Universe	Universo Ed Comics
+Right Wing America's Hero	Right Wing, Herói da América
+Backyard Wrestling	Luta Livre de Quintal
+Stunt jumps	Saltos radicais
+Under the bridges	Por baixo das pontes
+Knife flights	Voos de faca
+BASE jumps	BASE jumps
+Top Fun drone races	Corridas de drone Top Fun
+Races	Corridas
+Race challenges	Desafios de corrida
+Random events	Eventos aleatórios
+Basketball hoops	Cestas de basquete
+Pool tables	Mesas de sinuca
+Arcade machines	Fliperamas
+Fishing spots	Pontos de pesca
+Shooting ranges	Estandes de tiro
+Gyms	Academias
+Golf courses	Campos de golfe
+Mini golf	Minigolfe
+Easter eggs and mysteries	Easter eggs e mistérios
+Car meets	Encontros de carros
+Unique weapons	Armas únicas
+Rare animals	Animais raros
+Safes	Cofres
+Towable ATMs	Caixas eletrônicos para arrancar
+Banks	Bancos
+Jewelry stores	Joalherias
+Payday loans	Agiotas
+Illegal operations	Operações ilegais
+Criminal compounds	Redutos criminosos
+Contacts	Contatos
+Pawn shops	Casas de penhor
+Bars and clubs	Bares e boates
+Cafes and takeout	Cafés e lanchonetes
+Fast food	Fast-food
+Street food and kiosks	Barracas e quiosques
+Convenience stores	Lojas de conveniência
+Liquor stores	Lojas de bebidas
+Electronics stores	Lojas de eletrônicos
+Gun stores	Lojas de armas
+Hair and beauty	Cabelo e beleza
+Tattoo parlors	Estúdios de tatuagem
+ATMs	Caixas eletrônicos
+Gas stations	Postos de gasolina
+EV chargers	Carregadores elétricos
+Mod shops	Oficinas de modificação
+Pay 'n' Spray	Pay ’n’ Spray
+Car washes	Lava-rápidos
+Garages	Garagens
+Standout vehicles	Veículos especiais
+Cars for Randy, Moses and Wyman	Carros para Randy, Moses e Wyman
+Train stations	Estações de trem
+Ferry terminals	Terminais de balsa
+Bus stops	Pontos de ônibus
+Vehicle rentals	Aluguel de veículos
+Parking garages	Estacionamentos
+Helipads	Helipontos
+Real-life places	Lugares da vida real
+Named buildings	Construções com nome
+Airports	Aeroportos
+Marinas	Marinas
+Police, hospitals and prisons	Polícia, hospitais e prisões
+Safehouses	Esconderijos
+Sights	Pontos turísticos
+Safe	Cofre
+Bus stop	Ponto de ônibus
+ATM	Caixa eletrônico
+ATM (Towable)	Caixa eletrônico (dá para arrancar)
+Electric charger	Carregador elétrico
+Basketball hoop	Cesta de basquete
+Pool table	Mesa de sinuca
+Arcade machine	Fliperama
+Doubloon	Dobrão
+Meteorite Fragment	Fragmento de meteorito
+Under the Bridge	Por baixo da ponte
+Scoop Crate	Engradado da Scoop
+Scoop Containers	Caixas da Scoop
+Stunt jump	Salto radical
+Cocaine Flamingo	Flamingo de cocaína
+Knife Flight	Voo de faca
+Base jump	BASE jump
+Book swap	Troca de livros
+Unique playlist	Playlist única
+1010 Mural	Mural 1010
+Yellow box	Caixa amarela
+Bottle	Garrafa
+Effigy	Efígie
+Tattoo Magazine	Revista de tatuagem
+Bridge	Ponte
+Bus Stop	Ponto de ônibus
+Parking Lot	Estacionamento
+Train Bridge	Ponte ferroviária
+Prison Building	Prédio da prisão
+Lake	Lago
+Lifeguard Tower	Torre de salva-vidas
+Water Tower	Caixa-d’água
+Gas Station	Posto de gasolina
+Train Tunnel	Túnel ferroviário
+Park	Parque
+Construction Site	Canteiro de obras
+Metro Station	Estação de metrô
+Tank	Tanque
+Train Station	Estação de trem
+Warehouse	Galpão
+Cell Tower	Torre de celular
+Church	Igreja
+Tennis Court	Quadra de tênis
+Parking Garage	Edifício-garagem
+Radio Tower	Torre de rádio
+Car Wash	Lava-rápido
+Footbridge	Passarela
+For Rent	Aluga-se
+For Lease	Aluga-se
+Guard Booth	Guarita
+Pawn Shop	Casa de penhor
+Pier	Píer
+Public Restrooms	Banheiros públicos
+Radio Mast	Antena de rádio
+Tunnel	Túnel
+Boat Ramp	Rampa de barcos
+Electric Substation	Subestação elétrica
+Airfield	Aeródromo
+Marina	Marina
+Main Gate	Portão principal
+Police station	Delegacia
+Abandoned Church	Igreja abandonada
+Abandoned Hovercraft	Hovercraft abandonado
+Experimental Dome Houses	Casas-domo experimentais
+Kudzu House	Casa coberta de kudzu
+Landmark	Ponto de referência
+Pixel Fountain	Fonte de pixels
+Jason's House	Casa do Jason
+Attempted Carjacking	Tentativa de roubo de carro
+Broken-Down Car	Carro quebrado
+Bud the Alien Hunter	Bud, o caçador de alienígenas
+Corrupt Police Shakedown	Extorsão de policiais corruptos
+Sobriety Test	Teste do bafômetro
+Gang Execution	Execução de gangue
+Street Ambush	Emboscada na rua
+Couch Trap	Armadilha do sofá
+Informal Target Practice	Tiro ao alvo improvisado
+Bear Encounter	Encontro com urso
+Polar Bear Protest	Protesto pelos ursos-polares
+Van Stuck in the Mud	Van atolada na lama
+Tow Truck Scuffle	Briga do guincho
+Hunting Accident	Acidente de caça
+Overpass Vandals	Vândalos do viaduto
+Bridge Jumpers	Saltadores da ponte
+Kolt & Associates Ambush	Emboscada da Kolt & Associates
+Burning Car Crash	Acidente com carro em chamas
+Skunk Ape Traces	Rastros do Skunk Ape
+Banana Holdup	Assalto com banana
+Roadside Arrest	Prisão na estrada
+Jet Ski Dog Destination	O destino do cão no jet ski
+Drive-Thru Argument	Discussão no drive-thru
+Drive-By Shooting	Tiros de dentro do carro
+Escape from a Police Stop	Fuga de uma blitz
+Haunted Road	Estrada assombrada
+Police Raid	Batida policial
+Suspicious Abandoned Car	Carro abandonado suspeito
+VR Gamer	Jogador de realidade virtual
+Van Cargo Robbery	Roubo da carga da van
+Influencer on the Bridge	Influenciador na ponte
+Police Drug Bust	Apreensão de drogas
+M7 Gang Initiation	Iniciação na gangue M7
+Drunk on a Police Car	Bêbado em cima da viatura
+Botched Robbery	Assalto malsucedido
+Police Pursuit of the Fox	Perseguição policial à Raposa
+Roadside Police Search	Revista policial na estrada
+Mobility Scooter Robber	Ladrão da scooter de mobilidade
+Swamp Witch	Bruxa do pântano
+Late-Night Unloading	Descarga na madrugada
+Gasoline Bath	Banho de gasolina
+Bank Robbery Getaway	Fuga do assalto ao banco
+Package Delivery	Entrega de pacote
+Drunken Sea Captain	Capitão bêbado
+Paleo Bro	Cara da dieta paleo
+Influencers Looking for Trouble	Influenciadores atrás de confusão
+Smuggling Plane Crash	Queda do avião de contrabando
+Crop Dusting Job	Serviço de pulverização
+Escaped Prisoners	Presos fugitivos
+Car Dealership Theft	Roubo na concessionária
+Store Holdup	Assalto à loja
+Lab Explosion	Explosão no laboratório
+Mobility Scooter Race	Corrida de scooters de mobilidade
+Smash and Grab	Quebrar e roubar
+Chimpanzee Sanctuary Protest	Protesto no santuário de chimpanzés
+Influencer on the Antenna	Influenciador na antena
+Caravan Fight	Briga no trailer
+Store Hostage Rescue	Resgate de refém na loja
+Missing Wife	Esposa desaparecida
+Ghost Ship: boat with scuba gear	Navio fantasma: barco com equipamento de mergulho
+Kraken and sailboat	Kraken e veleiro
+Kraken and plane	Kraken e avião
+Kenton’s freighter	Cargueiro do Kenton
+Atlantis ruins	Ruínas de Atlântida
+Frampton Island Bunker	Bunker da ilha Frampton
+Moreau Mysteries: Abandoned Mine	Mistérios de Moreau: mina abandonada
+Moreau Mysteries: Moreau Watchtower	Mistérios de Moreau: torre de vigia
+Mario Block - Lawton Paper Mill	Bloco do Mario – fábrica de papel Lawton
+Grayson Ghost Cat: Ghost Cat - Ledford Motorcycles	Gato fantasma de Grayson: Ledford Motorcycles
+Grayson Ghost Cat: Ghost Cat - Marlin's Bait Shop	Gato fantasma de Grayson: loja de iscas Marlin’s
+Hidden Party Cave	Caverna da festa escondida
+Wishing Well	Poço dos desejos
+UFO Abduction: Abandoned Car	Abdução por OVNI: carro abandonado
+UFO Abduction: Abandoned Car (South Gellhorn)	Abdução por OVNI: carro abandonado (sul de Gellhorn)
+Freddie's Bunker: Freddie’s Compound	Bunker do Freddie: a propriedade
+Presidential Bunkers: Sharktooth Island Bunker	Bunkers presidenciais: ilha Sharktooth
+Presidential Bunkers: Friends of Freedom Memorial	Bunkers presidenciais: Memorial Friends of Freedom
+Presidential Bunkers: Big Pine Bunker	Bunkers presidenciais: Big Pine
+2. Circles of Hell Campsite	2. Círculos do Inferno: acampamento
+1. Circles of Hell House	1. Círculos do Inferno: casa
+Fireworks Under the Bridge	Fogos de artifício embaixo da ponte
+UFO Sighting - Spaceship House	OVNI avistado – casa em forma de nave
+Vercetti Gnome	Gnomo do Vercetti
+Belville Mystery House	Casa misteriosa de Belville
+Arthur Morgan's Hat: Orchard Avenue Yard Sale	Chapéu do Arthur Morgan: venda de garagem na Orchard Avenue
+Dexter: Trinity Apartments - Rooftop	Dexter: Trinity Apartments – cobertura
+Exploding Beached Whale	Baleia encalhada que explode
+GTA Themes in the Garage	Temas do GTA na garagem
+Classic GTA Keyboard Demos	Músicas clássicas do GTA no teclado
+Haunted Marbelle Hotel: Marbelle Hotel	Marbelle Hotel assombrado
+Scarface - Sunlite Motel	Scarface – Sunlite Motel
+Prosthetic Leg - Radio Tower	Perna mecânica – torre de rádio
+Halloween House	Casa do Halloween
+Bluegrass Radio Mast	Antena de rádio de Bluegrass
+Skunk Ape: Cottonmouth Lake Trail	Skunk Ape: trilha do lago Cottonmouth
+Prosthetic Leg	Perna mecânica
+Skunk Ape: Kirk's Flyer at Skeeter's	Skunk Ape: panfleto do Kirk no Skeeter’s
+Giant Crab: Research Station	Caranguejo gigante: estação de pesquisa
+Giant Crab: Boathouse	Caranguejo gigante: casa de barcos
+Abandoned Narco Sub	Submarino do tráfico abandonado
+Bay Viewing Scope	Luneta da baía
+Flamingo Garage	Garagem dos flamingos
+Los Santos on the GPS	Los Santos no GPS
+Dexter’s Garage	Garagem do Dexter
+Bird Shrine - Riquezas Keys	Santuário de pássaros – Riquezas Keys
+Cursed Knife: sunken wreck	Faca amaldiçoada: navio afundado
+Unique Swamp Alligator	Jacaré único do pântano
+Albino American Alligator	Jacaré-americano albino
+Burg Facility	Instalação Burg
+Selfie Circle	Círculo da selfie
+Capri Sound Carcass	Carcaça de Capri Sound
+Kraken Sculpture	Escultura do Kraken
+Aquatic Bones	Ossos aquáticos
+Bobcat Key Carcass	Carcaça de Bobcat Key
+Leonida Bay Carcass	Carcaça da baía de Leonida
+Sunken Fighter Plane	Caça afundado
+Sailboat Wreck	Naufrágio de veleiro
+Sunken Yacht	Iate afundado
+Wrecked Sailing Ship	Navio a vela naufragado
+Trolley Car Reefs	Recifes de bondes
+Sunken Helicopter	Helicóptero afundado
+Freighter Wreck	Cargueiro naufragado
+Submerged Fishing Boat	Barco de pesca submerso
+Underwater Hotel	Hotel submarino
+Old Shipwreck	Naufrágio antigo
+Sunken Passenger Jet	Avião de passageiros afundado
+Sunken Fishing Vessel	Pesqueiro afundado
+Wrecked Submarine	Submarino naufragado
+Coral Farm	Fazenda de corais
+Downed Private Jet	Jatinho caído
+Wrecked Galleon	Galeão naufragado
+Waterfall Meditation	Meditação na cachoeira
+Water Wheel Meditation	Meditação na roda-d’água
+Jutting Cliff Meditation	Meditação na beira do penhasco
+Ascent Meditation	Meditação da subida
+Red Rocks Meditation	Meditação nas pedras vermelhas
+Seaside Meditation	Meditação à beira-mar
+Learn to Meditate Together	Aprender a meditar juntos
+Worn Stone Meditation	Meditação na pedra gasta
+Swamp Meditation	Meditação no pântano
+Smooth Sand Meditation	Meditação na areia lisa
+Meditation (Jason's House)	Meditação (casa do Jason)
+Speed Boat Cocaine	Cocaína na lancha
+Shrooms Stash (toilet)	Cogumelos (no banheiro)
+Three Bags of Cocaine (floating box)	Três sacos de cocaína (caixa flutuante)
+Swamp Car Trunk Stash	Esconderijo no porta-malas, no pântano
+Stranded Boat Cocaine	Cocaína no barco encalhado
+Weed Stash (boarded-up shack)	Maconha (barraco com tábuas pregadas)
+Tower Stash	Esconderijo da torre
+Dead Man's Wallet	Carteira do morto
+Pills Stash (gold mine)	Comprimidos (mina de ouro)
+Shrooms Stash	Cogumelos
+Cash Box	Caixa de dinheiro
+Cash in box south side of this building	Dinheiro na caixa do lado sul deste prédio
+Cocaine Bags (underwater)	Sacos de cocaína (debaixo d’água)
+Secret Bunker (tank)	Bunker secreto (tanque)
+Weed (table behind the house)	Maconha (mesa atrás da casa)
+Donnie's Sunken Boat (cocaine)	Barco afundado do Donnie (cocaína)
+Weed Packages	Pacotes de maconha
+Cocaine (underwater)	Cocaína (debaixo d’água)
+Weed (table with a bong)	Maconha (mesa com bong)
+Cocaine (hot rod trunk)	Cocaína (porta-malas do hot rod)
+Shrooms (under the logs)	Cogumelos (embaixo dos troncos)
+Crate	Engradado
+Cash Box and Scuba Gear (garage)	Caixa de dinheiro e equipamento de mergulho (garagem)
+Weed Bag	Saco de maconha
+Weed (treehouse)	Maconha (casa na árvore)
+Dolphin Mailbox	Caixa de correio de golfinho
+Weed Stash (cabin)	Maconha (cabana)
+Cocaine (green luggage bag)	Cocaína (mala verde)
+Cash in fireplace	Dinheiro na lareira
+Cash	Dinheiro
+Metal Box (with weed)	Caixa de metal (com maconha)
+Cocaine (in the tree)	Cocaína (na árvore)
+Weed Stash (big tree)	Maconha (árvore grande)
+Wooden Crate (Trauma Kit and Adrenaline)	Caixote de madeira (kit médico e adrenalina)
+Four Bags of Cocaine (plane wreck)	Quatro sacos de cocaína (destroços do avião)
+Cocaine in Shallow Water	Cocaína em água rasa
+Toolbox (car wash)	Caixa de ferramentas (lava-rápido)
+Drugs (on the table)	Drogas (em cima da mesa)
+Drugs (hovercraft)	Drogas (hovercraft)
+Weed Package (shoreline)	Pacote de maconha (na margem)
+Cocaine Bag (boat)	Saco de cocaína (barco)
+EJ's Loot Bag	Bolsa de itens do EJ
+Drug Camp	Acampamento das drogas
+Cash Box (staff-only pallet room)	Caixa de dinheiro (sala de paletes, só funcionários)
+Stash Bag (cartel boat, lower deck)	Bolsa escondida (barco do cartel, convés inferior)
+Weed (ruins)	Maconha (ruínas)
+Cocaine (bag in the bushes)	Cocaína (saco nos arbustos)
+Cocaine (underwater pallet)	Cocaína (palete debaixo d’água)
+Pills Stash (by the railway)	Comprimidos (ao lado da ferrovia)
+Drugs (backyard table)	Drogas (mesa do quintal)
+Cocaine (sunken boat)	Cocaína (barco afundado)
+Cocaine (grounded red boat)	Cocaína (barco vermelho encalhado)
+Shrooms (overturned truck)	Cogumelos (caminhão tombado)
+Wallet (yacht)	Carteira (iate)
+Hanging Sofa	Sofá pendurado
+Ecstasy (Burg Facility 3 vessel)	Ecstasy (navio da Instalação Burg 3)
+Shrooms (in the water)	Cogumelos (na água)
+Cocaine in Sunken Car	Cocaína no carro afundado
+Cocaine (two half bricks)	Cocaína (dois meios tijolos)
+Mailbox	Caixa de correio
+Code	Código
+Top of the tower	No alto da torre
+Behind the house	Atrás da casa
+Phone box, top floor	Cabine telefônica, último andar
+Side of the shed	Ao lado do galpão
+Flower cart	Carrinho de flores
+Next to the container	Ao lado do contêiner
+Small island	Ilhota
+Billboard	Outdoor
+Construction site	Canteiro de obras
+BBQ	Churrasqueira
+Chair	Cadeira
+Inside the building	Dentro do prédio
+High up	Bem no alto
+Upstairs	No andar de cima
+Helipad	Heliponto
+Desk	Escrivaninha
+Back porch	Varanda dos fundos
+Bridge station stairs	Escada da estação da ponte
+Shed	Galpão
+Flag	Bandeira
+Portable toilet	Banheiro químico
+Fitting rooms	Provadores
+Pallets	Paletes
+Pier edge	Beira do píer
+Bucket and spade	Balde e pazinha
+Ladder	Escada de mão
+Sunken boat	Barco afundado
+Picnic spot	Área de piquenique
+Billboard on the hill	Outdoor no morro
+Under the bridge	Embaixo da ponte
+Pier piling	Pilar do píer
+Wooden shack	Barraco de madeira
+Tanks	Tanques
+Small building	Prédio pequeno
+Cave	Caverna
+Lifeguard tower	Torre de salva-vidas
+Paper Boys factory	Fábrica Paper Boys
+Red tent	Barraca vermelha
+Phone box	Cabine telefônica
+Phone box, behind Ride & Glide	Cabine telefônica, atrás do Ride & Glide
+Horse stables	Estábulos
+Rooftop phone box	Cabine telefônica na cobertura
+Large shed	Galpão grande
+Sun house	Casa do sol
+Horse training watch tower	Torre de vigia do treino de cavalos
+Mansion backyard bar	Bar no quintal da mansão
+2nd floor balcony	Sacada do 2º andar
+In front of a small house	Em frente a uma casa pequena
+Behind two planks	Atrás de duas tábuas
+Rooftop, up the ladder	Cobertura, subindo a escada de mão
+Phone box on the wall	Telefone na parede
+Behind a locked door	Atrás de uma porta trancada
+Side of the building	Ao lado do prédio
+By the steel stairs	Perto da escada de aço
+Rooftop, take the lift	Cobertura, suba pelo elevador
+Roof	Telhado
+Docks	Docas
+On top of the construction	No alto da construção
+Under the bridge, wrecked car	Embaixo da ponte, carro destruído
+Under the racks	Embaixo das prateleiras
+Between two cars	Entre dois carros
+Jetty	Cais
+Zephyr Islands campsite	Acampamento das ilhas Zephyr
+Between the condos	Entre os condomínios
+Radio tower phone box	Cabine telefônica da torre de rádio
+Homeless camp under the bridge	Acampamento embaixo da ponte
+Under the wooden footbridge	Embaixo da passarela de madeira
+Red container, construction site	Contêiner vermelho, canteiro de obras
+Fresh eggs stall	Barraca de ovos frescos
+Top of the antenna	No alto da antena
+Near a campfire	Perto de uma fogueira
+In front of the vendor	Em frente ao vendedor
+Abandoned building entrance	Entrada do prédio abandonado
+Lazer hangar	Hangar do Lazer
+Top of the silo	No alto do silo
+12th floor, construction site	12º andar, canteiro de obras
+Sugar factory roof	Telhado da fábrica de açúcar
+Small camp	Acampamento pequeno
+Beach	Praia
+Workshop	Oficina
+Beach, by The Steel Drop	Praia, perto do The Steel Drop
+Rooftop	Cobertura
+Roof, left side	Telhado, lado esquerdo
+Behind the Mount Kalaga sign	Atrás da placa do Mount Kalaga
+Picnic table	Mesa de piquenique
+Top of the cell tower	No alto da torre de celular
+Camp by the river	Acampamento perto do rio
+Outside the building	Do lado de fora do prédio
+Dock, by the fuel pumps	Doca, perto das bombas de combustível
+Beach, by the sunken boat	Praia, perto do barco afundado
+Turtle toilet paper billboard	Outdoor do papel higiênico da tartaruga
+Inside a SCOOP container	Dentro de uma caixa da SCOOP
+Campsite jetty	Cais do acampamento
+Open barn	Celeiro aberto
+Top of the tank	No alto do tanque
+NOOSE station roof	Telhado da base da NOOSE
+Mansion beach chairs	Cadeiras de praia da mansão
+Shack	Barraco
+Rail wagon	Vagão de trem
+Garage	Garagem
+Washed-up trash	Lixo trazido pelo mar
+Old mill tower	Torre do moinho velho
+Trash near the bridge	Lixo perto da ponte
+On the barrels	Em cima dos barris
+Blue barrels	Barris azuis
+Roadside	Beira da estrada
+Large pier	Píer grande
+Porch phone box	Cabine telefônica da varanda
+Riverside shack	Barraco à beira do rio
+Pier phone boxes	Cabines telefônicas do píer
+Balcony corner	Canto da sacada
+Riverbank	Margem do rio
+Small tin boxes	Latinhas
+Gravestone	Lápide
+Power station	Usina elétrica
+Roof across from Caffe Bello	Telhado em frente ao Caffe Bello
+Roof, on top of a wall	Telhado, em cima de um muro
+Ride & Glide roof	Telhado do Ride & Glide
+Tower by the train car	Torre perto do vagão
+Dock corner	Canto da doca
+By the yellow container	Perto do contêiner amarelo
+Top of the arch	No alto do arco
+Phone box, loading bay	Cabine telefônica, área de carga
+By the tires	Perto dos pneus
+House corner	Canto da casa
+Millport, top of the stairs	Millport, no alto da escada
+End of the pier	Fim do píer
+Top of the sign	No alto da placa
+Fallen log	Tronco caído
+Garage shelf	Prateleira da garagem
+Hall table	Mesa do corredor
+House by the orange farm	Casa perto da fazenda de laranjas
+Construction site, behind the pallet	Canteiro de obras, atrás do palete
+Roof, under the stairs	Telhado, embaixo da escada
+Rocks	Pedras
+Inside, by the pipes	Dentro, perto dos canos
+Outdoors	Ao ar livre
+Woods	Mata
+Powerplant shed	Galpão da usina
+In front of the house	Em frente à casa
+Hog House billboard	Outdoor da Hog House
+Ledford Motorcycle Workshop	Oficina Ledford Motorcycle
+Balsero billboard	Outdoor de Balsero
+Ledge under the bridge	Beirada embaixo da ponte
+Electrical room	Sala elétrica
+Behind the wall by the power box	Atrás da parede, perto da caixa de luz
+Glowing portacabin	Cabine iluminada
+Dock	Doca
+Phone box on the white shed	Telefone no galpão branco
+Billboard corner	Canto do outdoor
+Start of the pier	Começo do píer
+Top of the stairs	No alto da escada
+Employee-only shed	Galpão só para funcionários
+Silo wall	Parede do silo
+Crate by the red garage	Engradado perto da garagem vermelha
+Chomp Stop shoreline	Margem do Chomp Stop
+Porch	Varanda
+Hangar	Hangar
+Fuel storage	Depósito de combustível
+APC hangar	Hangar do blindado
+Water tower	Caixa-d’água
+Next to two chairs	Ao lado de duas cadeiras
+Likely the encounter that can pay out the Hunter's Laird 350 rifle: two hunters, one of them hurt, need a ride to the hospital. Not always active	Provavelmente o encontro que pode render o rifle Hunter’s Laird 350: dois caçadores, um deles ferido, precisam de carona até o hospital. Nem sempre está ativo.
+Underwater relic from the Nuestra Señora de la Noche set	Relíquia submarina do conjunto Nuestra Señora de la Noche
+Underwater relic from the Urca de Cinco Torres set	Relíquia submarina do conjunto Urca de Cinco Torres
+Underwater relic from the Nuestra Señora Lujuriosa set	Relíquia submarina do conjunto Nuestra Señora Lujuriosa
+Underwater relic from the Urca de Santa Sierra set	Relíquia submarina do conjunto Urca de Santa Sierra
+Underwater relic from the Bobcat Dive Site set	Relíquia submarina do conjunto Bobcat Dive Site
+Underwater relic from the Nuestra Señora de la Ética Laxa set	Relíquia submarina do conjunto Nuestra Señora de la Ética Laxa
+Underwater relic from the Belpoint Strait set	Relíquia submarina do conjunto Belpoint Strait
+Search area, the animal moves around	Área de busca: o animal anda por aqui
+The data has two places for this card; one of them may be wrong	Os dados têm dois lugares para esta carta; um deles pode estar errado
+Ultimate Edition owners only	Só para quem tem a Ultimate Edition
+Guides report that after beating The Gentrifier in the backyard ring, you can pick up the mask inside the caravan in Hamlet	Guias contam que, depois de vencer The Gentrifier no ringue do quintal, dá para pegar a máscara dentro do trailer em Hamlet
+Check the dark sand near a red object	Procure na areia escura, perto de um objeto vermelho
+Look beside the blue and purple debris	Procure ao lado dos destroços azuis e roxos
+Look for a yellow swim fin on the sand	Procure um pé de pato amarelo na areia
+Check the edge of the water	Procure na beira da água
+Look on the pale sand in the shade of a tree	Procure na areia clara, à sombra de uma árvore
+Look near a pink disc and a low shrub	Procure perto de um disco rosa e de um arbusto baixo
+On the southern island of Saint Attaway, enter the cave from the west. Look for two collectibles among the ordinary flamingos	Na ilha sul de Saint Attaway, entre na caverna pelo oeste. Procure dois colecionáveis no meio dos flamingos comuns
+Second flamingo in the Saint Attaway cave. Check both the entrance and the area farther inside	Segundo flamingo da caverna de Saint Attaway. Procure na entrada e mais para dentro
+At the Oceanarium on Catalan Key, check both ends of the green souvenir cart on the north side of the pond. There are two flamingos here	No Oceanário de Catalan Key, procure nas duas pontas do carrinho verde de lembranças, ao norte do lago. Há dois flamingos aqui
+Second flamingo at the Oceanarium on Catalan Key. Check the other end of the green souvenir cart beside the pond	Segundo flamingo do Oceanário de Catalan Key. Procure na outra ponta do carrinho verde de lembranças, ao lado do lago
+Where the Cursed Knife mystery starts. Reported: come around midnight, before 4am, read the logbook in the house northwest of here, then take a boat east into the fog	Onde começa o mistério da Faca Amaldiçoada. Contam que é preciso vir por volta da meia-noite, antes das 4h, ler o diário de bordo na casa a noroeste daqui e pegar um barco para leste, para dentro da neblina
+The Assassin Nipper .38, a silenced pistol, is reported in a hidden hatch on this wreck. Free, from Chapter 1	Contam que a Assassin Nipper .38, uma pistola com silenciador, está numa escotilha escondida neste navio. De graça, desde o capítulo 1
+Guides place the La Perle poster on the table to your right inside Twaponya. Scan it with WAiNK	Guias dizem que o pôster de La Perle fica na mesa à direita, dentro do Twaponya. Leia com o WAiNK
+Look for the board on your left inside Aunt Zola's Soul Food. Guides put a La Perle poster there for you to scan with WAiNK	Procure o quadro à esquerda, dentro do Aunt Zola’s Soul Food. Guias dizem que há ali um pôster de La Perle para ler com o WAiNK
+Guides place the La Perle poster in the upstairs studio at Jack of Hearts. Scan it with WAiNK. This pin is approximate	Guias dizem que o pôster de La Perle fica no estúdio do andar de cima do Jack of Hearts. Leia com o WAiNK
+Only shows up if you skipped Lucia's first meditation at Jason's house in Chapter 1. In Chapter 2 she then asks Jason to meditate with her here	Só aparece se você pulou a primeira meditação da Lucia na casa do Jason, no capítulo 1. No capítulo 2 ela chama o Jason para meditar com ela aqui
+Reported by several guides: the backyard wrestling ring by the caravan in Hamlet. Beat The Gentrifier, then walk into the caravan to pick up the Luchador Mask. The mask has its own pin under clothing pickups	Vários guias contam: o ringue de quintal perto do trailer em Hamlet. Vença The Gentrifier e entre no trailer para pegar a máscara de luchador. A máscara tem o próprio ponto em “Roupas para pegar”
+The Kingfishers W-22 rifle is reported here, in a weapons case in the large building by the docks	Contam que o rifle Kingfishers W-22 está aqui, numa maleta de armas no prédio grande perto das docas
+Reported: the logbook for the Cursed Knife mystery is in this house, northwest of St. Lucia Lighthouse	Contam que o diário de bordo do mistério da Faca Amaldiçoada está nesta casa, a noroeste do farol St. Lucia
+Canal lock	Eclusa
+free to reuse, subject to the rights of the game's owners	reúso livre, respeitados os direitos dos donos do jogo

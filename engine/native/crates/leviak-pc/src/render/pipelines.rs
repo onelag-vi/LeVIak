@@ -40,6 +40,7 @@ use super::broken::Broken;
 use super::card::{self, Radeon};
 use super::compiled::{self, Compiled, NAMELESS, Name};
 use super::desc::{Graphics, Input, Pipeline, Stage, TOPOLOGY_QUADS, TOPOLOGY_RECTANGLES};
+use super::filling;
 use super::finished::Finished;
 use super::formats::{Formats, plain};
 use super::pack::{Code, Pack};
@@ -540,7 +541,7 @@ impl Pipelines {
     /// For play: one the driver is never done with does not take all of the PC's memory ([`super::filling`]). `ends` ends the game; it hears whether
     /// the next start will leave that one out. Behind [`Self::without`].
     pub(super) fn guarded(self, ends: fn(bool)) -> Self {
-        super::filling::guard(Arc::downgrade(&self.shared), |shared| shared.broken.get(), ends);
+        filling::guard(Arc::downgrade(&self.shared), |shared| shared.broken.get(), ends);
         self
     }
 
@@ -1187,9 +1188,12 @@ impl Recipe {
                 }
                 compiled.refused();
             }
+            let began = Instant::now();
             let made = self.compile(device, &first, pixel.as_deref(), compiled, broken, name);
-            if made.is_err() && !is {
-                self.refused(device, pack, broken, name);
+            if let Err(why) = &made
+                && !is
+            {
+                self.refused(device, pack, broken, name, filling::found_none(why, began));
             }
             made.map(|state| (state, false))
         };
@@ -1198,12 +1202,21 @@ impl Recipe {
     }
 
     /// The driver refused pipeline `name`. Where the pack has its program in a plain form too (or a packed pair has its usual form),
-    /// that is taken from now on: with this card, driver and build of Direct3D, for the list is of those.
-    fn refused(&self, device: &ID3D12Device2, pack: &Pack, broken: Option<&Broken>, name: Name) {
+    /// that is taken from now on: with this card, driver and build of Direct3D, for the list is of those. But as long as this process lives alone where the PC
+    /// had no memory for it (`for_memory`): that says nothing of the driver.
+    fn refused(&self, device: &ID3D12Device2, pack: &Pack, broken: Option<&Broken>, name: Name, for_memory: bool) {
         let of = &self.programs.first;
         let packed = self.packed(pack).is_some();
         // SAFETY: a plain query. (A device that is gone refuses everything.)
         if let Some(broken) = broken.filter(|_| (packed || pack.plain(of.hash, of.stage).is_some()) && unsafe { device.GetDeviceRemovedReason() }.is_ok()) {
+            if for_memory {
+                // (Unless it was listed just now, for taking more than a minute.)
+                if !broken.has(name) {
+                    tracing::warn!("PC renderer: this PC has no memory for {}, so another form is made; the next start tries this one again ({name:032x})", self.programs);
+                    broken.stands_back(name);
+                }
+                return;
+            }
             tracing::warn!("PC renderer: the driver refuses {}, so another form is made ({name:032x})", self.programs);
             broken.add(name, &self.programs.to_string());
         }
@@ -1275,9 +1288,12 @@ impl Recipe {
             // (One that waits to be written cannot be read yet: it has only just been compiled.)
             let half = if missing == Missing::Rest { compiled.get(name) } else { None };
             if half.is_none_or(|half| self.make_of(device, &first, pixel.as_deref(), Some(&half)).is_err()) {
+                let began = Instant::now();
                 let made = self.compile(device, &first, pixel.as_deref(), compiled, s.broken.get(), name);
-                if made.is_err() && !is {
-                    self.refused(device, &s.pack, s.broken.get(), name);
+                if let Err(why) = &made
+                    && !is
+                {
+                    self.refused(device, &s.pack, s.broken.get(), name, filling::found_none(why, began));
                 }
                 made?;
             }

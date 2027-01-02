@@ -4,13 +4,13 @@
 #![allow(dead_code, clippy::all, reason = "the drawing code of LeVIak 3.2")]
 mod art;
 pub(crate) mod card;
-mod font;
+pub(in crate::panels) mod font;
 mod perf;
 pub(crate) mod scene;
 pub(crate) mod splash;
 pub(crate) mod theme;
 pub(crate) mod unlock;
-mod vector;
+pub(in crate::panels) mod vector;
 pub(crate) mod view;
 
 use std::sync::Arc;
@@ -21,7 +21,7 @@ use scene::Scene;
 use theme::neon;
 
 /// The engine's release.
-pub(crate) const VERSION: &str = "0.3.0";
+pub(crate) const VERSION: &str = "0.3.1";
 
 /// Pixels of a drawn scene.
 pub(crate) struct Picture {
@@ -61,7 +61,7 @@ pub(super) fn hud(numbers: &Figures, all: bool, picture: [u32; 2], percent: f32,
         None => card::laid(&drawn, perf::CUT * scale, HUD_COVERS),
         Some(ground) => card::laid_by(&drawn, perf::CUT * scale, |colour| scene::of_glass(ground, colour)),
     };
-    Arc::new(Pane { at, size: [drawn.width, drawn.height], texels, glass: None })
+    Arc::new(Pane { at, size: [drawn.width, drawn.height], texels, glass: None, part_of: None })
 }
 
 fn tr(key: &str, en: &'static str) -> &'static str {

@@ -8,6 +8,7 @@ mod details;
 mod engine_pages;
 mod experiments;
 mod logs;
+mod map;
 mod mods;
 pub(crate) use mods::keep_one_kerosene;
 #[cfg(test)]
@@ -18,6 +19,7 @@ mod photos;
 mod privacy;
 mod reports;
 mod replay;
+mod share;
 mod transfer;
 pub(crate) mod preferences;
 pub(crate) mod shaders;
@@ -225,6 +227,7 @@ struct App {
     mods: RefCell<mods::Shelf>,
     transfer: RefCell<Option<transfer::Dialog>>,
     desk: RefCell<reports::Desk>,
+    map: RefCell<map::Desk>,
 }
 
 thread_local! {
@@ -1727,6 +1730,8 @@ impl App {
             let may = {
                 let state = app.state.borrow();
                 state.activity == Activity::Playing && !state.closing && state.preferences.aside_while_playing()
+                    // The map is there to be looked at while the title runs, as on a second display.
+                    && app.app().get_page() != Page::Map
             };
             away.set(if may && focused == Some(false) { away.get() + 1 } else { 0 });
             if away.get() < ASIDE_AFTER || leviak_gui::tray::shown() {
@@ -2165,12 +2170,13 @@ impl App {
     fn success(&self, message: String) {
         let app = self.app();
         app.set_message(crate::gui::view::t(""));
-        app.set_success(crate::gui::view::t(&message));
+        let message = crate::gui::view::t(&message);
+        app.set_success(message.clone());
         let weak = self.ui.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_secs(5), move || {
             if let Some(window) = weak.upgrade() {
                 let app = window.global::<Ui>();
-                if app.get_success().as_str() == message {
+                if app.get_success() == message {
                     app.set_success(crate::gui::view::t(""));
                 }
             }
@@ -2354,6 +2360,7 @@ impl App {
         self.wire_privacy();
         self.wire_reports();
         self.wire_engine();
+        self.wire_map();
         let app = self.app();
         let me = self.clone();
         app.on_navigate(move |page| {
@@ -2928,6 +2935,7 @@ fn screenshots(app: &App, surface: &leviak_gui::Offscreen, folder: &Path) -> std
         ("settings", Page::Settings),
         ("logs", Page::Logs),
         ("captures", Page::Captures),
+        ("map", Page::Map),
         ("photos", Page::Photos),
         ("updates", Page::Updates),
         ("benchmark", Page::Benchmark),
@@ -2942,6 +2950,15 @@ fn screenshots(app: &App, surface: &leviak_gui::Offscreen, folder: &Path) -> std
         app.open_engine_page(page);
         if page == Page::Captures { app.fill_captures(true); }
         if page == Page::Mods { app.fill_mods_now(); }
+        if page == Page::Map {
+            if !app.app().get_engine() { continue; }
+            app.fill_photos(true);
+            app.fill_map(true);
+            // The page learns its size as it is first drawn, and only then its picture is.
+            surface.frame();
+            surface.frame();
+            app.draw_map_now();
+        }
         if page == Page::Benchmark {
             app.show_history(benchmark::history(&benchmark::folder()));
         }
@@ -2950,6 +2967,7 @@ fn screenshots(app: &App, surface: &leviak_gui::Offscreen, folder: &Path) -> std
         println!("{}", path.display());
     }
     if app.app().get_engine() {
+        app.map_pictures(surface, folder)?;
         app.app().set_page(Page::Home);
         leviak_gui::navigation::activate(&app.ui, &leviak_gui::lang::tr("Files and folders"))?;
         surface.save(&folder.join("files.png"))?;
@@ -2970,6 +2988,13 @@ fn screenshots(app: &App, surface: &leviak_gui::Offscreen, folder: &Path) -> std
         engine.set_updating(false);
         engine.set_update_state(s(""));
         engine.set_newer(s(""));
+        // A session's result, as the player shows it to others.
+        app.app().set_page(Page::Performance);
+        app.open_engine_page(Page::Performance);
+        app.share_result(0);
+        surface.save(&folder.join("share.png"))?;
+        app.engine().set_share_open(false);
+        app.app().set_page(Page::Home);
         app.app().set_checks_open(true);
         surface.save(&folder.join("checks.png"))?;
         // The same on a PC with little memory.
@@ -3288,6 +3313,7 @@ fn assemble(ui: AppWindow, preferences: Preferences, config: Option<PathBuf>, pr
         bindings: RefCell::default(),
         transfer: RefCell::default(),
         desk: RefCell::default(),
+        map: RefCell::default(),
         mods: RefCell::new(mods::Shelf::new(leviak_core::paths::mods())),
         capture: RefCell::default(),
         replay: RefCell::default(),

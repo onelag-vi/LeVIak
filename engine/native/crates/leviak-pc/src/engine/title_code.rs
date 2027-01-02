@@ -112,6 +112,28 @@ pub mod image {
     }
 }
 
+/// The player's own copy of the title, for the tests that compare its code with the tables (`LEVIAK_TEST_TITLE` names it; it is only read).
+#[cfg(test)]
+pub mod copy {
+    pub fn players() -> Option<Vec<u8>> {
+        std::fs::read(std::env::var_os("LEVIAK_TEST_TITLE")?).ok()
+    }
+
+    /// `len` bytes of that file as they lie at `at` in the image.
+    pub fn bytes(file: &[u8], at: usize, len: usize) -> Option<&[u8]> {
+        let word = |o: usize| Some(u32::from_le_bytes(file.get(o..o + 4)?.try_into().ok()?) as usize);
+        let short = |o: usize| Some(usize::from(u16::from_le_bytes(file.get(o..o + 2)?.try_into().ok()?)));
+        let pe = word(0x3c)?;
+        let sections = pe + 24 + short(pe + 20)?;
+        (0..short(pe + 6)?).find_map(|i| {
+            let section = sections + 40 * i;
+            let into = at.checked_sub(word(section + 12)?)?;
+            let raw = word(section + 20)? + into;
+            (into + len <= word(section + 16)?).then(|| file.get(raw..raw + len)).flatten()
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

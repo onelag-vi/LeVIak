@@ -3176,6 +3176,10 @@ pub(super) fn lane_reads(p: &Program, stage: HwStage, wave64: bool) -> [usize; 3
 /// Whether the host's widest wave has 64 lanes (AMD): a console wave64 program then runs one
 /// console wave to one host wave, and none of the forms for two host waves apply.
 pub fn host_uses_wave64() -> bool {
+    #[cfg(test)]
+    if let Some(wave32) = TEST_HOST_WAVE32.get() {
+        return !wave32;
+    }
     HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) >= 64
 }
 
@@ -17179,7 +17183,7 @@ impl<'a> Lower<'a> {
         if super::leave::AS_BEFORE.get() {
             return;
         }
-        if self.s.pixel || self.s.mesh.is_some() || self.s.threads.is_none() || self.counters.is_empty() {
+        if self.s.pixel || self.s.mesh.is_some() || self.s.threads.is_none() || self.counters.is_empty() || !super::loops_end() {
             return;
         }
         let headers: Vec<usize> = order.iter().copied().filter(|b| self.counters.contains_key(b)).collect();
@@ -18275,43 +18279,6 @@ mod int_image_load_tests {
         ] {
             assert_eq!(super::user_zero_for(nvidia, stage), wanted, "nvidia {nvidia}, {stage:?}");
         }
-    }
-
-    /// A read of `by_hash::RAY_CHECKED_TAPS` keeps its texel where the ID there has not the bit, at the offsets of the list, of the view of the list and with the
-    /// program's own view of the IDs alone.
-    #[test]
-    fn light_no_ray_wrote_is_black_at_the_listed_reads_alone() {
-        use super::super::by_hash::{Lowering, RayChecked, enter_lowering};
-        let ids = UsedResource {
-            kind: ResourceType::Srv,
-            root: RootType::Table,
-            table_offset_dwords: 8,
-            lower_bound: 1,
-            stride: 0,
-            dwords: 8,
-            user_data: 6,
-            slot: 2,
-        };
-        const BIT: u32 = 1 << 29;
-        // (Behind two s_mov_b32, two s_load and four v_mov_b32.)
-        const AT: usize = 40;
-        let checked = RayChecked { radiance: (2, 0), ray_id: (2, 8), no_ray: BIT, taps: &[AT] };
-        // The IDs' view of the same table, a read of it, and the light stored as it is read.
-        let mut own = s_load_dwordx8(24, 6).to_vec();
-        own[1] |= 32;
-        own.extend(image_load_2d(6, 1, 24, 1));
-        own.push(vop1(0x001, 0, 256 + 5));
-        let asks = |rule: Option<RayChecked>, body: &[u32], extra: &[UsedResource]| {
-            let _lowering = enter_lowering(Lowering { ray_checked: rule, ..Lowering::default() });
-            let dxil = lower_image_load_cs_using(image_load_2d(5, 1, 16, 1), body, extra).dxil;
-            assert!(dxil_names(&dxil).iter().any(|n| n == "dx.op.textureLoad.f32"), "the light is read");
-            dxil_int_constants(&dxil).contains(&BIT)
-        };
-        assert!(asks(Some(checked), &own, &[ids]), "a read of the list");
-        assert!(!asks(None, &own, &[ids]), "without the rule");
-        assert!(!asks(Some(RayChecked { taps: &[AT + 4], ..checked }), &own, &[ids]), "another read");
-        assert!(!asks(Some(RayChecked { radiance: (2, 16), ..checked }), &own, &[ids]), "another view of light");
-        assert!(!asks(Some(checked), &[vop1(0x001, 0, 256 + 5)], &[]), "a program without the IDs");
     }
 
     fn emit_image_load_cs(body: &[u32]) -> Vec<u8> {

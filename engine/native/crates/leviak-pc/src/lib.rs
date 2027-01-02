@@ -29,6 +29,7 @@ pub mod d3d;
 pub mod engine;
 mod idle_camera;
 mod impulse;
+mod map_link;
 pub mod mods;
 pub mod online;
 pub mod panels;

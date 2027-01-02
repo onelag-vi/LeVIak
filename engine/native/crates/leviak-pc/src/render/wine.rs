@@ -8,6 +8,10 @@
 //! And whether the queues are told more of each other there ([`queues_in_step`]): Windows' drivers have what one queue wrote in sight of the others once
 //! the processor saw it done, and Vulkan says nothing of that before a queue has waited for it. Nor may a view change under lists that are under way.
 //! Textures flashed green (found by StayPRO, whose way of showing them this is: `Views::due`).
+//!
+//! The same on Windows since 1 January 2027. Direct3D forbids it just as well: a place of the heap that programs see must not be written while lists that
+//! may read it are under way. An RX 9070 XT was lost three times in one evening at the lights of hair, which take their textures by numbers out of
+//! buffers, seconds after the player left a car: when the textures around get finer, and each that does has its place written over.
 
 const CONFIG: &str = "VKD3D_CONFIG";
 const NO_LIMIT: &str = "no_upload_hvv";
@@ -36,17 +40,13 @@ pub(crate) unsafe fn tells_vkd3d() {
 }
 
 /// Whether whoever draws waits on the card for textures that are there by what the processor knows (it never stands still for one), and textures are shown
-/// only when lists go out. `LEVIAK_PC_RENDER_WINE_SYNC`: `0` not under Wine either, `1` on Windows too.
+/// only when lists go out. `LEVIAK_PC_RENDER_WINE_SYNC=0`: not.
 pub(crate) fn queues_in_step() -> bool {
-    in_step(std::env::var("LEVIAK_PC_RENDER_WINE_SYNC").ok().as_deref(), crate::panels::on_wine())
+    in_step(std::env::var("LEVIAK_PC_RENDER_WINE_SYNC").ok().as_deref())
 }
 
-fn in_step(said: Option<&str>, wine: bool) -> bool {
-    match said.map(str::trim) {
-        Some("0") => false,
-        Some("1") => true,
-        _ => wine,
-    }
+fn in_step(said: Option<&str>) -> bool {
+    said.map(str::trim) != Some("0")
 }
 
 #[cfg(test)]
@@ -54,8 +54,8 @@ mod tests {
     use super::{in_step, with_ours};
 
     #[test]
-    fn the_queues_are_in_step_under_wine_unless_the_player_says_otherwise() {
-        assert_eq!([None, Some("0"), Some("1"), Some("")].map(|said| [in_step(said, true), in_step(said, false)]), [[true, false], [false; 2], [true; 2], [true, false]]);
+    fn the_queues_are_in_step_unless_the_player_says_otherwise() {
+        assert_eq!([None, Some("0"), Some("1"), Some("")].map(in_step), [true, false, true, true]);
     }
 
     #[test]

@@ -331,7 +331,7 @@ pub(crate) fn fast_fp() -> bool {
 /// (`bitcode/fastfp.rs` `relax_products`). Off: infinities read from memory are not seen, a
 /// NaN spreads through the title's filters as black or bright dots, and the gain (0.1 to 0.3 ms
 /// a frame, a guess) is not measured. A trial switch: it goes once it is. In [`crate::SWITCHES`].
-/// Unset, it is on for [`lean`] programs.
+/// Unset, it is on for [`lean`] programs and where [`lean_part::PRODUCTS`] is asked for.
 pub(crate) fn class_cone() -> bool {
     static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
     let asked = *ASKED.get_or_init(|| match std::env::var("LEVIAK_CLASS_CONE").ok()?.trim() {
@@ -339,7 +339,7 @@ pub(crate) fn class_cone() -> bool {
         "1" => Some(true),
         _ => None,
     });
-    fast_fp() && asked.unwrap_or_else(lean)
+    fast_fp() && asked.unwrap_or_else(|| lean() || lean_parts() & lean_part::PRODUCTS != 0)
 }
 
 static LEAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -399,6 +399,99 @@ pub(crate) fn with_lean<T>(on: bool, f: impl FnOnce() -> T) -> T {
     let given = f();
     TEST_LEAN.set(before);
     given
+}
+
+/// The parts of the clean-up of [`set_lean`] that a card can have by themselves, a bit each ([`set_lean_parts`]). Those of the passes stand in
+/// `bitcode/opt/lean/parts.rs`, with what is left out of all of them.
+pub mod lean_part {
+    /// The reads of a raw view share the bound of their addresses (`bitcode::opt::more`, `drop_idle_wraps` and `share_address_bounds`).
+    pub const BOUNDS: u32 = 1;
+    /// A legacy product keeps its rule only where something needs it (`bitcode/fastfp.rs`, `relax_products`; [`super::class_cone`]).
+    pub const PRODUCTS: u32 = 1 << 1;
+    /// Whole numbers, tests, selects and blocks: folded, made once, simplified.
+    pub const VALUES: u32 = 1 << 2;
+    /// A select whose every reader wants one side alone is that side.
+    pub const GUARDS: u32 = 1 << 3;
+    /// Reads of the same place once, reads of neighbours together.
+    pub const READS: u32 = 1 << 4;
+    /// Counts of lanes, reads of another lane and votes in their shortest form.
+    pub const WAVES: u32 = 1 << 5;
+    /// Two branches in a row on one condition are one.
+    pub const REPEATED_TESTS: u32 = 1 << 6;
+    /// What an AMD card has.
+    pub const RADEON: u32 = BOUNDS | VALUES | GUARDS | READS | WAVES;
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests on this thread: what [`set_lean_parts`] was told.
+    pub(crate) static TEST_LEAN_PARTS: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+static LEAN_PARTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Whether the programs that light the hair leave a loop at its limit as all did up to Leviak 3.4.1 ([`set_hair_loops_before`]).
+static HAIR_LOOPS_BEFORE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// For the programs of the native renderer's pack: whether a lane at a loop's limit leaves the programs that light the hair
+/// (`by_hash::HAIR_LIGHTS`) from their middle, as up to Leviak 3.4.1, and not the loop by its own end ([`leave`]).
+///
+/// An RX 9070 XT hung in one of them (`f7fecc64e2b98ed5`) the other way, seconds after the player got out of a car: AMD's compiler gives its loop
+/// over the lamps three ways back there, where it has one this way.
+pub fn set_hair_loops_before(on: bool) {
+    HAIR_LOOPS_BEFORE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the loops of the program being made are left by their own end at the limit. `LEVIAK_LOOPS_END` is over what the card has: `0` in no
+/// program, `1` in every one. In [`crate::SWITCHES`].
+pub(crate) fn loops_end() -> bool {
+    match std::env::var("LEVIAK_LOOPS_END").ok().as_deref().map(str::trim) {
+        Some("1") => true,
+        value if !on_by_default(value) => false,
+        _ => !(HAIR_LOOPS_BEFORE.load(std::sync::atomic::Ordering::Relaxed) && by_hash::current_lowering().hair_lights),
+    }
+}
+
+/// For the programs of the native renderer's pack on a card that does not get all of [`set_lean`]: these parts of it ([`lean_part`]).
+pub fn set_lean_parts(parts: u32) {
+    LEAN_PARTS.store(parts, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The switches of the parts, `0` off and `1` on, over what the card has: on an AMD card, and on another that has any. ([`lean_part::PRODUCTS`] has [`class_cone`]'s.)
+/// In [`crate::SWITCHES`].
+const LEAN_SWITCHES: [(u32, &str); 6] = [
+    (lean_part::BOUNDS, "LEVIAK_LEAN_BOUNDS"),
+    (lean_part::VALUES, "LEVIAK_LEAN_VALUES"),
+    (lean_part::GUARDS, "LEVIAK_LEAN_GUARDS"),
+    (lean_part::READS, "LEVIAK_LEAN_READS"),
+    (lean_part::WAVES, "LEVIAK_LEAN_WAVES"),
+    (lean_part::REPEATED_TESTS, "LEVIAK_LEAN_REPEATED_TESTS"),
+];
+
+/// `parts` with those switched on that `value` says `1` of, and without those it turns off as [`on_by_default`] does.
+fn switched_parts(parts: u32, value: impl Fn(&str) -> Option<String>) -> u32 {
+    LEAN_SWITCHES.iter().fold(parts, |parts, &(part, name)| match value(name).as_deref() {
+        Some("1") => parts | part,
+        value if on_by_default(value) => parts,
+        _ => parts & !part,
+    })
+}
+
+/// The parts of the clean-up ([`lean_part`]) the program at hand gets: none where all of it runs ([`tidy`]), or in [`without_lean`]. The programs that
+/// keep the passes they had ([`OPT_MORE_HELD`]) have none either: AMD's compiler fails over one of them once equal values are one.
+pub(crate) fn lean_parts() -> u32 {
+    let parts = LEAN_PARTS.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    let parts = TEST_LEAN_PARTS.get().unwrap_or(parts);
+    if parts == 0 && radeon().is_none() || tidy() || PLAIN.get() || OPT_MORE_HELD.contains(&by_hash::current_hash()) {
+        return 0;
+    }
+    static SWITCHED: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
+    let (on, keep) = *SWITCHED.get_or_init(|| {
+        let value = |name: &str| std::env::var(name).ok();
+        (switched_parts(0, value), switched_parts(u32::MAX, value))
+    });
+    parts & keep | on
 }
 
 /// An AMD card programs are made for with the care its driver wants ([`set_radeon`]).

@@ -623,6 +623,8 @@ fn work(pipelines: Pipelines, pack: &Pack, lists: &[PathBuf], drawn: Vec<Wanted>
     let hand = game.as_ref().map(|g| &g.sheet.hand);
     let suspects = game.as_ref().map_or_else(HashMap::new, |g| after_a_crash(&pipelines, &g.sheet));
     let (said, whole) = all(&pipelines, pack, lists, drawn, threads, hand, &suspects, &|far| game.as_ref().is_none_or(|g| g.goes_on(far)))?;
+    // (One the PC had no memory for has its other form now, and is missing in its usual one: the next start looks again.)
+    let whole = whole && !pipelines.broken().is_some_and(broken::Broken::has_stood_back);
     // (While they are open.)
     let files = driver::files();
     // Behind this all of it is on disk.

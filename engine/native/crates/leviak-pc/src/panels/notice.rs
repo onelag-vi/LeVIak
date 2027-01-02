@@ -151,11 +151,11 @@ impl Notices {
         if let Some((gamerscore, glyph)) = notice.award {
             let open = unlock::at(self.since(Instant::now())).1;
             let (size, texels) = unlock::texels(&unlock::panel(&notice.head, gamerscore, &notice.text, glyph, open), s);
-            return Some(Arc::new(Pane { at: card::place(picture, size), size, texels, glass: None }));
+            return Some(Arc::new(Pane { at: card::place(picture, size), size, texels, glass: None, part_of: None }));
         }
         let scene = Card { kind: notice.kind, head: &notice.head, text: &notice.text, ..Card::default() }.scene(s, None);
         let (size, texels) = card::texels(&scene, s);
-        Some(Arc::new(Pane { at: card::place(picture, size), size, texels, glass: None }))
+        Some(Arc::new(Pane { at: card::place(picture, size), size, texels, glass: None, part_of: None }))
     }
 
     #[cfg(test)]

@@ -1,6 +1,6 @@
 <p align="center"><img src="launcher/marca/icones/red.png" alt="LeVIak" width="160"></p>
 
-# LeVIak v0.3
+# LeVIak v0.3.1
 
 Roda, no Windows, o jogo de Xbox Series X|S que você já tem, em placas **AMD Radeon**, com Direct3D 12. São duas partes:
 
@@ -20,6 +20,7 @@ traduzidos e modificados.
 
 - Níveis de qualidade prontos, até o Ultra em 4K, com sombras das lâmpadas por ray tracing.
 - FSR da AMD para ampliar a imagem e para gerar quadros.
+- Mapa do mundo com os prédios em 3D, no launcher e dentro do jogo: onde você está, lojas, colecionáveis e segredos.
 - Salvamento rápido, conquistas, painel de desempenho e perfis de jogos salvos.
 - Menus e launcher em português e em inglês, com quatro temas de cor.
 
@@ -59,7 +60,7 @@ demora bastante (cerca de 30 minutos num Ryzen 7 5800X, mais em processadores me
 
 | Tecla | O que faz |
 |---|---|
-| F10 | Menu do LeVIak |
+| F10 | Menu do LeVIak; o mapa fica na página "Jogo" |
 | F1 | O mesmo menu, com todas as opções |
 | F5 | Salvamento rápido |
 | F9 | Painel de desempenho |

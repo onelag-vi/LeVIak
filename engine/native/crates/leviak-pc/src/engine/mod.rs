@@ -14,6 +14,7 @@ pub mod cutscene_bars;
 pub(crate) mod cutscene_question;
 pub mod finer;
 pub mod effects;
+mod drawn_beside;
 mod event_room;
 pub(crate) mod fast_sim;
 pub mod first_person;
@@ -43,6 +44,7 @@ pub mod shapes;
 mod shared_shader;
 mod small;
 mod steady_reflections;
+mod street_lamps;
 mod tables;
 pub mod texture_profile;
 pub(crate) mod texture_relief;
@@ -55,6 +57,7 @@ pub mod view_angle;
 pub(crate) mod water_order;
 mod weather;
 mod weathers;
+mod wheel_contacts;
 pub mod wide_interface;
 
 pub use small::leave_out_levels;
@@ -144,12 +147,15 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         event_room::install(base)?;
         shared_shader::install(base)?;
         gone_bones::install(base)?;
-        // (These five are left out by themselves where the code is not what they were written for.)
+        // (These eight are left out by themselves where the code is not what they were written for.)
         in_place::install(base);
         hand_over::install(base);
         fade_in::install(base);
         steady_reflections::install(base);
         tree_reflections::install(base);
+        drawn_beside::install(base);
+        wheel_contacts::install(base);
+        street_lamps::install(base, hooks);
         water_order::install(base)?;
         hair_shadow::install(base)?;
     }

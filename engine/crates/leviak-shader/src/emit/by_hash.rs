@@ -365,6 +365,12 @@ const CUBE_ARRAYS: &[(u64, usize)] = include!("by_hash/cube_arrays.rs");
 /// (`lower`, `point_rounds`). Why: with the entries.
 const ROUNDED_POINT_SAMPLES: &[u64] = include!("by_hash/rounded_point_samples.rs");
 
+/// The eight programs that light the hair by the lamps, group by group of it ([`super::set_hair_loops_before`]).
+pub(super) const HAIR_LIGHTS: [u64; 8] = [
+    0x0c03_80d9_ec64_8626, 0x0ccc_1487_7cbe_c21e, 0x1c81_6562_6a58_1de4, 0x54bc_c847_8432_ba15, 0x7383_50c1_a01b_713a, 0xa83a_0864_ccef_9b67,
+    0xd240_837d_597c_e9d1, 0xf7fe_cc64_e2b9_8ed5,
+];
+
 /// The lowering details switched on for one program. The default switches nothing on.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Lowering {
@@ -374,6 +380,8 @@ pub(super) struct Lowering {
     pub halves: bool,
     /// [`OWN_PART_LDS`].
     pub own_part: bool,
+    /// [`HAIR_LIGHTS`].
+    pub hair_lights: bool,
     /// [`BATCHED_LANE_READS`].
     pub batch: bool,
     /// [`COUNTED_VIEWS`].
@@ -454,6 +462,7 @@ fn lowering_of(h: u64) -> Lowering {
         alike: ALIKE.contains(&h),
         halves: HALF_WAVE_LDS.contains(&h),
         own_part: OWN_PART_LDS.contains(&h),
+        hair_lights: HAIR_LIGHTS.contains(&h),
         batch: BATCHED_LANE_READS.contains(&h),
         counted: COUNTED_VIEWS.contains(&h),
         chosen_samplers: CHOSEN_SAMPLERS.contains(&h),
@@ -477,6 +486,7 @@ thread_local! {
             alike: false,
             halves: false,
             own_part: false,
+            hair_lights: false,
             batch: false,
             counted: false,
             chosen_samplers: false,
@@ -751,11 +761,13 @@ fn rules_digest_with_scoped(
         any = true;
     }
     // the lowering lists
-    let l = lowering_of(h);
+    // ([`HAIR_LIGHTS`] changes the native renderer's pack alone, which goes by a number of its own: no kept translation comes out otherwise.)
+    let l = Lowering { hair_lights: false, ..lowering_of(h) };
     if l != Lowering::default() {
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
             bounded_scalar_reads, cube_array_sample, rounded_points, uint_buffer, own_part, ray_checked,
+            hair_lights: _,
         } = l;
         push_tag!(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -958,7 +970,7 @@ mod tests {
         let aux = crate::aux_sources();
         assert!(!core.is_empty());
         assert_eq!(scoped.len(), 9);
-        assert_eq!(aux.len(), 10);
+        assert_eq!(aux.len(), 11);
         for s in scoped {
             assert!(!core.contains(s), "scoped source leaked into core sources");
             assert!(!aux.contains(s), "scoped source overlapped aux sources");

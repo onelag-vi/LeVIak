@@ -553,7 +553,7 @@ impl Overlay {
             }
         };
         let at = std::array::from_fn(|i| corner[i].begins(picture[i].saturating_sub(size[i]), margin));
-        let pane = Arc::new(Pane { at, size, texels, glass: None });
+        let pane = Arc::new(Pane { at, size, texels, glass: None, part_of: None });
         self.before = Some((says, look, picture, percent, pane.clone()));
         Ok(pane)
     }

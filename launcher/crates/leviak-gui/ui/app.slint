@@ -15,8 +15,11 @@ import { Lab, Dashboard } from "experiment-model.slint";
 export { Lab, StudyShot, StudyFrame, StudyPass, Comparison, ExperimentGraph, ExperimentMetric, FrameStatus, ActivityRow, RunOffer, RunResult, StudioMachine, RunStatus, RunSteps, Dashboard, ExperimentViews, ExperimentNav, ExperimentDetail, AdminRun, AdminExperiment, Destination, IndexRow } from "experiment-model.slint";
 import { ShaderCard, ShaderTotals } from "shaders.slint";
 import { Privacy, PrivacyPage, Permission, Record, LocalFile, FieldRow, DataRow } from "privacy.slint";
-import { Engine, QuickItem, EngineMod, SaveSlot, SaveCopy, PlaySession, Stored, EngineModsPage, EngineSavesPage, EnginePerformancePage, EngineStoragePage } from "engine.slint";
-export { Engine, QuickItem, EngineMod, SaveSlot, SaveCopy, PlaySession, Stored }
+import { ShareModal } from "share.slint";
+import { Engine, QuickItem, EngineMod, SaveSlot, SaveCopy, PlaySession, SharedFact, SharedResult, Stored, EngineModsPage, EngineSavesPage, EnginePerformancePage, EngineStoragePage } from "engine.slint";
+import { MapPage } from "map.slint";
+export { Map, MapPin, MapPhoto, MapName, MapRow, MapKind, MapCard } from "map.slint";
+export { Engine, QuickItem, EngineMod, SaveSlot, SaveCopy, PlaySession, SharedFact, SharedResult, Stored }
 import { Reports, ReportsPage, ReviewModal, DataModal, ReportItem, Note, TeamMessage, Cover, Offer } from "reports.slint";
 export { Privacy, Permission, Record, LocalFile, FieldRow, DataRow, Reports, ReportItem, Note, TeamMessage, Cover, Offer }
 export { Ink, Theme, Tone, Locale, RunStat, RunFact, RunScene, FrameBand }
@@ -24,7 +27,7 @@ export { AskWindow } from "ask.slint";
 export { PickWindow, SaveRow } from "pick.slint";
 export { ShaderWindow, ShaderTotals } from "shaders.slint";
 
-export enum Page { home, mods, profiles, settings, logs, setup, updates, benchmark, details, bindings, captures, experiments, privacy, reports, photos, saves, storage, performance }
+export enum Page { home, mods, profiles, settings, logs, setup, updates, benchmark, details, bindings, captures, experiments, privacy, reports, photos, saves, storage, performance, map }
 export enum Activity { idle, playing, setting-up, updating, benchmarking }
 export enum ControllerFamily { disconnected, xbox, play-station, nintendo }
 export global Nav {
@@ -112,7 +115,7 @@ export global App {
     // The menu's items, from the top.
     public pure function tab-of(page: Page) -> int {
         return page == Page.home ? 0 : page == Page.mods ? 2 : page == Page.benchmark || page == Page.details || page == Page.performance ? 3
-            : page == Page.photos ? 4 : page == Page.experiments ? 5 : 1;
+            : page == Page.map ? 4 : page == Page.photos ? 5 : page == Page.experiments ? 6 : 1;
     }
     out property <int> main-tab: root.tab-of(root.page);
     in property <Activity> activity;
@@ -839,17 +842,19 @@ component MenuEntry inherits Pressable {
     in property <bool> selected;
     // A small accent dot by the icon, for something waiting there.
     in property <bool> dot;
-    width: Ink.menu-width - Ink.page-padding; height: 61px;
+    // Lower than its 61 where the window is short: its sign and word move together.
+    property <length> up: (root.height - 61px) / 2;
+    width: Ink.menu-width - Ink.page-padding;
     feedback: false;
     accessible-label: root.label;
     Glyph {
-        y: 9px; width: 22px; height: 22px; name: root.icon;
+        y: 9px + root.up; width: 22px; height: 22px; name: root.icon;
         colour: root.selected ? Ink.accent : root.hovered ? Ink.text : Ink.muted;
         animate colour { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
     }
-    if root.dot: Rectangle { x: parent.width / 2 + 13px; y: 7px; width: 6px; height: 6px; border-radius: 3px; background: Ink.accent; }
+    if root.dot: Rectangle { x: parent.width / 2 + 13px; y: 7px + root.up; width: 6px; height: 6px; border-radius: 3px; background: Ink.accent; }
     Text {
-        y: 36px; width: parent.width; text: root.label; horizontal-alignment: center; overflow: elide;
+        y: 36px + root.up; width: parent.width; text: root.label; horizontal-alignment: center; overflow: elide;
         color: root.selected || root.hovered ? Ink.text : Ink.muted; font-size: Ink.menu-size;
         animate color { duration: Motion.quick; easing: Motion.ease-hover; enabled: Ink.motion; }
     }
@@ -1173,18 +1178,22 @@ component MainMenu inherits Rectangle {
     property <int> tab: Nav.leaving ? App.tab-of(Nav.target) : App.main-tab;
     property <bool> controller: Ink.controller-active && Nav.controller-family != ControllerFamily.disconnected;
     width: Ink.menu-width;
+    // Seven entries, each as high as the window leaves room for above Home's water.
+    property <length> step: clamp((root.height - Sea.depth - 2 * Ink.space-1) / 7, 52px, 67px);
+    property <length> entry: min(61px, root.step);
     entries := VerticalLayout {
         x: Ink.page-padding; width: self.preferred-width; height: self.preferred-height;
         // Closer to the top where the window, or a notice at its foot, leaves less room above Home's water.
         y: max(Ink.space-1, min(Ink.space-6 * 2, root.height - Sea.depth - self.preferred-height - Ink.space-1));
-        spacing: 6px;
-        MenuTab { icon: "monitor"; label: Locale.t("Home"); selected: root.tab == 0; activate => { root.switch(Page.home); } }
-        MenuTab { icon: "sliders"; label: Locale.t("Settings"); dot: App.announce-update; selected: root.tab == 1; activate => { root.switch(Page.settings); } }
-        MenuTab { icon: "box"; label: Locale.t("Mods"); selected: root.tab == 2; activate => { root.switch(Page.mods); } }
-        MenuTab { icon: "activity"; label: App.engine ? Locale.t("Performance") : Locale.t("Benchmarks"); selected: root.tab == 3; activate => { root.switch(App.engine ? Page.performance : Page.benchmark); } }
-        MenuTab { icon: "image"; label: Locale.t("Photos"); selected: root.tab == 4; activate => { root.switch(Page.photos); } }
-        if !App.engine: MenuTab { icon: "layers"; label: Locale.t("Experiments"); dot: Lab.working; selected: root.tab == 5; activate => { root.switch(Page.experiments); } }
-        MenuAction { icon: "trophy"; label: Locale.t("Achievements"); selected: App.achievements-open; activate => { App.open-achievements(); } }
+        spacing: root.step - root.entry;
+        MenuTab { height: root.entry; icon: "monitor"; label: Locale.t("Home"); selected: root.tab == 0; activate => { root.switch(Page.home); } }
+        MenuTab { height: root.entry; icon: "sliders"; label: Locale.t("Settings"); dot: App.announce-update; selected: root.tab == 1; activate => { root.switch(Page.settings); } }
+        MenuTab { height: root.entry; icon: "box"; label: Locale.t("Mods"); selected: root.tab == 2; activate => { root.switch(Page.mods); } }
+        MenuTab { height: root.entry; icon: "activity"; label: App.engine ? Locale.t("Performance") : Locale.t("Benchmarks"); selected: root.tab == 3; activate => { root.switch(App.engine ? Page.performance : Page.benchmark); } }
+        if App.engine: MenuTab { height: root.entry; icon: "map"; label: Locale.t("Map"); selected: root.tab == 4; activate => { root.switch(Page.map); } }
+        MenuTab { height: root.entry; icon: "image"; label: Locale.t("Photos"); selected: root.tab == 5; activate => { root.switch(Page.photos); } }
+        if !App.engine: MenuTab { height: root.entry; icon: "layers"; label: Locale.t("Experiments"); dot: Lab.working; selected: root.tab == 6; activate => { root.switch(Page.experiments); } }
+        MenuAction { height: root.entry; icon: "trophy"; label: Locale.t("Achievements"); selected: App.achievements-open; activate => { App.open-achievements(); } }
     }
     // Left out where a notice at the window's foot leaves no room under the entries.
     if App.engine && Engine.version-page != "": VersionCard {
@@ -1192,7 +1201,7 @@ component MainMenu inherits Rectangle {
         visible: self.y >= entries.y + entries.height + (root.controller ? 28px : 0px);
     }
     if root.controller: ShoulderHint { x: entries.x + (entries.width - self.width) / 2; y: entries.y - self.height; label: Nav.left-shoulder; available: App.main-tab > 0; }
-    if root.controller: ShoulderHint { x: entries.x + (entries.width - self.width) / 2; y: entries.y + entries.height; label: Nav.right-shoulder; right: true; available: App.main-tab < (App.engine ? 4 : 5); }
+    if root.controller: ShoulderHint { x: entries.x + (entries.width - self.width) / 2; y: entries.y + entries.height; label: Nav.right-shoulder; right: true; available: App.main-tab < (App.engine ? 5 : 6); }
 }
 
 // Home's picture, under the menu and the page: the moon, the leviathan coming up in front of it, and the water, where the
@@ -4252,6 +4261,7 @@ export component AppWindow inherits FramedWindow {
             if App.page == Page.bindings: PageIn { BindingsPage {} }
             if App.page == Page.settings || App.page == Page.profiles || App.page == Page.logs || App.page == Page.captures
                 || App.page == Page.updates || App.page == Page.privacy || App.page == Page.saves || App.page == Page.storage: PageIn { SettingsShell {} }
+            if App.page == Page.map: PageIn { MapPage {} }
             if App.page == Page.photos: PageIn { PhotosPage {} }
             if App.page == Page.reports: PageIn { ReportsPage {
                 free: App.free;
@@ -4359,6 +4369,10 @@ export component AppWindow inherits FramedWindow {
     }
     if App.achievements-open: AchievementsModal {
         width: parent.width; height: parent.height;
+    }
+    if Engine.share-open: ShareModal {
+        width: parent.width; height: parent.height;
+        gone => { Engine.share-open = false; }
     }
     if App.rt-warning-open: RtWarningModal {
         width: parent.width; height: parent.height;

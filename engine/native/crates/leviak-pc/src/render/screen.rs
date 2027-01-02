@@ -435,7 +435,8 @@ impl State {
         self.covered += u64::from(over.is_some());
         flight.pictures.extend(over.map(|(t, ..)| t));
         air.fly(n, queue)?;
-        self.sheets.iter_mut().filter(|s| s.until == u64::MAX).for_each(|s| s.until = air.n);
+        // SAFETY: a plain question.
+        Sheet::shown(&mut self.sheets, air.n, unsafe { air.fence.GetCompletedValue() });
         if let Some(copy) = for_the_bundle {
             self.bundle.shown(bundle::Shown { copy, fence: air.fence.clone(), n: air.n, size, format: shown, white: chain.white, interface: true });
         }
@@ -720,6 +721,9 @@ pub(super) fn mapped(from: &ID3D12Resource) -> Result<Vec<u8>, String> {
 // The panels
 // ---------------------------------------------------------------------------
 
+/// So many presents a sheet is kept for another panel.
+const SHEETS_WAIT: u64 = if cfg!(test) { 24 } else { 900 };
+
 /// Memory of the processor's that the card reads a panel from.
 struct Sheet {
     buffer: ID3D12Resource,
@@ -735,9 +739,10 @@ struct Sheet {
 unsafe impl Send for Sheet {}
 
 impl Sheet {
-    /// Where the card finds `pane`; the card is through with every present up to `done`. A sheet has a panel for as long as that is shown; then
-    /// another gets it.
+    /// Where the card finds `pane`, or the whole of what it is a part of; the card is through with every present up to `done`. A sheet has a panel
+    /// for as long as that is shown; then another gets it.
     fn of(all: &mut Vec<Sheet>, device: &ID3D12Device, pane: &Arc<Pane>, done: u64) -> Result<u64, String> {
+        let pane = pane.part_of.as_ref().map_or(pane, |(whole, _)| whole);
         // (The card reads as many as the size says, whether they are there or not.)
         if pane.texels.len() != pane.size.iter().map(|&n| n as usize).product::<usize>() {
             return Err(format!("{} texels for {:?}", pane.texels.len(), pane.size));
@@ -765,6 +770,13 @@ impl Sheet {
         all[i].until = u64::MAX;
         // SAFETY: a plain question.
         Ok(unsafe { all[i].buffer.GetGPUVirtualAddress() })
+    }
+
+    /// Present `n` has what was asked for since the last one.
+    fn shown(all: &mut Vec<Sheet>, n: u64, done: u64) {
+        all.iter_mut().filter(|s| s.until == u64::MAX).for_each(|s| s.until = n);
+        // (A page as large as the picture is tens of megabytes, and seldom open.)
+        all.retain(|s| s.until > done || s.until + SHEETS_WAIT > n);
     }
 
     fn new(device: &ID3D12Device, texels: usize, has: Arc<Pane>) -> Result<Sheet, String> {
@@ -1319,10 +1331,18 @@ impl Pass {
         };
         let pipeline = self.pipeline(device, format, if behind.is_some() { Draws::Glass } else { Draws::Pane })?;
         let ([x, y], [width, height]) = (pane.at, pane.size);
+        // (The program goes from row to row by the width it is told, and only the scissors say where the panel ends.)
+        let (sheet, row) = match &pane.part_of {
+            None => (sheet, width),
+            Some((whole, [left, top])) if left + width <= whole.size[0] && top + height <= whole.size[1] => {
+                (sheet + 4 * (u64::from(*top) * u64::from(whole.size[0]) + u64::from(*left)), whole.size[0])
+            }
+            Some((whole, from)) => return Err(format!("{:?} from {from:?} on is no part of {:?}", pane.size, whole.size)),
+        };
         let wanted = (self.wanted)();
         // (One that is open while nobody is there stands still as well.)
         let less = if wanted.dark < 1.0 { wanted.less } else { 1.0 };
-        let constants = [x, y, width, height, white.to_bits(), less.to_bits(), behind.unwrap_or(0), pane.glass.unwrap_or(0.0).to_bits()];
+        let constants = [x, y, row, height, white.to_bits(), less.to_bits(), behind.unwrap_or(0), pane.glass.unwrap_or(0.0).to_bits()];
         let room = RECT { left: x as i32, top: y as i32, right: (x + width) as i32, bottom: (y + height) as i32 };
         // SAFETY: the caller's.
         unsafe {

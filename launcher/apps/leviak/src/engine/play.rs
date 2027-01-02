@@ -10,7 +10,9 @@ use serde_json::json;
 
 use super::Engine;
 use super::achievements::Service;
+use super::map_link;
 use crate::host::{self, Group};
+use crate::map::trail::{self, Recorder};
 use crate::run::failure::{At, Failure};
 use crate::run::report::{Event, Outcome, Phase, Reporter, Stage};
 use crate::run::{Asked, child, clock};
@@ -140,7 +142,19 @@ fn remember(engine: &Engine, settings: &Settings, profile: Option<String>, start
     let value = |key: &str| super::ini::value(&text, key).unwrap_or("default").to_owned();
     let mut setup = vec![("console".to_owned(), leviak_core::config::name(&settings.title.console))];
     setup.extend(WEIGHTY.map(|key| (key.to_owned(), value(key))));
-    super::sessions::keep(super::sessions::Session { started, profile, setup, ..session })
+    let level = engine.schema().and_then(|schema| {
+        let entries = schema.entries(&text, &leviak_core::config::Source::File);
+        super::levels::now(schema, |key| entries.iter().find(|entry| entry.key == key)?.value.as_ref())
+    });
+    super::sessions::keep(super::sessions::Session {
+        started,
+        profile,
+        setup,
+        version: super::updates::own().0.to_owned(),
+        level: level.map_or(super::levels::OWN, |level| super::levels::NAMES[level]).to_owned(),
+        pc: super::machine::Machine::of(log).unwrap_or_default(),
+        ..session
+    })
 }
 
 /// What a first start goes by on this PC, with a screen of the size `screen`: the card with the most memory runs the title.
@@ -217,6 +231,19 @@ fn run(engine: &Engine, settings: &Settings, profile: Option<&str>, safe: bool, 
     if let Some(service) = &achievements {
         command.env("LEVIAK_ACHIEVEMENTS_PORT", service.port().to_string());
     }
+    // The title plays on without it too, and the map then shows only the world.
+    let link = map_link::Link::open().map_err(|why| reporter.note(&format!("the map does not show where you are: {why}"))).ok();
+    if let Some(link) = &link {
+        link.clear();
+        command.env("LEVIAK_MAP_LINK", map_link::name());
+    }
+    // The map in the game's menu shows the same places and marks; without this it begins with a few kinds of its own.
+    let marks = crate::map::marks::file();
+    let told = crate::map::marks::for_the_game(&marks);
+    match crate::map::marks::Kept::load(&marks).tell(&told) {
+        Ok(()) => _ = command.env("LEVIAK_MAP_KEPT", told),
+        Err(why) => reporter.note(&format!("the map in the game does not show your marks: {why}")),
+    }
     let (mut output, sink) = std::io::pipe().at("a pipe")?;
     let began = SystemTime::now();
     command.stdout(sink.try_clone().at("a pipe")?).stderr(sink);
@@ -231,7 +258,15 @@ fn run(engine: &Engine, settings: &Settings, profile: Option<&str>, safe: bool, 
     let (gone, ended) = std::sync::mpsc::channel::<()>();
     let (code, least) = std::thread::scope(|scope| {
         scope.spawn(move || pass_on(&mut output, reporter));
-        let least = scope.spawn(move || least_memory(&ended));
+        let least = scope.spawn(move || {
+            let mut way = link.map(|link| Way { link, recorder: Recorder::new(&trail::folder(), clock::now()), since: Instant::now() });
+            watch_over(&ended, || {
+                if let Some(Err(why)) = way.as_mut().map(Way::look) {
+                    reporter.note(&format!("the way you go is not kept: {why}"));
+                    way = None;
+                }
+            })
+        });
         let code = follow(&mut child, &group);
         drop(gone);
         // The title is gone; whatever it left behind goes with it, and the pipe closes.
@@ -253,13 +288,30 @@ fn run(engine: &Engine, settings: &Settings, profile: Option<&str>, safe: bool, 
     Ok(Ended { code, outcome, log, least })
 }
 
-/// The least memory there was left to commit, looked at now and then until `ended` closes.
-fn least_memory(ended: &std::sync::mpsc::Receiver<()>) -> Option<u64> {
+/// The least memory there was left to commit, looked at each second until `ended` closes; `each` is called as often.
+fn watch_over(ended: &std::sync::mpsc::Receiver<()>, mut each: impl FnMut()) -> Option<u64> {
     let mut least = super::pc::left();
     while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = ended.recv_timeout(Duration::from_secs(1)) {
         least = least.into_iter().chain(super::pc::left()).min();
+        each();
     }
     least
+}
+
+/// Writes down the way the player goes, as the engine tells it.
+struct Way {
+    link: map_link::Link,
+    recorder: Recorder,
+    since: Instant,
+}
+
+impl Way {
+    fn look(&mut self) -> std::io::Result<()> {
+        match self.link.told() {
+            Some(told) => self.recorder.add(u32::try_from(self.since.elapsed().as_secs()).unwrap_or(u32::MAX), told.at),
+            None => Ok(()),
+        }
+    }
 }
 
 /// The folder the engine keeps its logs under.

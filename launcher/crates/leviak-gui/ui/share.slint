@@ -1,0 +1,127 @@
+import { Ink, Modal, Glyph, Action, ActionKind, IconButton, Caption, Locale } from "kit.slint";
+import { Engine } from "engine.slint";
+import { Art } from "art.slint";
+
+component SharedFigure inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <length> size: 36px;
+    alignment: end; spacing: 4px;
+    Text { text: root.value; color: Ink.text; font-size: root.size; font-weight: Ink.bold; }
+    Text { text: root.label; color: Ink.muted; font-size: Ink.label-size; }
+}
+
+// A session's result as others will see it. The card is what is copied, as text, and what is saved, as a picture.
+export component ShareModal inherits Modal {
+    property <int> rows: ceil(Engine.shared.facts.length / 2);
+    TouchArea { clicked => { root.leave(); } }
+    // Around the window's card, so that Escape reaches it from any of the buttons.
+    FocusScope {
+        width: parent.width; height: parent.height;
+        focus-on-click: false; focus-on-tab-navigation: false;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.leave(); return accept; }
+            reject
+        }
+        Rectangle {
+            width: round(min(parent.width - 72px, 820px) / 1px) * 1px;
+            height: round(body.preferred-height / 1px) * 1px;
+            x: round((parent.width - self.width) / 2 / 1px) * 1px;
+            y: round(max(8px, (parent.height - self.height) / 2) / 1px) * 1px;
+            background: Ink.page;
+            border-radius: Ink.card-radius + 4px; border-width: 1px; border-color: Ink.line;
+            drop-shadow-blur: 40px; drop-shadow-offset-y: 14px; drop-shadow-color: #000000b0;
+            TouchArea {}
+            // What the copying button copies.
+            copied := TextInput { visible: false; width: 0px; height: 0px; read-only: true; single-line: false; text: Engine.shared.text; }
+            body := VerticalLayout {
+                padding: Ink.space-6; spacing: Ink.space-5;
+                VerticalLayout {
+                    spacing: Ink.space-2;
+                    HorizontalLayout {
+                        spacing: Ink.space-3;
+                        Text { text: Locale.t("Share my result"); color: Ink.text; font-size: 22px; font-weight: Ink.semibold; vertical-alignment: center; horizontal-stretch: 1; }
+                        VerticalLayout { alignment: center; IconButton { icon: "x"; quiet: true; size: 34px; accessible-label: Locale.t("Close"); activate => { root.leave(); } } }
+                    }
+                    Text { text: Locale.t("Only what shows here is copied. Nothing is sent by itself."); color: Ink.muted; font-size: Ink.body-size; wrap: word-wrap; }
+                }
+                card := Rectangle {
+                    height: inside.preferred-height;
+                    border-radius: Ink.card-radius; clip: true;
+                    background: @linear-gradient(120deg, Ink.raised 35%, Ink.raised.mix(Ink.accent, 0.84) 100%);
+                    leviathan := Image {
+                        x: parent.width - self.width + 24px; y: -26px;
+                        width: 390px; height: self.width * self.source.height / self.source.width;
+                        source: Art.monster; opacity: 0.5;
+                    }
+                    // It goes down into the card's own colour before it ends.
+                    Rectangle {
+                        y: 0px; height: leviathan.y + leviathan.height;
+                        background: @linear-gradient(180deg, Ink.raised.transparentize(100%) 24%, Ink.raised 74%);
+                    }
+                    Rectangle { y: leviathan.y + leviathan.height - 1px; height: parent.height - self.y; background: Ink.raised; }
+                    inside := VerticalLayout {
+                        padding-top: 28px; padding-bottom: 28px; padding-left: Ink.space-6; padding-right: Ink.space-6; spacing: Ink.space-5;
+                        HorizontalLayout {
+                            spacing: Ink.space-3; alignment: start;
+                            VerticalLayout { alignment: center; Image { source: Art.vi; height: 34px; width: self.height * self.source.width / self.source.height; } }
+                            VerticalLayout {
+                                alignment: center; spacing: 2px;
+                                Text { text: Engine.shared.title; color: Ink.text; font-size: Ink.section-size; font-weight: Ink.semibold; }
+                                Text { text: Engine.shared.when; color: Ink.muted; font-size: Ink.label-size; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 56px; alignment: start;
+                            SharedFigure { label: "FPS"; value: Engine.shared.fps; size: Ink.display-size; }
+                            SharedFigure { label: Locale.t("Slow moments"); value: Engine.shared.low; }
+                            SharedFigure { label: Locale.t("Stutters"); value: Engine.shared.stutters; }
+                        }
+                        if root.rows > 0: Rectangle { height: 1px; background: #ffffff14; }
+                        if root.rows > 0: facts := Rectangle {
+                            property <length> step: 52px;
+                            height: root.rows * self.step - 12px;
+                            for fact[i] in Engine.shared.facts: VerticalLayout {
+                                x: mod(i, 2) == 0 ? 0px : (facts.width + Ink.space-6) / 2;
+                                y: floor(i / 2) * facts.step;
+                                width: (facts.width - Ink.space-6) / 2; height: facts.step - 12px;
+                                spacing: 2px; alignment: start;
+                                Text { text: fact.name; color: Ink.muted; font-size: Ink.caption-size; overflow: elide; }
+                                Text { text: fact.value; color: Ink.text; font-size: Ink.body-size; font-weight: Ink.medium; overflow: elide; }
+                            }
+                        }
+                    }
+                    Rectangle { border-radius: Ink.card-radius; border-width: 1px; border-color: Ink.line; }
+                }
+                HorizontalLayout {
+                    spacing: Ink.space-3; height: Ink.control-height;
+                    VerticalLayout { alignment: center;
+                        Glyph {
+                            width: 18px; height: 18px;
+                            name: Engine.share-failed ? "alert" : Engine.share-note != "" ? "check" : "shield-check";
+                            colour: Engine.share-failed ? Ink.warn : Ink.ok;
+                        }
+                    }
+                    Caption {
+                        text: Engine.share-note != "" ? Engine.share-note : Locale.t("Your name, your folders and your saves are left out.");
+                        color: Engine.share-failed ? Ink.warn-text : Ink.muted; vertical-alignment: center; horizontal-stretch: 1;
+                    }
+                    Action {
+                        label: Locale.t("Save picture"); icon: "image";
+                        activate => { Engine.save-shared(card.absolute-position.x, card.absolute-position.y, card.width, card.height); }
+                    }
+                    Action {
+                        label: Engine.community != "" ? Locale.t("Copy and open Discord") : Locale.t("Copy"); icon: "copy"; kind: ActionKind.primary; glows: true;
+                        activate => {
+                            copied.select-all(); copied.copy(); copied.clear-selection();
+                            Engine.share-failed = false;
+                            Engine.share-note = Engine.community != "" ? Locale.t("Copied. Paste it in the #desempenho channel with Ctrl+V.") : Locale.t("Copied");
+                            if Engine.community != "" { Engine.open(Engine.community); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

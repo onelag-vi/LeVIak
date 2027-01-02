@@ -245,7 +245,7 @@ impl Submission {
             // SAFETY: a plain creation.
             card(unsafe { device.CreateCommandQueue(&desc) }.map_err(err("a queue for dispatches"))?, 1)
         };
-        Ok(Submission {
+        let made = Submission {
             cards: [card(graphics, 0)?, compute()?, compute()?, compute()?, compute()?],
             device: device.cast().map_err(err("a device that waits for several fences"))?,
             mapper,
@@ -258,7 +258,14 @@ impl Submission {
             signals: Signals::new(device)?,
             beside: if beside::wanted() { Some(Beside::new(device)?) } else { None },
             counts: Counts::default(),
-        })
+        };
+        // (For the record of a card that stops: without names nobody can tell them apart.)
+        for (n, card) in made.cards.iter().enumerate() {
+            let name = if n == 0 { "graphics".to_owned() } else { format!("dispatches {n}") };
+            // SAFETY: a live queue, and a text that is copied.
+            let _ = unsafe { card.queue.SetName(&windows::core::HSTRING::from(name)) };
+        }
+        Ok(made)
     }
 
     /// Lists find what another queue wrote, whose fence this is, once the processor knows it done: a queue waits for the value that is there already, so
@@ -362,15 +369,16 @@ impl Submission {
         if self.mapper.before(queue).unwrap_or(false) {
             g.behind |= super::work::MEMORY;
         }
-        // (First which textures are to be shown, then the wait: their copies are done, so it is for those too.)
-        // SAFETY: a plain query.
-        let due = self.views.as_ref().map(|v| v.due((which == 0).then(|| unsafe { self.cards[0].done.GetCompletedValue() })));
+        // (First which textures are to be shown, then the wait: their copies are done, so it is for those too. And before that, that these lists go out:
+        // what another thread gives a texture's place from now on waits for them as well.)
+        let due = self.views.as_ref().map(|v| {
+            v.went_with(which, g.signalled + 1);
+            // SAFETY: a plain query.
+            v.due((which == 0).then(|| std::array::from_fn(|n| unsafe { self.cards[n].done.GetCompletedValue() })))
+        });
         self.sees_copies(&self.cards[which]);
         if let (Some(views), Some(due)) = (&self.views, due) {
             views.show_due(due);
-            if which == 0 {
-                views.went_with(g.signalled + 1);
-            }
         }
         let behind = std::mem::take(&mut g.behind);
         if which == 0 {

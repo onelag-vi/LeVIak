@@ -373,6 +373,7 @@ impl Views {
         let desc = as_desc::<D3D12_SHADER_RESOURCE_VIEW_DESC, 10>(words);
         // SAFETY: a validated subrange of a live file texture, in our slot.
         unsafe { self.device.CreateShaderResourceView(t.resource(), Some(&desc), heap.at(slot)) };
+        self.wrote(heap, slot);
     }
 
     pub(super) fn cancel_fade(&self, slot: u32) {

@@ -1,5 +1,40 @@
 # Novidades
 
+## v0.3.1 (2 de janeiro de 2027)
+
+**Quem está na v0.3 deve atualizar.** Ela podia travar a placa de vídeo ao sair do carro ou ao chegar perto de pessoas.
+
+**Atenção:** na primeira abertura depois de atualizar, o jogo prepara os gráficos de novo. São cerca de 30 minutos num Ryzen 7 5800X, e
+mais em processadores menores. Quem não quiser esperar pode clicar em "Jogar agora": o jogo pode engasgar nessa primeira vez, e o resto é
+preparado depois que ele fecha.
+
+**Correções**
+
+- **A placa não trava mais ao sair do carro.** O defeito estava no programa que ilumina o cabelo das pessoas, na base nova da v0.3. Numa
+  RX 9070 XT foram 4 travamentos em cerca de 12 saídas do carro; com a correção, 42 saídas em 95 minutos, sem nenhum. Em outras placas
+  da AMD ainda não foi testado.
+- Luzes distantes, sombras de cabos, prateleiras de lojas e reflexos com falhas na imagem (dos projetos MANDY e Clancy).
+
+**Mapa**
+
+- Uma página nova no launcher, e a primeira linha da página "Jogo" do menu F10, mostram o mundo todo com os prédios em 3D. O desenho é
+  feito no seu PC, a partir da sua cópia do jogo.
+- Tem mais de 7 mil locais, entre lojas, colecionáveis e segredos, reunidos por projetos da comunidade. "Marcar no jogo" põe a marca no
+  mapa do próprio jogo, com a rota, e "Ir até lá" leva você.
+- Com o mapa do F10 aberto, o jogo continua rodando. Salve antes de usar "Ir até lá" a pé: nos testes, o jogo fechou duas vezes depois
+  disso.
+
+**Desempenho**
+
+- Nas placas RX 7000 e RX 9000, os programas gráficos ficaram mais curtos: cerca de 2% mais quadros por segundo.
+- O Ultra usa uma distância de detalhe dos objetos um pouco menor: cerca de 5% mais quadros em 4K, sem diferença vista com a câmera parada.
+  Quem já usava o Ultra precisa escolhê-lo de novo para receber a mudança.
+
+**Launcher**
+
+- O botão "Compartilhar meu resultado", na página Desempenho, monta um resumo da partida para colar no Discord. O launcher não envia nada
+  sozinho.
+
 ## v0.3 (1 de janeiro de 2027)
 
 O motor passa a ter como base o **VIctory Bogdy 3.5**, com todas as nossas melhorias por cima. A média de quadros por segundo é a mesma da

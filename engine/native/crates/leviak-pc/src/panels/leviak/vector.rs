@@ -1,14 +1,14 @@
 //! Shapes written as SVG path data (`M L H V C S A Z`, absolute and
 //! relative), for the scenes' icons and wordmark.
 
-pub(super) type Point = [f32; 2];
+pub(crate) type Point = [f32; 2];
 
 /// Lines a curve is cut into.
 const PIECES: usize = 12;
 
 /// The path's outlines, curves cut into short lines. What cannot be read
 /// ends it.
-pub(super) fn outlines(path: &str) -> Vec<Vec<Point>> {
+pub(crate) fn outlines(path: &str) -> Vec<Vec<Point>> {
     let mut pen = Pen::default();
     let _ = pen.draw(&mut Reader { rest: path });
     pen.lift();
@@ -181,7 +181,7 @@ impl Pen {
 }
 
 /// The distance from `p` to the nearest of `lines`.
-pub(super) fn distance(lines: &[Vec<Point>], p: Point) -> f32 {
+pub(crate) fn distance(lines: &[Vec<Point>], p: Point) -> f32 {
     let near = |a: Point, b: Point| {
         let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
         let t = ((q[0] * d[0] + q[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-9)).clamp(0.0, 1.0);
@@ -192,7 +192,7 @@ pub(super) fn distance(lines: &[Vec<Point>], p: Point) -> f32 {
 
 /// How much of each of the pixels `left..left + out.len()` of row `y` the
 /// filled outlines cover (the nonzero rule, as SVG fills).
-pub(super) fn fill_row(lines: &[Vec<Point>], left: u32, y: u32, out: &mut [f32]) {
+pub(crate) fn fill_row(lines: &[Vec<Point>], left: u32, y: u32, out: &mut [f32]) {
     const ROWS: u32 = 5;
     out.fill(0.0);
     let mut crossings: Vec<(f32, i32)> = Vec::new();

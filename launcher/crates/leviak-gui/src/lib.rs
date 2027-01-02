@@ -47,6 +47,17 @@ pub fn pick_save_file(title: &str, name: &str) -> Option<PathBuf> {
     rfd::FileDialog::new().set_title(title).set_file_name(name).save_file()
 }
 
+/// Where to save a PNG picture called `name`. It begins at the user's pictures: the folder the launcher was last in may be the title's.
+pub fn pick_picture(title: &str, name: &str) -> Option<PathBuf> {
+    let _suspended = controller::NativeDialog::suspend();
+    let mut dialog = rfd::FileDialog::new().set_title(title).set_file_name(name).add_filter("PNG", &["png"]);
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    if let Some(pictures) = home.map(|home| Path::new(&home).join("Pictures")).filter(|folder| folder.is_dir()) {
+        dialog = dialog.set_directory(pictures);
+    }
+    dialog.save_file()
+}
+
 struct Platform {
     surface: Rc<MinimalSoftwareWindow>,
     clipboard: Rc<RefCell<String>>,

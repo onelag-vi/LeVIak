@@ -146,6 +146,7 @@ pub const ALL: u32 = MODULE | FIRST;
 /// `LEVIAK_OPT_MORE` adds, [`GUARDS`], and [`LICM`], asked for by its bit alone.
 pub const DEFAULT: u32 = ALL & !MORE & !LICM & !GUARDS;
 
+mod both_words;
 mod guards;
 mod lean;
 pub(crate) mod more;

@@ -496,7 +496,7 @@ fn line(text: &str, size: f32, weight: Weight, spacing: f32, s: f32) -> Option<f
     font::rasterize_line(text, (size * s).max(8.0), weight, spacing * s)
 }
 
-pub(super) fn width_of(text: &str, size: f32, weight: Weight, spacing: f32, s: f32) -> f32 {
+pub(crate) fn width_of(text: &str, size: f32, weight: Weight, spacing: f32, s: f32) -> f32 {
     if text.is_empty() {
         return 0.0;
     }
@@ -508,7 +508,7 @@ pub(super) fn width_of(text: &str, size: f32, weight: Weight, spacing: f32, s: f
 }
 
 /// `text` cut to `max` pixels, with "..." where cut.
-pub(super) fn cut(text: &str, size: f32, weight: Weight, max: f32, s: f32) -> String {
+pub(crate) fn cut(text: &str, size: f32, weight: Weight, max: f32, s: f32) -> String {
     if max <= 0.0 || width_of(text, size, weight, 0.0, s) <= max {
         return text.to_owned();
     }
@@ -542,7 +542,7 @@ fn pieces(text: &str) -> Vec<(String, bool)> {
 }
 
 /// `text` wrapped to `max` pixels, at most `lines` lines (the last cut).
-pub(super) fn wrap(text: &str, size: f32, weight: Weight, max: f32, lines: usize, s: f32) -> Vec<String> {
+pub(crate) fn wrap(text: &str, size: f32, weight: Weight, max: f32, lines: usize, s: f32) -> Vec<String> {
     let pieces = pieces(text);
     let joined = |from: &str, (piece, space): &(String, bool)| if from.is_empty() || !space { format!("{from}{piece}") } else { format!("{from} {piece}") };
     let mut out: Vec<String> = Vec::new();

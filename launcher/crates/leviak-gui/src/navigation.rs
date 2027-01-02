@@ -463,6 +463,7 @@ pub fn dispatch(ui: &AppWindow, action: Action) {
                 Page::Settings,
                 Page::Mods,
                 if app.get_engine() { Page::Performance } else { Page::Benchmark },
+                Page::Map,
                 Page::Photos,
                 Page::Experiments,
             ];
@@ -472,10 +473,11 @@ pub fn dispatch(ui: &AppWindow, action: Action) {
             } else {
                 app.get_main_tab()
             };
-            let tab = from + if action == Action::NextTab { 1 } else { -1 };
-            // An engine of its own has no experiments.
-            let shown = 0..pages.len() - usize::from(app.get_engine());
-            if let Some(page) = usize::try_from(tab).ok().filter(|tab| shown.contains(tab)).and_then(|tab| pages.get(tab)) {
+            let step = if action == Action::NextTab { 1 } else { -1 };
+            // An engine of its own has no experiments, and the map is its alone.
+            let left_out = if app.get_engine() { Page::Experiments } else { Page::Map };
+            let next = (1..3).filter_map(|steps| pages.get(usize::try_from(from + steps * step).ok()?)).find(|page| **page != left_out);
+            if let Some(page) = next {
                 ui.invoke_switch_tab(*page);
             }
         }

@@ -3272,7 +3272,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "leviak"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3324,7 +3324,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-canvas"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "image",
  "leviak-mod",
@@ -3333,7 +3333,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "leviak-windows",
  "libc",
@@ -3347,7 +3347,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-experiments"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "ash",
@@ -3376,14 +3376,14 @@ dependencies = [
 
 [[package]]
 name = "leviak-formats"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "fast-bcpack",
 ]
 
 [[package]]
 name = "leviak-game"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "blake3",
  "iced-x86",
@@ -3405,7 +3405,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-gpu"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "blake3",
  "bytemuck",
@@ -3439,7 +3439,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-gui"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "fontique",
  "i-slint-core",
@@ -3453,7 +3453,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-hle"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "blake3",
  "kodecs-opus",
@@ -3479,7 +3479,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-link"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "iroh",
@@ -3492,7 +3492,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-linux"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "gimli",
  "leviak-probe",
@@ -3503,7 +3503,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-loader"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3524,15 +3524,15 @@ dependencies = [
 
 [[package]]
 name = "leviak-mod"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "leviak-nvml"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "leviak-pe"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "object",
  "thiserror 2.0.21",
@@ -3540,11 +3540,11 @@ dependencies = [
 
 [[package]]
 name = "leviak-probe"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "leviak-profile"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "flate2",
  "gimli",
@@ -3562,7 +3562,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-runtime"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3591,7 +3591,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-shader"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "blake3",
  "bumpalo",
@@ -3608,7 +3608,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-vk"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "arc-swap",
  "ash",
@@ -3637,7 +3637,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-win32"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "ab_glyph",
  "image",
@@ -3659,7 +3659,7 @@ dependencies = [
 
 [[package]]
 name = "leviak-windows"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "leviak-probe",
  "tracing",
@@ -5551,7 +5551,7 @@ dependencies = [
 
 [[package]]
 name = "rico"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "leviak-core",
  "leviak-linux",
@@ -6489,7 +6489,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "svg-png"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "png",
  "resvg",

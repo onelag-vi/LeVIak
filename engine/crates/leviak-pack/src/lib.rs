@@ -246,6 +246,10 @@ pub fn set_card(card: Card) {
     // (Compared with a ready pack's on this kind of card alone.)
     emit::set_lean(card.nvidia);
     emit::set_tidy(card.tidied());
+    // (The later ones of AMD's have the parts of it that hold for waves of 64 lanes and leave alone what `set_radeon` asks for.)
+    emit::set_lean_parts(if card.amd && !card.tidied() { emit::lean_part::RADEON } else { 0 });
+    // (An RX 9070 XT hung in the program that lights the hair with it.)
+    emit::set_hair_loops_before(card.amd);
     // (Without them such a card refuses a program that has one, whatever else that does.)
     emit::set_host_ray_queries(card.rays);
 }
@@ -357,7 +361,7 @@ const EXACT: [u64; 32] = [
 const SHORT_PLACES: [u64; 3] = [0x0125_0e3b_d6a6_fb99, 0x0c99_5954_a349_7528, 0x1ab9_a55b_284f_f72c];
 
 /// The program of the far trees made of photographs: no green outlines around the photographs' texture blocks (the converter's own rules:
-/// `by_hash/code.rs`, "PS_OctaSLODReZ").
+/// `by_hash/code.rs`, "59b1ba494f18c894").
 const FAR_TREES: u64 = 0x59b1_ba49_4f18_c894;
 
 /// What blends the water's mirrored light with the frames before: no light of noon at night where no ray went (`by_hash.rs`, `RAY_CHECKED_TAPS`).
@@ -365,6 +369,9 @@ const WATER: u64 = 0x9a33_a94e_2820_9a2f;
 
 /// The overhead cables, which keep their own width (`by_hash/code.rs`): the two pixel programs that draw them in the world, and their two mesh programs.
 const CABLES: [u64; 4] = [0x124a_1580_cd80_cde1, 0x38ad_582f_523f_d7cf, 0xd42a_2d8a_9d2c_954a, 0xff25_dd14_b2e3_c94b];
+
+/// The overhead cables in the sun's shadow maps: thicker than the title has them (`by_hash/code.rs`, "the overhead cables' sun shadows").
+const CABLE_SHADOWS: [u64; 3] = [0x7eef_b872_d56b_b1d8, 0x86d0_6db8_8ef2_7ba7, 0x926e_9592_2941_5c17];
 
 /// The program that lights by the lamps: one lane of its group writes the place of a lamp's shadow in the group's memory and all read it, with
 /// nothing between that says they see it (`emit::with_fenced_lds`).
@@ -416,9 +423,14 @@ const PROBES: u64 = 0x4078_fdca_3135_1a73;
 /// The road material, whose layers' normals are read with gradients made above their branches now (`emit/bitcode/opt/more/road.rs`).
 const ROAD: u64 = 0xd4f7_cbbb_f181_e452;
 
+/// What gathers the traced reflections over the frames (the opaque's with the engine's counts and without, and the water's) and keeps a column of 8 pixels
+/// beside each other: with every pixel traced they drew a dark line every 8 pixels (`by_hash/code.rs`). [`PANES`] had that before. And ours that says
+/// which pixels get a ray of the reflections, whose noise leaves no grain that stands (`shaders/replace`).
+const GATHERED: [u64; 4] = [0x0ffd_3b91_1e35_e7d0, 0x6547_aeee_f562_cc81, 0xcdaa_46da_629c_a631, 0xf0c9_1b4d_2578_f5bf];
+
 /// Whether the converter makes program `hash` otherwise than for the pack of the version before.
 fn anew(hash: u64) -> bool {
-    IDLE_SINCE.contains(&hash) || COUNTS.contains(&hash) || TILES.contains(&hash) || AGREED.contains(&hash) || ROUNDS.contains(&hash) || PLANTS.contains(&hash) || [GRID, FENCED, GLASS, BALANCE, PANES, PROBES, ROAD].contains(&hash) || EXACT.contains(&hash) || SHORT_PLACES.contains(&hash) || LOOPS.binary_search(&hash).is_ok() || STOPS.binary_search(&hash).is_ok() || PATTERNS.binary_search(&hash).is_ok() || SUBNORMAL.contains(&hash) || emit::has_light_in_order(hash) || emit::has_thirds(hash) || emit::has_wide_lens(hash) || emit::has_told_strands(hash) || CABLES.contains(&hash) || hash == FAR_TREES || hash == WATER
+    IDLE_SINCE.contains(&hash) || COUNTS.contains(&hash) || TILES.contains(&hash) || AGREED.contains(&hash) || ROUNDS.contains(&hash) || PLANTS.contains(&hash) || [GRID, FENCED, GLASS, BALANCE, PANES, PROBES, ROAD].contains(&hash) || EXACT.contains(&hash) || SHORT_PLACES.contains(&hash) || LOOPS.binary_search(&hash).is_ok() || STOPS.binary_search(&hash).is_ok() || PATTERNS.binary_search(&hash).is_ok() || SUBNORMAL.contains(&hash) || emit::has_light_in_order(hash) || emit::has_thirds(hash) || emit::has_wide_lens(hash) || emit::has_told_strands(hash) || CABLES.contains(&hash) || CABLE_SHADOWS.contains(&hash) || GATHERED.contains(&hash) || hash == FAR_TREES || hash == WATER
 }
 
 /// Runs `f` with the rules for program `hash` alone.

@@ -15,7 +15,7 @@ pub(crate) mod theme;
 mod vector;
 
 /// As in the game's own panels.
-pub(crate) const VERSION: &str = "0.3.0";
+pub(crate) const VERSION: &str = "0.3.1";
 
 /// Pixels of a drawn scene.
 pub(crate) struct Picture {

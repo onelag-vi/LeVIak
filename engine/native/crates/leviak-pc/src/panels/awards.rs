@@ -536,7 +536,7 @@ pub(super) fn paint(v: &HubView, [w, h]: [u32; 2]) -> Option<super::Pane> {
     }
     item(&mut p, &v.sort, Button::Sort);
     let texel = |[r, g, b, a]: [u8; 4]| u32::from_le_bytes([b, g, r, a]);
-    Some(super::Pane { at: [0, 0], size: [w, h], texels: p.c.rgba(corners()[2], 0xFF).into_iter().map(texel).collect(), glass: None })
+    Some(super::Pane { at: [0, 0], size: [w, h], texels: p.c.rgba(corners()[2], 0xFF).into_iter().map(texel).collect(), glass: None, part_of: None })
 }
 
 #[cfg(test)]

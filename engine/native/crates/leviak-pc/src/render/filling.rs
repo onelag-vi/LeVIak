@@ -8,8 +8,8 @@
 //! In play the same can come from a pipeline that was not made before. How much memory the game itself has says nothing there, so what counts is one
 //! program the driver has been at for far longer than any takes, and how much has come since it began ([`guard`]). That pipeline is then left out from
 //! the next start on, and the game begins again by itself.
-use std::sync::Weak;
-use std::time::Duration;
+use std::sync::{Mutex, PoisonError, Weak};
+use std::time::{Duration, Instant};
 
 use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
@@ -73,6 +73,36 @@ impl Memory {
     }
 }
 
+/// When somebody saw last that Windows had next to nothing left to give.
+static SHORT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// One look at the PC's memory, for [`found_none`].
+fn note(now: &Memory) {
+    if now.promise < PROMISE {
+        *SHORT.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+    }
+}
+
+/// Whether a pipeline begun at `began` could not be made (`why`) for want of memory, and the PC did lack it. (Older drivers of NVIDIA's say "no memory" of 32
+/// programs at every start, with enough of it. And what did fail for want of memory has given its own back by the time it says so: how it is now is not
+/// enough.) In play the PC is looked at once a second alone, so what was seen shortly before counts as well.
+///
+/// After MANDY by OreoFR 2.2.7 (`27a07f4adc`, GPL-3.0-or-later), written anew for this engine.
+pub(super) fn found_none(why: &str, began: Instant) -> bool {
+    if !why.contains("(0x8007000E)") {
+        return false;
+    }
+    if let Some(now) = Memory::now() {
+        note(&now);
+    }
+    seen_since(*SHORT.lock().unwrap_or_else(PoisonError::into_inner), began)
+}
+
+/// Whether what was `seen` last was while something begun at `began` went on, or shortly before.
+fn seen_since(seen: Option<Instant>, began: Instant) -> bool {
+    seen.is_some_and(|seen| seen + 2 * LOOK_IN_PLAY >= began)
+}
+
 /// What the driver is at in play, and what this process had when it began with that.
 #[derive(Default)]
 struct Since(Option<(Name, u64)>);
@@ -100,6 +130,7 @@ pub(super) fn guard<T: Send + Sync + 'static>(of: Weak<T>, broken: fn(&T) -> Opt
             let Some(broken) = broken(&all) else { return };
             let longest = broken.longest();
             let Some(now) = Memory::now() else { continue };
+            note(&now);
             if !since.looks(longest.as_ref().map(|(name, _, long)| (*name, *long)), now) {
                 continue;
             }
@@ -125,7 +156,11 @@ pub(super) fn watch(too_much: impl Fn(&Memory) -> bool + Send + 'static) {
         let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
         loop {
             std::thread::sleep(LOOK);
-            let Some(now) = Memory::now().filter(|now| too_much(now)) else { continue };
+            let Some(now) = Memory::now() else { continue };
+            note(&now);
+            if !too_much(&now) {
+                continue;
+            }
             let [own, all, free, promise] = [now.own, now.all, now.free, now.promise].map(|bytes| bytes >> 20);
             tracing::warn!(
                 "PC renderer: the driver's compiler has taken {own} MiB of this PC's {all}, {free} are free and Windows can give {promise}: this process ends \
@@ -178,6 +213,16 @@ mod tests {
         let large = |own| Memory { own: own * GB, all: 128 * GB, free: 90 * GB, promise: 100 * GB };
         let mut since = Since::default();
         assert!(!since.looks(at(7, 1), large(10)) && !since.looks(at(7, 90), large(25)) && since.looks(at(7, 99), large(26)));
+    }
+
+    /// What was seen while it was made or within two seconds before counts; what the driver refuses for another reason does not.
+    #[test]
+    fn a_shortage_counts_for_what_was_made_meanwhile() {
+        let began = Instant::now() + Duration::from_secs(60);
+        let before = |seconds| Some(began - Duration::from_secs(seconds));
+        assert!(seen_since(before(1), began) && seen_since(Some(began + Duration::from_secs(5)), began));
+        assert!(!seen_since(before(3), began) && !seen_since(None, began));
+        assert!(!found_none("the card refuses it: ... (0x80070057)", began));
     }
 
     #[test]

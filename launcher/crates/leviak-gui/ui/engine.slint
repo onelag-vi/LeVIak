@@ -9,6 +9,9 @@ export struct SaveSlot { name: string, detail: string }
 export struct SaveCopy { id: string, name: string, detail: string, automatic: bool }
 // One play session. `change` against the one before with the same settings: 1 better, -1 worse, 0 the same or not told.
 export struct PlaySession { when: string, length: string, fps: string, low: string, stutters: string, setup: string, note: string, change: int }
+// A session's result as the player shows it to others: its card, and the text that is copied.
+export struct SharedFact { name: string, value: string }
+export struct SharedResult { title: string, when: string, fps: string, low: string, stutters: string, facts: [SharedFact], text: string }
 // Something on disk the launcher can remove, by its key.
 export struct Stored { key: string, name: string, help: string, size: string, removable: bool }
 
@@ -29,6 +32,16 @@ export global Engine {
     callback restore(string, string);
     callback delete-copy(string, string);
     in property <[PlaySession]> sessions;
+    // Shows one of them, by its place, as others would see it.
+    callback share(int);
+    in-out property <bool> share-open;
+    in property <SharedResult> shared;
+    // The name its picture is saved under, and what came of copying or saving it.
+    in-out property <string> shared-file;
+    in-out property <string> share-note;
+    in-out property <bool> share-failed;
+    // Saves what the window shows there: left, top, width and height.
+    callback save-shared(length, length, length, length);
     in property <[Stored]> stored;
     in property <bool> measuring;
     callback clear(string);
@@ -171,8 +184,10 @@ export component EnginePerformancePage inherits Rectangle {
     VerticalLayout {
         padding-left: Ink.page-padding; padding-right: Ink.page-padding; padding-top: Ink.space-6; padding-bottom: Ink.page-padding;
         spacing: Ink.space-5;
-        Header { title: Locale.t("Performance"); }
-        Caption { text: Locale.t("Read from the engine's log when the title closes, without the frames that frame generation adds. Everything stays on this PC."); }
+        Header { title: Locale.t("Performance");
+            if Engine.sessions.length > 0: Action { label: Locale.t("Share my result"); icon: "share"; kind: ActionKind.primary; glows: true; activate => { Engine.share(0); } }
+        }
+        Caption { text: Locale.t("Read from the engine's log when the title closes, without the frames that frame generation adds. Everything stays on this PC until you choose to share it."); }
         Card {
             vertical-stretch: 1;
             if Engine.sessions.length == 0: Empty { title: Locale.t("No sessions yet"); detail: Locale.t("Each time you play, how it ran shows here."); }
@@ -193,6 +208,7 @@ export component EnginePerformancePage inherits Rectangle {
                             Figure { label: "FPS"; value: item.fps; }
                             Figure { label: Locale.t("Slow moments"); value: item.low; }
                             Figure { label: Locale.t("Stutters"); value: item.stutters; }
+                            VerticalLayout { alignment: center; IconButton { icon: "share"; quiet: true; size: 36px; colour: Ink.muted; accessible-label: Locale.t("Share this result"); activate => { Engine.share(i); } } }
                         }
                         if i < Engine.sessions.length - 1: Rectangle { height: 1px; background: Ink.line-soft; }
                     }

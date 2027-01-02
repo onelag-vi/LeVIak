@@ -341,6 +341,10 @@ pub fn set_view_heap_limit(null_slot: u32) {
 
 /// See [`VIEW_LIMIT`]: the null slot shaders translated now clamp view indices to (0: none).
 pub fn view_heap_limit() -> u32 {
+    #[cfg(test)]
+    if let Some((last, _)) = TEST_VIEW_LIMITS.get() {
+        return last;
+    }
     VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -357,7 +361,28 @@ pub fn set_view_title_limit(null_slot: u32) {
 
 /// See [`TITLE_LIMIT`].
 pub fn view_title_limit() -> u32 {
+    #[cfg(test)]
+    if let Some((_, title)) = TEST_VIEW_LIMITS.get() {
+        return title;
+    }
     TITLE_LIMIT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests on this thread: [`view_heap_limit`] and [`view_title_limit`].
+    pub(crate) static TEST_VIEW_LIMITS: std::cell::Cell<Option<(u32, u32)>> = const { std::cell::Cell::new(None) };
+    /// See [`bounds_of_views`].
+    static VIEW_BOUNDS: std::cell::RefCell<Vec<Option<u64>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The bound of each place in the view heap that the programs `f` makes go on with, once they are cleaned up (none: it has no bound; a number the code names is
+/// its own).
+#[cfg(test)]
+pub(crate) fn bounds_of_views(f: impl FnOnce()) -> Vec<Option<u64>> {
+    VIEW_BOUNDS.take();
+    f();
+    VIEW_BOUNDS.take()
 }
 
 /// What a program declares at one register of [`TABLE_SPACE`].
@@ -894,7 +919,7 @@ impl Shader {
         let nonuniform = nonuniform
             || !matches!(index, V::Const(_)) && super::radeon().is_some_and(super::Radeon::is_rdna2) && super::by_hash::current_hash() == DECALS_CUT;
         // a view index past the host heap (`set_view_heap_limit`) reads its null slot instead
-        let limit = VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed);
+        let limit = view_heap_limit();
         // (as `dx.op.binary` UMin: a compare and select emitted here made the bitcode invalid)
         // (With [`super::lean`] as in the ready pack: the slots in the tables' lists are the host's own, and are not bounded there.)
         let index = if !sampler && (limit == 0 || super::lean()) {
@@ -1100,6 +1125,17 @@ impl Shader {
         super::KILLS.set(self.m.kills());
     }
 
+    /// The parts of the pack's clean-up an AMD card gets ([`super::set_lean_parts`]), behind the usual passes. Every view keeps its bound.
+    pub(crate) fn tidy_up(&mut self, passes: u32) {
+        let parts = super::lean_parts();
+        self.m.optimise_lean_parts(parts);
+        if parts & super::lean_part::BOUNDS != 0 && passes & super::bitcode::opt::NARROW != 0 {
+            self.m.drop_idle_wraps();
+            self.m.share_address_bounds();
+            self.m.lean_wraps_as_max();
+        }
+    }
+
     /// The finished container.
     pub fn finish(mut self) -> Vec<u8> {
         if self.read_alone {
@@ -1151,6 +1187,8 @@ impl Shader {
             if super::tidy() {
                 let narrow = passes & super::bitcode::opt::NARROW != 0;
                 self.m.clean_up_for(self.threads.is_some() && self.mesh.is_none(), narrow, super::host_amd());
+            } else {
+                self.tidy_up(passes);
             }
             if super::lean() {
                 self.fold_mesh();
@@ -1171,7 +1209,7 @@ impl Shader {
             // (Last: the clean-up knows such a read for one of a value all lanes have, and takes it out.)
             let compute = self.threads.is_some() && self.mesh.is_none();
             if super::radeon().is_some_and(|card| self.pixel || compute && card == super::Radeon::Rdna3) {
-                self.m.views_of_the_first_lane(VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed));
+                self.m.views_of_the_first_lane(view_heap_limit());
             }
             if super::radeon() == Some(super::Radeon::Later) && super::by_hash::current_hash() == super::bitcode::opt::more::OWN_SIZE_PLACE {
                 self.m.sizes_by_a_place_of_their_own();
@@ -1180,8 +1218,13 @@ impl Shader {
             if self.pixel && super::by_hash::current_hash() == super::bitcode::opt::more::road::ROAD {
                 self.m.road_normal_gradients();
             }
+            if super::lower::host_uses_wave64() && !wave32 {
+                self.m.look_at_both_ballot_words();
+            }
             #[cfg(test)]
             TEST_FLAGS.set(self.flags);
+            #[cfg(test)]
+            VIEW_BOUNDS.with_borrow_mut(|all| all.extend(self.m.bounds_of_views()));
             let used = self.m.usage();
             // (A skip is a wave operation the lowering knew nothing of.)
             if used.wave_ops {

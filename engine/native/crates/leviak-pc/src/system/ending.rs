@@ -85,6 +85,10 @@ const LARGE: [(&str, u64); 22] = [
 /// Where the game's files are.
 static FOLDER: OnceLock<PathBuf> = OnceLock::new();
 
+pub(crate) fn folder() -> Option<&'static Path> {
+    FOLDER.get().map(PathBuf::as_path)
+}
+
 /// Which of `large` in `folder` are not as long as they should be, in words. Nothing if all are, or if none is there at all: then it is no folder of the
 /// game's. (One of the right length may be damaged all the same.)
 fn unlike(folder: &Path, large: &[(&str, u64)]) -> String {

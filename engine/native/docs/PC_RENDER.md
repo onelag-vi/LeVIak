@@ -1492,7 +1492,7 @@ was lost, so the log can still name them then.
 | `LEVIAK_PC_RENDER_KEEP_HEAPS=0` (or `1`) | heaps of the files' textures are emptied and given back under Wine too, as in Windows (`1`: they stay in Windows as well). For a full card on Linux; a card was lost there after it once, so it is for tests |
 | `LEVIAK_PC_RENDER_BUFFER_HEAP=4` (or `1`) | the buffers' memory comes in heaps of that many MiB, not 1 (4 under Wine and on cards that are not NVIDIA's). For a card that is slow with many small ones |
 | `LEVIAK_PC_RENDER_WINE_LIMIT=1` | under Wine, vkd3d-proton keeps its limit for the card's memory the processor writes to (a sixteenth of all); without it Darner adds `no_upload_hvv` to `VKD3D_CONFIG` before the first device (`wine.rs`) |
-| `LEVIAK_PC_RENDER_WINE_SYNC=0` | under Wine, the card's queues do not wait for texture copies that are done, as Vulkan asks for (`wine.rs`, `queues_in_step`), and a texture is seen at once, also by lists that are under way, in the place of only when lists go out (`views.rs`, `later`); `1`: on Windows too |
+| `LEVIAK_PC_RENDER_WINE_SYNC=0` | the card's queues do not wait for texture copies that are done, as Vulkan asks for and Direct3D's rules for a heap in use do (`wine.rs`, `queues_in_step`), and a texture is seen at once, also by lists that are under way, in the place of only when lists go out (`views.rs`, `later`). Up to LeVIak's engine of 1 January 2027 it was so on Windows by itself |
 | `LEVIAK_PC_RENDER_TEXTURE_HEAP=8` (or `16`) | the files' larger textures lie in heaps of that many MiB, not 32 ("The files' textures") |
 | `LEVIAK_PC_RENDER_WATCH=<width>x<height>x<format>` | logs every call, in every frame, that writes a texture of this size and format of the card's |
 

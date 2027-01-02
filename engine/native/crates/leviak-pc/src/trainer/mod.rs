@@ -403,6 +403,8 @@ static LAST: Mutex<String> = Mutex::new(String::new());
 static LOCKED: AtomicBool = AtomicBool::new(false);
 /// A vehicle asked for (its model key; 0: none), made at the next script update.
 static SPAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Where the launcher's map asked the player to be put, for the next script update that may.
+static GO_TO: Mutex<Option<[f32; 2]>> = Mutex::new(None);
 /// The weapon asked for (`WEAPON_CLASSES`' id), 0 when none is.
 static GIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// The loadout being given (`LOADOUTS`' index), its next weapon, and whether any was taken;
@@ -451,6 +453,11 @@ pub fn set_locked(on: bool) {
         ASKED.store(0);
         SPAWN.store(0, Ordering::Relaxed);
     }
+}
+
+/// Asks for the player, and the vehicle they are in, to be put on the ground at `at`, as To map waypoint does.
+pub(crate) fn go_to(at: [f32; 2]) {
+    *GO_TO.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
 }
 
 /// Asks for a vehicle of model `key` (`VEHICLE_CLASSES`) in front of the player.
@@ -1617,8 +1624,10 @@ pub(crate) fn tick() {
     }
     t.waiting = later;
     ASKED.with(|b| *b |= later);
+    // (It waits as the teleports above do.)
+    let go = if still { None } else { GO_TO.lock().unwrap_or_else(|e| e.into_inner()).take() }.filter(|_| !locked());
     (|mut t: &mut Thread| {
-        if on == 0 && t.done == 0 && asked == 0 && t.landing.is_none() && WEATHER.load(Ordering::Relaxed) == 0 && t.more.idle() && t.spawning.is_none() && t.untrack.is_none() && spawn == 0 && give == 0 && !loadout && pick == usize::MAX {
+        if on == 0 && t.done == 0 && asked == 0 && t.landing.is_none() && WEATHER.load(Ordering::Relaxed) == 0 && t.more.idle() && t.spawning.is_none() && t.untrack.is_none() && spawn == 0 && give == 0 && !loadout && pick == usize::MAX && go.is_none() {
             return;
         }
         let Some(p) = call(N::PlayerPedId, &[]) else { return };
@@ -1643,6 +1652,9 @@ pub(crate) fn tick() {
                 tracing::info!(key, said, "trainer: the action is done");
                 note(said.to_owned());
             }
+        }
+        if let Some([x, y]) = go {
+            note(start_landing(t, &c, x, y).to_owned());
         }
         if spawn != 0 {
             let said = direct::spawn(&mut t, spawn);

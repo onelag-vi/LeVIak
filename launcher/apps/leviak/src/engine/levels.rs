@@ -5,6 +5,10 @@
 
 /// The names, as Quick settings shows them.
 pub const NAMES: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
+/// What stands for a level where the settings are none's.
+pub const OWN: &str = "your own settings";
+/// The row of the output's size, which a level goes by.
+pub const RESOLUTION: &str = "engine.resolution";
 
 /// The row that holds the upscaler's mode.
 pub const MODE: &str = "engine.upscaler_mode";
@@ -87,7 +91,8 @@ const ROWS: [(&str, [&str; 4]); 62] = [
     ("engine.directional_screen_space_shadow_quality", only_ultra("3")),
     ("engine.world_height_shadow_quality", only_ultra("3")),
     ("engine.grass_lod", only_ultra("2")),
-    ("engine.object_detail_distance", only_ultra("1.5")),
+    // In 4K this is 5 % faster than 1.5 and 5 % slower than the title's 1, for no difference seen (2 January 2027).
+    ("engine.object_detail_distance", only_ultra("1.25")),
     ("engine.texture_upgrades_a_frame", only_ultra("20")),
     ("engine.rt_lod_light_shadows", only_ultra("on")),
     ("engine.rt_dynamic_shadows", only_ultra("on")),
@@ -126,6 +131,12 @@ pub fn mode(level: usize, resolution: Option<&str>) -> Option<&'static str> {
 /// The level the settings now stand at, if they are one's: `stands` tells whether a row is at a value.
 pub fn current(resolution: Option<&str>, stands: impl Fn(&str, &str) -> bool) -> Option<usize> {
     (0..NAMES.len()).find(|&level| changes(level, resolution).all(|(key, wanted)| stands(key, wanted)))
+}
+
+/// [`current`] of the rows of `schema` with the values `now` gives.
+pub fn now<'a>(schema: &super::schema::Schema, now: impl Fn(&str) -> Option<&'a toml::Value>) -> Option<usize> {
+    let stands = |key: &str, wanted: &str| now(key).is_some_and(|now| stands(now, wanted, schema.row(key).and_then(|row| row.default())));
+    current(now(RESOLUTION).and_then(|size| size.as_str()), stands)
 }
 
 /// Whether a row that now holds `value` is at `wanted`. A switch holds on or off, and its own default when it is left

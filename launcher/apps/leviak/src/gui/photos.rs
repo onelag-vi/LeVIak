@@ -231,7 +231,7 @@ impl App {
     fn list_photos(&self, files: Vec<(PathBuf, Stamp, String)>, offscreen: bool) {
         let app = self.app();
         app.set_photo_count(s(files.len().to_string()));
-        if !offscreen && app.get_page() != Page::Photos {
+        if !offscreen && !matches!(app.get_page(), Page::Photos | Page::Map) {
             return;
         }
         let shown = self.zoomed_photo();
@@ -267,6 +267,7 @@ impl App {
             Some(row) => app.set_photo_zoomed(row),
             None => self.show_photo(-1, offscreen),
         }
+        self.fill_map_photos();
         if wanted.is_empty() { return; }
         let read = move |(row, path, stamp): (usize, PathBuf, Stamp)| {
             let small = decode(&path, side);
@@ -297,6 +298,7 @@ impl App {
             }
             self.state.borrow_mut().photos.thumbs.insert(path, (stamp, small));
         }
+        self.fill_map_photos();
     }
 
     fn photo_at(&self, row: i32) -> Option<SharedString> {

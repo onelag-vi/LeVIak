@@ -8,10 +8,14 @@
 //!
 //! How much an indirect draw is of stands in the card's memory, and goes with it. The engine's records hold all ones where nothing was written yet, and
 //! a card may be at such a draw for ever. So just before it the card copies the numbers into memory of this process, which stays ([`sized`]).
-use std::collections::BTreeMap;
+//!
+//! And some programs take their textures by numbers they read in buffers, which nothing above tells. Of those the numbers are kept too ([`reads`]), and when
+//! each place of the heap was written over ([`written`]): a place that changes under a list that reads it is a texture nobody ever described.
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt::Write;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
@@ -27,6 +31,47 @@ pub(crate) struct Crumb {
     name: String,
     /// Where its numbers are among the [`Sizes`], and which command signature they are of.
     size: Option<(u32, usize)>,
+    /// When it was recorded, and the places of the heap whose numbers its program finds in its buffers.
+    reads: Option<(Instant, Vec<u32>)>,
+}
+
+/// The places of the heap that were written over lately, and when.
+static WRITTEN: Mutex<VecDeque<(Instant, u32)>> = Mutex::new(VecDeque::new());
+/// Some seconds' worth.
+const WRITES: usize = 1 << 15;
+/// A list that is recorded now may run behind one that began so long before.
+const BEFORE: Duration = Duration::from_millis(100);
+
+/// The place of the heap programs see was just written over, if the record is kept.
+#[inline]
+pub(super) fn written(slot: u32) {
+    if on() && !is_gone() {
+        let mut all = WRITTEN.lock().unwrap_or_else(PoisonError::into_inner);
+        if all.len() == WRITES {
+            all.pop_front();
+        }
+        all.push_back((Instant::now(), slot));
+    }
+}
+
+/// The program of the last marker takes its textures from these places.
+pub(super) fn reads(open: &mut Open, slots: Vec<u32>) {
+    if let Some(crumb) = open.crumbs.last_mut() {
+        crumb.reads = Some((Instant::now(), slots));
+    }
+}
+
+/// The places a command reads, and which of them were written over from just before it was recorded on.
+fn places((at, slots): &(Instant, Vec<u32>), written: &VecDeque<(Instant, u32)>) -> String {
+    let over: Vec<String> = written
+        .iter()
+        .filter(|(when, slot)| *when + BEFORE >= *at && slots.contains(slot))
+        .map(|(when, slot)| match when.checked_duration_since(*at) {
+            Some(behind) => format!("{slot} {} ms behind", behind.as_millis()),
+            None => format!("{slot} {} ms before", (*at - *when).as_millis()),
+        })
+        .collect();
+    format!("with {} textures by number {slots:?}, {}", slots.len(), if over.is_empty() { "none written over".to_owned() } else { format!("WRITTEN OVER: {}", over.join(", ")) })
 }
 
 /// The markers of each list, by the list's address, from when it was recorded last.
@@ -78,7 +123,7 @@ pub(super) fn mark(open: &mut Open, name: String) {
     const TEXT: [u16; 2] = [b'.' as u16, 0];
     // SAFETY: a list that is being recorded; the text is copied.
     unsafe { open.list.SetMarker(0, Some(TEXT.as_ptr().cast()), 4) };
-    open.crumbs.push(Crumb { name, size: None });
+    open.crumbs.push(Crumb { name, size: None, reads: None });
 }
 
 /// The command of the last marker is of this size, which the processor knows.
@@ -223,10 +268,14 @@ pub(super) fn noted_groups(n: u32) -> Option<[u32; 3]> {
 
 impl Crumb {
     fn says(&self) -> String {
-        match self.size.zip(sizes(None)) {
+        let mut text = match self.size.zip(sizes(None)) {
             Some((size, all)) => format!("{} {}", self.name, all.says(size)),
             None => self.name.clone(),
+        };
+        if let Some(reads) = &self.reads {
+            let _ = write!(text, " {}", places(reads, &WRITTEN.lock().unwrap_or_else(PoisonError::into_inner)));
         }
+        text
     }
 }
 
@@ -309,6 +358,7 @@ fn to_blame(known: &str) -> &'static [&'static str] {
 fn known(device: &ID3D12Device) -> String {
     let mut text = String::new();
     if watched() {
+        text += state(device);
         text += &fault(device);
     }
     if on() {
@@ -327,6 +377,18 @@ const COULD_NOT_READ: &str = "; it could not read ";
 /// An address as the device gives it. Intel's begin above bit 47, which is repeated above there, and the one its card could not read comes without that.
 fn whole(at: u64) -> u64 {
     if at >> 47 == 1 { at | 0xffff << 48 } else { at }
+}
+
+/// What the runtime says became of the card, where it is new enough to say so.
+fn state(device: &ID3D12Device) -> &'static str {
+    let Ok(kept) = device.cast::<ID3D12DeviceRemovedExtendedData2>() else { return "" };
+    // SAFETY: a plain query.
+    match unsafe { kept.GetDeviceState() } {
+        D3D12_DRED_DEVICE_STATE_HUNG => "; it went no further",
+        D3D12_DRED_DEVICE_STATE_FAULT => "; it stopped at an error",
+        D3D12_DRED_DEVICE_STATE_PAGEFAULT => "; it stopped at an address",
+        _ => "",
+    }
 }
 
 /// The address the card could not read, what is there now, and what was there and went lately.
@@ -366,26 +428,33 @@ fn lists_of(device: &ID3D12Device) -> String {
     unsafe {
         let Ok(crumbs) = kept.GetAutoBreadcrumbsOutput() else { return text };
         let lists = lists();
-        let mut waiting = 0;
+        let called = |wide: PCWSTR, narrow: *const u8| match () {
+            () if !wide.is_null() => wide.to_string().unwrap_or_default(),
+            () if !narrow.is_null() => PCSTR(narrow).to_string().unwrap_or_default(),
+            () => String::new(),
+        };
+        // By queue: how many, and what the two at the ends of the runtime's chain begin with. (It does not say which of them is the next in turn.)
+        let mut waiting: BTreeMap<String, (u32, [String; 2])> = BTreeMap::new();
         let mut node = crumbs.pHeadAutoBreadcrumbNode;
         while let Some(n) = node.as_ref() {
             node = n.pNext;
             let done = n.pLastBreadcrumbValue.as_ref().map_or(0, |&d| d as usize);
             if done == 0 || done >= n.BreadcrumbCount as usize || n.pCommandHistory.is_null() {
-                waiting += u32::from(done == 0 && n.BreadcrumbCount != 0);
+                if done == 0 && n.BreadcrumbCount != 0 {
+                    let first = n.pCommandList.as_ref().and_then(|l| lists.get(&(l.as_raw() as usize))).and_then(|crumbs| crumbs.first());
+                    let first = first.map_or_else(|| called(n.pCommandListDebugNameW, n.pCommandListDebugNameA), |c| c.name.clone());
+                    let of = waiting.entry(called(n.pCommandQueueDebugNameW, n.pCommandQueueDebugNameA)).or_insert_with(|| (0, [first.clone(), String::new()]));
+                    *of = (of.0 + 1, [std::mem::take(&mut of.1[0]), first]);
+                }
                 continue;
             }
             let history = std::slice::from_raw_parts(n.pCommandHistory, n.BreadcrumbCount as usize);
             let names = n.pCommandList.as_ref().and_then(|l| lists.get(&(l.as_raw() as usize)));
-            let called = |wide: PCWSTR, narrow: *const u8| match () {
-                () if !wide.is_null() => wide.to_string().unwrap_or_default(),
-                () if !narrow.is_null() => PCSTR(narrow).to_string().unwrap_or_default(),
-                () => String::new(),
-            };
             let _ = match names {
                 Some(crumbs) => {
                     let names: Vec<String> = crumbs.iter().map(Crumb::says).collect();
-                    write!(text, "; a list of the PC renderer stopped at command {done} of {}: {}", history.len(), at(history, &names, done))
+                    let queue = called(n.pCommandQueueDebugNameW, n.pCommandQueueDebugNameA);
+                    write!(text, "; a list of the PC renderer on the queue \"{queue}\" stopped at command {done} of {}: {}", history.len(), at(history, &names, done))
                 }
                 None => {
                     let [list, queue] = [called(n.pCommandListDebugNameW, n.pCommandListDebugNameA), called(n.pCommandQueueDebugNameW, n.pCommandQueueDebugNameA)];
@@ -393,8 +462,8 @@ fn lists_of(device: &ID3D12Device) -> String {
                 }
             };
         }
-        if waiting != 0 {
-            let _ = write!(text, "; {waiting} lists with no command done");
+        for (queue, (lists, [one, other])) in waiting {
+            let _ = write!(text, "; on the queue \"{queue}\" {lists} lists with no command done, beginning with \"{one}\" at one end and \"{other}\" at the other");
         }
     }
     text
@@ -467,6 +536,15 @@ mod tests {
     }
 
     #[test]
+    fn a_texture_written_over_under_a_list_is_told() {
+        let at = Instant::now() + Duration::from_secs(1);
+        let ms = Duration::from_millis;
+        let over = VecDeque::from([(at - ms(300), 7), (at - ms(20), 7), (at - ms(10), 8), (at + ms(5), 9)]);
+        assert_eq!(places(&(at, vec![7, 9]), &over), "with 2 textures by number [7, 9], WRITTEN OVER: 7 20 ms before, 9 5 ms behind");
+        assert_eq!(places(&(at, vec![6]), &over), "with 1 textures by number [6], none written over");
+    }
+
+    #[test]
     #[ignore = "a measurement"]
     fn what_keeping_the_sizes_of_a_frame_costs() {
         let Some(gpu) = super::super::testgpu::Gpu::get() else { return };
@@ -488,7 +566,7 @@ mod tests {
     fn a_list_used_again_after_the_loss_keeps_its_names() {
         const LIST: usize = 1;
         let names = || lists().get(&LIST).map(|l| l.iter().map(|c| c.name.clone()).collect::<Vec<_>>());
-        let crumbs = |all: &[&str]| all.iter().map(|&n| Crumb { name: n.to_owned(), size: None }).collect::<Vec<_>>();
+        let crumbs = |all: &[&str]| all.iter().map(|&n| Crumb { name: n.to_owned(), size: None, reads: None }).collect::<Vec<_>>();
         keep(LIST, crumbs(&["cs=1"]));
         keep(LIST, crumbs(&["cs=2", "cs=3"]));
         stops();

@@ -32,6 +32,11 @@ pub struct Session {
     pub long: u32,
     /// The settings that weigh the most, in the engine's words.
     pub setup: Vec<(String, String)>,
+    /// This launcher's version, the name of the level the settings stood at, and the PC: empty in sessions kept before
+    /// the launcher told them. They take no part in comparing.
+    pub version: String,
+    pub level: String,
+    pub pc: super::machine::Machine,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,6 +173,14 @@ mod tests {
         let longest = |ms: f64| format!("2026-12-29T16:10:42.5Z  INFO leviak_pc::render::frames: 39.4 fps, 25.4 ms a frame, the longest {ms:.1} ms, 2 long; 67 fps with generated ones\n");
         let text = [longest(463.4), stretch(12.0, 40), longest(130.0), stretch(38.0, 6000), longest(70.0), stretch(38.0, 6000)].concat();
         assert_eq!(read_text(&text).unwrap().long, 1);
+    }
+
+    #[test]
+    fn a_session_kept_by_an_older_launcher_still_reads_and_compares() {
+        let old: Session = serde_json::from_str(r#"{"started":1,"profile":null,"minutes":9.5,"fps":40.0,"low":31.0,"long":3,"setup":[["rt_preset","full"]]}"#).unwrap();
+        assert_eq!((old.version.as_str(), &old.pc), ("", &crate::engine::machine::Machine::default()));
+        let new = Session { version: "0.4".into(), level: "Ultra".into(), ..old.clone() };
+        assert_eq!(against(&new, &old), Some(Verdict::Same));
     }
 
     #[test]

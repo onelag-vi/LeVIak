@@ -533,7 +533,7 @@ impl State {
         // (What makes them may not have run yet.)
         self.air.before(&front.queue, frame.made)?;
         front.air.fly(n, &front.queue)?;
-        self.sheets.iter_mut().filter(|s| s.until == u64::MAX).for_each(|s| s.until = front.air.n);
+        Sheet::shown(&mut self.sheets, front.air.n, done);
         Ok(front.air.n)
     }
 }

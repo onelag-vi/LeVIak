@@ -81,6 +81,13 @@ const TRANSLATED: [u64; 23] = [
     0xf607_780a_a8e5_02d0, // rays
 ];
 
+/// Programs of which AMD's cards' packs take the plain translation: the sun's shadows from its maps, tile by tile.
+///
+/// Ours is the console's program written anew for NVIDIA's compiler, and has nothing the translation lacks. AMD's compiler makes half as many instructions of
+/// the translation, with half the registers. The sun's traced shadows are not here: ours cut the leaves out of their cards (`sun_uv_alpha.hlsli`), which the
+/// translations do not. (After Mandy, which found it; `NOTICE.md`.)
+const TRANSLATED_AMD: [u64; 1] = [0x191e_caed_66ee_a3b1];
+
 fn name(stage: HwStage) -> &'static str {
     match stage {
         HwStage::Vs => "vertex",
@@ -99,7 +106,7 @@ pub(crate) fn of(hash: u64, stage: HwStage) -> Option<&'static Ours> {
 /// Whether one of ours stands for program `hash` in this card's pack.
 pub(crate) fn has(hash: u64) -> bool {
     // (The faster ones were measured on RX 9000 cards, and no other gets them.)
-    OURS.iter().any(|o| o.hash == hash && (!o.faster || emit::for_later_radeon())) && !(emit::lean() && TRANSLATED.contains(&hash))
+    OURS.iter().any(|o| o.hash == hash && (!o.faster || emit::for_later_radeon())) && !(emit::lean() && TRANSLATED.contains(&hash)) && !(emit::host_amd() && TRANSLATED_AMD.contains(&hash))
 }
 
 /// Whether a compiled program asks for a card that traces rays out of it.
